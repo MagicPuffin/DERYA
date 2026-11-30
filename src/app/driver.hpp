@@ -17,10 +17,26 @@ lagrangian::Vec3 taylor_green_velocity(const io::TaylorGreen& tg, const lagrangi
 double taylor_green_pressure(const io::TaylorGreen& tg, const lagrangian::Vec3& x);
 double taylor_green_source(const io::TaylorGreen& tg, double gamma, const lagrangian::Vec3& x);
 
+// Kidder's isentropic shell (Georges' thesis Sec. 3.6, decisions.md "v0.3
+// test problems"). kidder_density: the initial density at radius r (Eq.
+// 3.10), rho^(gamma-1) linear in r^2 between the shell's end values (P =
+// rho^gamma). kidder_focus_time: Eq. 3.12, t_foc = sqrt((gamma - 1) / 2
+// (r_out^2 - r_inn^2) / (a_out^2 - a_inn^2)), a^2 = gamma rho^(gamma-1).
+// kidder_h: Eq. 3.11, h = sqrt(1 - (t / t_foc)^2), the homothety rate
+// (R = h r). kidder_exact_density: the density at radius R and time t in
+// 2D, h^-2 rho0(R / h) (rho0 extended by its formula outside the shell).
+// The homothety solves Euler only at gamma = 1 + 2/d, 2 in 2D: at any
+// other gamma it is not the exact solution.
+double kidder_density(const io::Kidder& k, double gamma, double r);
+double kidder_focus_time(const io::Kidder& k, double gamma);
+double kidder_h(double t, double t_focus);
+double kidder_exact_density(const io::Kidder& k, double gamma, double t, double r);
+
 // State on the deck's structured mesh, perturbed if the deck asks for it:
 // each cell takes the background state, overridden by every region whose box
 // [min, max) contains its centroid (the last such region wins); or, for a
-// Taylor-Green deck, the profile at its centroid.
+// Taylor-Green deck, the profile at its centroid; for a Kidder deck, the
+// profile at its centroid's radius in x-y.
 // eps = P / ((gamma - 1) rho), except in the cells of the deck's energy
 // spike (io::EnergySpike), whose eps holds the spike's energy. Throws
 // std::runtime_error if no cell has a node at the spike's point.

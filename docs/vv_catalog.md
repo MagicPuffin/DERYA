@@ -19,7 +19,7 @@ and the **Kamm-Timmes Sedov solver** (their method, LA-UR-07-2849). Generate via
 |---|---|---|
 | Saltzman piston | mesh-misalignment robustness | High — v0.2: 3 resolutions, both orders (table below) |
 | Taylor-Green vortex (Dobrev et al.; Georges' thesis Sec. 3.2) | smooth convergence order, distorted cells; needs an energy source | Done (v0.2, Task 14) — order 2 unlimited: L1 pressure 5.98e-4 at 160×160, order 1.95 (thesis 1.94), within 25% of the thesis's Table 3.1(b); ctest 10-40, full table `scripts/taylor_green_convergence.py` |
-| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime |
+| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%; the gate's entropy bound and order 2 below order 1 fail with SP-V (decision open, section below) |
 | **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry |
 | LeBlanc | severe density/pressure jump, Riemann robustness | v0.3 (Tasks 19-19c): gate met on the layered meshes (shock +0.013 at order 2, 900 base); the uniform meshes are reported (shock 0.3-0.4 ahead, start-up entropy) |
 | Coggeshall (pure-hydro subset) | adiabatic self-similar compression | Low — Kidder covers similar ground |
@@ -316,6 +316,79 @@ shock, peak and spread; this build gives 1.043e-01, and its 60 value
 mis-copied. Effect on the v0.2 order-2 dumps: Noh and Taylor-Green
 byte-identical, Sod and LeBlanc layer 225 at round-off, Saltzman changed
 in its shock cells (L1 within 0.16%; table above, `decisions.md`).
+
+## Kidder, cylindrical shell (Task 23)
+`decks/convergence/kidder_<n>.json`: the quarter shell r in [0.9, 1],
+theta in [0, 90], n x 4n x 1 polar cells (slab 0.1/n, the radial cell
+size), gamma = 2, `initial.kidder` (thesis Eq. 3.10: rho 1 to 2, rho^(gamma-1)
+linear in r^2, P = rho^gamma, at rest, sampled at each centroid's radius),
+Kidder's pressure law on both surfaces (p0 = 1 and 4, t_foc = 0.217945),
+walls on the planes; to tau_1 = 0.188746, h = 1/2 (setup and the gamma = 2
+derivation: `decisions.md`, "v0.3 test problems"). Exact, in closed form
+(`app::kidder_exact_density`, `convergence.py`'s `kidder_exact`): rho(r, t)
+= h^-2 rho0(r / h). Metrics: radial L1 per unit length at the centroid
+radius; inner and outer radius = mean radius of the nodes on each surface
+(exact 0.45, 0.5); entropy = max_c |P_c / rho_c^2 - 1|; spread = the
+largest max - min of density over one ring of cells.
+
+`convergence.py --problems kidder` (order 2 with SP-V), and order 2
+unlimited (`"limiter": "none"`, run by hand, not gated):
+
+| n | scheme | L1 | rate | inner | outer | entropy | ring spread | steps |
+|---|---|---|---|---|---|---|---|---|
+| 10 | order 1 | 6.780e-03 | | 0.43938 | 0.49651 | 0.360 | 9e-13 | 221 |
+| 20 | order 1 | 3.842e-03 | 0.82 | 0.44478 | 0.49834 | 0.180 | 4e-12 | 450 |
+| 40 | order 1 | 2.090e-03 | 0.88 | 0.44741 | 0.49919 | 0.090 | 1e-11 | 910 |
+| 10 | order 2, SP-V | 1.082e-02 | | 0.44562 | 0.49783 | 0.434 | 1.5e-03 | 221 |
+| 20 | order 2, SP-V | 3.345e-03 | 1.69 | 0.44897 | 0.49950 | 0.217 | 0.24 | 450 |
+| 40 | order 2, SP-V | 9.561e-04 | 1.81 | 0.44977 | 0.49988 | 0.108 | 0.18 | 910 |
+| 10 | order 2, none | 2.835e-03 | | 0.44928 | 0.49923 | 0.017 | 1e-12 | 227 |
+| 20 | order 2, none | 8.043e-04 | 1.82 | 0.44983 | 0.49981 | 0.0085 | 5e-12 | 456 |
+| 40 | order 2, none | 2.176e-04 | 1.89 | 0.44996 | 0.49995 | 0.0042 | 2e-11 | 915 |
+
+Mass is exact, v_z zero. Every run reaches tau_1; none shows a jet or a
+tangled cell (no triple point on a polar mesh, as expected in Task 16).
+Cost, alone: 1.2 s (order 1) and 4.5 s (order 2) at 10; at 40, 112 s and
+5 min with 6 runs sharing the machine. All within the budget.
+
+**The v0.3 gate fails on Kidder** (`roadmap.md`): the radii (1%) and the
+rates (1.81 above 0.88) pass, but
+- *entropy at order 1:* 0.090 at 40, bound 1e-2. Order 1 makes entropy in
+  every cell (eta >= 1 everywhere), falling at rate 1 (0.36, 0.18, 0.09):
+  the first-order scheme's dissipation, not a defect. It would meet 1e-2
+  at n ~ 360;
+- *entropy at order 2 with SP-V:* 0.108 at 40. The interior is isentropic
+  (1e-4 mid-shell at 40) but the inner and outer rings are not (0.108 and
+  0.051 at 40, halving per refinement), and order 2 is above order 1 at 10
+  (gate item 3). Cause: limiting at the boundary cells. C(P(c)) has no
+  ghost cells, P rises with r and |V| = |h'/h| r too, so a cell on a
+  curved pressure boundary is the extremum of its own neighbourhood. The
+  extrapolation to its boundary nodes leaves the controls' range, and
+  Barth-Jespersen (Eq. 8) gives chi = 0. The boundary cells run at first
+  order, with the entropy of first order. The limiter switching there
+  also breaks the mirror symmetry of the inner ring (density spread 0.24
+  at 20, from round-off seeds: order 1 and unlimited stay symmetric to
+  1e-11). This is the thesis's "oscillations at the inner face" with its
+  SP limiter (Fig. 3.18b);
+- *unlimited order 2 meets every Kidder bound:* entropy 0.0085 and 0.0042
+  at 20 and 40, radii within 0.01%, L1 rate 1.89, 4.4x below SP-V at 40.
+
+Decision open (`backlog.md`, Task 23); per the gate, it is not loosened
+to pass.
+
+At tau_2 = 0.99 t_foc (h = 0.141, radii 0.12696 and 0.14107; reported,
+not gated), every run at 10 and 20 gets there: entropy 0.97/0.45 (order
+1), 1.19/0.53 (SP-V), 0.048/0.024 (unlimited); inner radius 0.12085/0.12411,
+0.12378/0.12624, 0.12601/0.12673; L1 2.31e-2/1.37e-2, 2.53e-2/7.49e-3,
+9.81e-3/2.58e-3.
+
+![Kidder, 10 x 40: density at tau_1 and the radii against time](figures/profiles_kidder_10.png)
+
+At 10 x 40, the thesis's mesh (`scripts/plot_kidder.py --unlimited`):
+order 1 lags the exact radii and sits below the density; SP-V's inner
+ring is the outlier at r = 0.448 (3.45, exact 4.0); unlimited is on the
+curve. The thesis's figures are the spherical 3D problem (gamma = 5/3), so
+not overlaid.
 
 ## Methodology (run alongside every test, not a test itself)
 - **Grid Convergence Index / Richardson extrapolation** (Roache) — run every

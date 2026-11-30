@@ -43,6 +43,19 @@ struct TaylorGreen {
   double c2 = 1.0;
 };
 
+// Kidder's isentropic shell (Georges' thesis Eq. 3.10), an initial profile
+// in place of the background and regions, sampled at each cell's centroid
+// radius r: rho^(gamma-1) linear in r^2 from rho_inner at r_inner to
+// rho_outer at r_outer, P = rho^gamma, at rest. The shell is the polar
+// mesh's r range (r_inner = mesh.x_min > 0, r_outer = mesh.x_max); the deck
+// gives only the densities.
+struct Kidder {
+  double rho_inner = 1.0;
+  double rho_outer = 2.0;
+  double r_inner = 0.0;
+  double r_outer = 0.0;
+};
+
 // Point blast (Sedov): energy_per_length times the slab's z thickness
 // (mesh.max[2] - mesh.min[2]) goes, as internal energy, into the cells with a
 // node at `at` (to 1e-12 of the box size), split by mass (so they share one
@@ -67,7 +80,7 @@ enum class MeshPerturbation { None, Saltzman };
 // overridden by boxes in order (the last box containing a cell wins), and
 // time control, and the scheme (first order unless the deck asks for more);
 // or, instead of the background and boxes, the Taylor-Green profile, with
-// its energy source.
+// its energy source, or Kidder's shell.
 struct Deck {
   mesh::StructuredMeshSpec mesh;
   MeshPerturbation perturbation = MeshPerturbation::None;
@@ -77,6 +90,8 @@ struct Deck {
   std::vector<Region> regions;
   // Set: the initial state is this profile (no background, no regions).
   std::optional<TaylorGreen> taylor_green;
+  // Set: the initial state is Kidder's shell (no background, no regions).
+  std::optional<Kidder> kidder;
   // Set: a point blast on top of the background and regions.
   std::optional<EnergySpike> energy_spike;
   EnergySourceType source = EnergySourceType::None;

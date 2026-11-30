@@ -56,7 +56,13 @@ problems") at 3 resolutions, both orders (SP-V), through
      SP-V"), not the MM limiter.
    - *Kidder*: inner and outer radii at tau_1 within 1% of 0.45 and 0.5;
      max |P / rho^gamma - 1| <= 1e-2; the order-2 rate above the order-1
-     rate.
+     rate. **Fails** (Task 23): the radii and the rates pass (0.44741 and
+     0.49919 at order 1, 0.44977 and 0.49988 at order 2; rates 0.88 and
+     1.81), the entropy does not (0.090 at order 1, 0.108 at order 2), and
+     order 2 is above order 1 at 10x40 (item 3). Order 1's entropy error
+     is first order everywhere; order 2's is SP-V cutting the boundary
+     cells to first order. Unlimited order 2 meets every bound. Decision
+     open (`backlog.md`, Task 23).
    - *Guderley*: converging-shock radius at t = 0.6 within 0.02 of 0.2607;
      L1 on r <= 1 at t = 0.6 and t = 0.9.
 

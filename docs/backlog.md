@@ -845,23 +845,71 @@ fixed rather than replaced by the MM limiter. Files:
       mesh; the physics goes first (Tasks 23-25), and the cost is v0.3.5's
       target (Sedov 120 at order 2 inside the budget, `roadmap.md`)
 
-## Task 23 — Kidder isentropic compression (cylindrical shell)
+## Task 23 — Kidder isentropic compression (cylindrical shell) — ✅ DONE (the gate fails: decision open)
 Files: decks, deck/driver support for the initial profile (as
 `initial.taylor_green` was done), the Task 21 pressure law,
-`scripts/convergence.py`, tests, `docs/vv_catalog.md`.
-- [ ] Initial profile (thesis Eq. 3.10, gamma = 2 in 2D) and boundary
+`scripts/convergence.py`, tests, `docs/vv_catalog.md`. Also changed:
+`scripts/plot_kidder.py` (new: the radii against time need the node
+probes, which `plot_comparison.py` does not read), `docs/{deck_format,
+decisions,roadmap}.md`, `README.md`, the figure. `bc` needed nothing.
+- [x] Initial profile (thesis Eq. 3.10, gamma = 2 in 2D) and boundary
       pressures (Eqs. 3.13-3.14, h^-4), on the polar mesh (Task 20), to
-      tau_1 = 0.188746
-- [ ] Exact solution in closed form: R(r, t) = h(t) r, rho and P from the
-      isentrope; errors on density and on the inner/outer radii
-- [ ] Tests: entropy P / rho^gamma stays 1 to a stated bound (isentropic);
-      radii within bounds at tau_1; the gate on the cheap resolutions
-- [ ] Risk (thesis Sec. 3.6): exponential growth of mesh defects near the
+      tau_1 = 0.188746. `initial.kidder: {"rho_inner", "rho_outer"}`
+      (defaults 1, 2), the radii from the polar mesh's r range (needs
+      `mapping: "polar"` and r_min > 0), P = rho^gamma at rest, sampled at
+      each centroid's radius. Decks `decks/convergence/kidder_{10,20,40}.json`
+      (n x 4n x 1, slab 0.1/n, p0 = 1 and 4, t_foc = 0.21794494717703364)
+- [x] Exact solution in closed form: `app::kidder_density`,
+      `kidder_focus_time`, `kidder_h`, `kidder_exact_density` (h^-2
+      rho0(r / h)) in `driver.{hpp,cpp}`, and `kidder_exact` in
+      `convergence.py`. Family `kidder` (sizes 10/20/40): radial L1, the
+      inner/outer radii (mean node radius per surface), the entropy max_c
+      |P / rho^2 - 1|, gated as `roadmap.md` words it
+- [x] Tests: `parse_deck: the Kidder shell profile` (defaults, radii from
+      the mesh, rejections), `kidder: the initial profile and the exact
+      solution` (Eq. 3.10's end values, Eq. 3.12 at gamma = 5/3 gives the
+      thesis's 0.254345, h = 1/2 at tau_1, the surface pressure equals
+      `kidder_pressure`, mass conserved by the exact motion),
+      `initial_state: the Kidder profile at the cell centroids`, and
+      `hydro_run: Kidder's shell to tau_1, 10x40` (~10 s: order 1, SP-V,
+      unlimited; measured L1, radii, entropy, symmetry, mass; order 1
+      makes entropy only). Full ctest green
+- [x] **The v0.3 gate fails on Kidder** (`vv_catalog.md`, "Kidder"). At
+      40 x 160, radii 0.44741/0.49919 (order 1), 0.44977/0.49988 (order
+      2), within 1%; rates 0.88 and 1.81, order 2 above order 1. But the
+      entropy is 0.090 (order 1) and 0.108 (order 2, SP-V) against
+      1e-2, and SP-V's L1 is above order 1's at 10 x 40 (1.08e-2 vs
+      6.78e-3). Order 1: entropy made in every cell at rate 1, the
+      scheme's dissipation (1e-2 needs n ~ 360). SP-V: the interior is
+      isentropic, but the cells on the curved pressure boundaries are
+      extrema of their ghost-free neighbourhoods, so Barth-Jespersen gives
+      chi = 0 there (first order, entropy 0.108 inner / 0.051 outer at
+      40), and the inner ring loses its mirror symmetry (spread 0.18 at
+      40). Unlimited order 2 meets every bound (entropy 4.2e-3, L1
+      2.18e-4, rate 1.89, symmetric to 1e-11). **Decision** (Luca), options:
+  - (a) Boundary values in the limiter's controls: at a pressure
+        boundary, P* as a control for P; for V, the boundary nodes'
+        first-order V_p (the nodal solve the gradients already use). A
+        boundary cell is then no longer an extremum by construction.
+        Small, local to `limiter.cpp`; its own task, with a regression
+        pass over the v0.2 and v0.3 dumps (outflow boundaries too)
+  - (b) The MM limiter (thesis Sec. 2.4), the gate's stated fallback for
+        an SP-V failure on Kidder; the thesis shows it clean on Kidder
+        (Fig. 3.19). Larger: a new limiter and its own task
+  - Separately, the order-1 entropy bound: 1e-2 is out of reach for a
+        first-order scheme at 40 (0.09, rate 1). Either it applies to
+        order 2 only, or order 1's entropy is reported with its rate.
+        The gate's wording is Luca's (still "proposed" in `roadmap.md`)
+- [x] Risk (thesis Sec. 3.6): exponential growth of mesh defects near the
       outer surface. A quarter shell on a polar mesh has no triple point,
-      unlike the thesis's 3D mesh, so tau_1 should hold
-- [ ] Profile overlay: density scatter against r at tau_1 over the exact
+      unlike the thesis's 3D mesh, so tau_1 should hold. It holds: no jet
+      or tangling at tau_1, and every run at 10 and 20 also reaches tau_2
+      = 0.99 t_foc (h = 0.141). Order 1 and unlimited stay symmetric to
+      1e-11; SP-V's round-off asymmetry grows at the inner face (above)
+- [x] Profile overlay: density scatter against r at tau_1 over the exact
       profile, and the inner/outer radii against t over h(t) r (the
-      thesis's Figs. 3.17c-d and 3.19c-d), both orders
+      thesis's Figs. 3.17c-d and 3.19c-d), both orders, plus unlimited,
+      at 10 x 40, the thesis's mesh: `docs/figures/profiles_kidder_10.png`
 
 ## Task 24 — Guderley converging shock (cylindrical)
 Files: decks, deck/driver support for an initial radial profile from a

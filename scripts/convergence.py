@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Convergence of Sod, Noh, Saltzman, LeBlanc and Sedov: L1 density errors and rates.
+"""Convergence of Sod, Noh, Saltzman, LeBlanc, Sedov and Kidder: L1 density errors and rates.
 
 Runs hydro_run on each deck family decks/convergence/<problem>_<n>.json
 (n cells along the flow) at each scheme order, and prints the L1 density
 error against the exact solution, sum_c |rho_c - rho(x_c)| V_c / A (A the
 fixed y-z cross-section, so V_c / A is the cell's length; rho at the cell's
 centroid), with the observed rate between successive resolutions; for the
-radial problem (cylindrical Sedov, decks n x n x 1 on the quarter plane)
-sum_c |rho_c - rho(r_c)| V_c / L_z, per unit length of slab. Checks
+radial problems (cylindrical Sedov, decks n x n x 1 on the quarter plane;
+Kidder's shell, n x 4n x 1 in r x theta) sum_c |rho_c - rho(r_c)| V_c /
+L_z, per unit length of slab. Checks
 the v0.2 gate (roadmap.md): the second-order error below the first-order
 one at every resolution, and the v0.3 gate's LeBlanc shock-position bound
 on leblanc_layer (the heavy gas at the contact refined, Task 19c); the
 uniform leblanc family's shock is reported, not gated, and Sedov's shock
 radius (the densest cell's) within 0.05 of 1, the symmetry spread
-reported. Optionally plots error against resolution. Runs are independent
+reported, and Kidder's: the shell's inner and outer radii within 1% of
+0.45 and 0.5, max |P / rho^gamma - 1| <= 1e-2, the order-2 rate above the
+order-1 rate (between the two finest meshes). Optionally plots error against resolution. Runs are independent
 and go in parallel (--jobs). Run on demand, not from ctest; the ctest covers
 the cheaper families.
 
@@ -22,12 +25,13 @@ tests/oracle_data/ (sampled every 0.005, too coarse at 200 cells, and the
 Sod file marks no jumps): Sod and LeBlanc by an exact Riemann solver, planar
 Noh and the Saltzman piston in closed form. Sedov is the exception:
 ExactPack's profile in tests/oracle_data/sedov.json, every 0.001 with the
-shock as a jump. The others agree with the oracle files
+shock as a jump. Kidder is a closed form, with no oracle file. The others agree with the oracle files
 at their sample points (--check-oracles); for LeBlanc that compares this
 solver with ExactPack's, an independent evaluation.
 
 Usage:
-  python3 scripts/convergence.py [--problems sod noh saltzman leblanc leblanc_layer sedov]
+  python3 scripts/convergence.py [--problems sod noh saltzman leblanc leblanc_layer sedov
+                                              kidder]
       [--sizes N ...] [--orders 1 2] [--jobs 8] [--plot convergence.png]
       [--markdown] [--hydro-run build/src/app/hydro_run] [--keep-dumps DIR]
       [--check-oracles]
@@ -144,16 +148,46 @@ def sedov_exact(r):
     return _SEDOV[0](r)
 
 
+# Kidder's shell (decisions.md, "v0.3 test problems"): gamma = 2 in 2D, r in
+# [0.9, 1], rho 1 and 2 at the ends, P = rho^gamma, compressed to tau_1, h =
+# 1/2.
+KIDDER_GAMMA, KIDDER_R, KIDDER_RHO = 2.0, (0.9, 1.0), (1.0, 2.0)
+KIDDER_T_FOCUS = math.sqrt((KIDDER_GAMMA - 1.0) / 2.0 * (KIDDER_R[1] ** 2 - KIDDER_R[0] ** 2)
+                           / (KIDDER_GAMMA * (KIDDER_RHO[1] ** (KIDDER_GAMMA - 1.0)
+                                              - KIDDER_RHO[0] ** (KIDDER_GAMMA - 1.0))))
+KIDDER_TAU1 = math.sqrt(3.0) / 2.0 * KIDDER_T_FOCUS
+
+
+def kidder_h(t):
+    """Thesis Eq. 3.11: R = h(t) r."""
+    return math.sqrt(1.0 - (t / KIDDER_T_FOCUS) ** 2)
+
+
+def kidder_density0(r):
+    """Thesis Eq. 3.10: rho^(gamma-1) linear in r^2 across the shell."""
+    (r0, r1), (d0, d1), g1 = KIDDER_R, KIDDER_RHO, KIDDER_GAMMA - 1.0
+    w = (r * r - r0 * r0) / (r1 * r1 - r0 * r0)
+    return ((1.0 - w) * d0 ** g1 + w * d1 ** g1) ** (1.0 / g1)
+
+
+def kidder_exact(r, t=KIDDER_TAU1):
+    """Kidder's shell at time t: h^-2 rho0(r / h) (a 2D homothety; the
+    formula extended outside the shell), as app::kidder_exact_density."""
+    h = kidder_h(t)
+    return kidder_density0(r / h) / (h * h)
+
+
 EXACT = {"sod": sod_exact, "noh": noh_exact, "saltzman": saltzman_exact,
-         "leblanc": leblanc_exact, "leblanc_layer": leblanc_exact, "sedov": sedov_exact}
-RADIAL = {"sedov"}
+         "leblanc": leblanc_exact, "leblanc_layer": leblanc_exact, "sedov": sedov_exact,
+         "kidder": kidder_exact}
+RADIAL = {"sedov", "kidder"}
 # The rest: --sizes. leblanc_layer's n is the base mesh (cells 9/n away from
 # the layer [2.96, 3], which is refined x64).
 SIZES = {"leblanc": [225, 450, 900], "leblanc_layer": [225, 450, 900],
-         "sedov": [30, 60, 120]}
+         "sedov": [30, 60, 120], "kidder": [10, 20, 40]}
 # Not compared with an oracle file by --check-oracles: leblanc_layer's is
-# leblanc's, sedov's exact solution is its oracle file.
-ORACLE = {"leblanc_layer": "leblanc", "sedov": "sedov"}
+# leblanc's, sedov's exact solution is its oracle file, kidder has none.
+ORACLE = {"leblanc_layer": "leblanc", "sedov": "sedov", "kidder": None}
 
 # v0.3 gate (roadmap.md): LeBlanc's shock position within 0.1 of 7.975 at
 # the finest resolution, on the layered meshes (Task 19b/19c); reported for
@@ -163,6 +197,9 @@ GATED_SHOCK = {"leblanc_layer"}
 # Sedov: the shock radius (of the densest cell) within 0.05 of 1 at the
 # finest resolution; the symmetry spread reported, not gated.
 SEDOV_SHOCK, SEDOV_SHOCK_TOL = 1.0, 0.05
+# Kidder at the finest resolution: the inner and outer radii within 1% of
+# h(tau_1) r = 0.45, 0.5; the entropy P / rho^gamma within 1e-2 of 1.
+KIDDER_RADIUS_TOL, KIDDER_ENTROPY_TOL = 0.01, 1e-2
 
 
 def check_oracles():
@@ -219,6 +256,22 @@ def symmetry_spread(dump, width, behind):
                default=0.0)
 
 
+def shell_radii(dump, n_r):
+    """Mean radius of the nodes on the inner (i = 0) and outer (i = n_r)
+    surfaces of a polar mesh with n_r cells in r (node i + (n_r + 1) j')."""
+    nodes = dump["nodes"]
+    radii = [math.hypot(x, y) for x, y in zip(nodes["x"], nodes["y"])]
+    inner = radii[0::n_r + 1]
+    outer = radii[n_r::n_r + 1]
+    return sum(inner) / len(inner), sum(outer) / len(outer)
+
+
+def entropy_error(dump, gamma):
+    """max_c |P_c / rho_c^gamma - 1| (Kidder's gas starts at P = rho^gamma)."""
+    cells = dump["cells"]
+    return max(abs(p / r ** gamma - 1.0) for p, r in zip(cells["pressure"], cells["density"]))
+
+
 def shock_position(dump, level=2.5e-3):
     """The last crossing of rho = level along x, interpolated linearly between
     the centroids of the last cell above it and the next (LeBlanc: halfway
@@ -252,6 +305,9 @@ def run_one(hydro_run, problem, n, order, work):
         result["shock"] = densest_radius(dump)
         result["spread"] = symmetry_spread(dump, 1.2 / n, result["shock"])
         result["peak"] = max(dump["cells"]["density"])
+    if problem == "kidder":
+        result["radii"] = shell_radii(dump, n)
+        result["entropy"] = entropy_error(dump, KIDDER_GAMMA)
     return result
 
 
@@ -306,7 +362,7 @@ def main():
                         default=list(EXACT))
     parser.add_argument("--sizes", type=int, nargs="+", default=None,
                         help="cells along the flow (default 50 100 200, LeBlanc 225 450 900, "
-                             "Sedov 30 60 120)")
+                             "Sedov 30 60 120, Kidder 10 20 40 in r)")
     parser.add_argument("--orders", type=int, nargs="+", choices=[1, 2], default=[1, 2])
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--hydro-run", type=pathlib.Path,
@@ -361,6 +417,9 @@ def main():
                 extra = f", shock {r['shock']:.4f}" if "shock" in r else ""
                 if "spread" in r:
                     extra += f", peak rho {r['peak']:.3f}, spread {r['spread']:.3f}"
+                if "radii" in r:
+                    extra += (f", radii {r['radii'][0]:.5f} {r['radii'][1]:.5f}, "
+                              f"entropy {r['entropy']:.2e}")
                 cols.append((f"{r['l1']:.3e}", rate,
                              f"{r['steps']} steps {r['time']:.1f} s{extra}"))
             if args.markdown:
@@ -392,8 +451,37 @@ def main():
                     gate_ok = False
                     print(f"  gate: sedov at {finest}, order {o}: shock at {shock}, not "
                           f"within {SEDOV_SHOCK_TOL} of {SEDOV_SHOCK}")
+        if problem == "kidder":
+            finest = sizes[problem][-1]
+            h = kidder_h(KIDDER_TAU1)
+            for o in args.orders:
+                r = results[(problem, finest, o)]
+                for name, got, want in zip(("inner", "outer"), r.get("radii", (None, None)),
+                                           (h * KIDDER_R[0], h * KIDDER_R[1])):
+                    if got is None or abs(got / want - 1.0) > KIDDER_RADIUS_TOL:
+                        gate_ok = False
+                        print(f"  gate: kidder at {finest}, order {o}: {name} radius {got}, "
+                              f"not within {KIDDER_RADIUS_TOL:.0%} of {want}")
+                entropy = r.get("entropy")
+                if entropy is None or entropy > KIDDER_ENTROPY_TOL:
+                    gate_ok = False
+                    print(f"  gate: kidder at {finest}, order {o}: max |P / rho^gamma - 1| = "
+                          f"{entropy}, above {KIDDER_ENTROPY_TOL}")
+            if 1 in args.orders and 2 in args.orders and len(sizes[problem]) > 1:
+                coarse, fine = sizes[problem][-2:]
+                rates = []
+                for o in (1, 2):
+                    e0 = results[(problem, coarse, o)].get("l1")
+                    e1 = results[(problem, fine, o)].get("l1")
+                    rates.append(math.log(e0 / e1) / math.log(fine / coarse)
+                                 if e0 and e1 else None)
+                if None in rates or not rates[1] > rates[0]:
+                    gate_ok = False
+                    print(f"  gate: kidder {coarse} -> {fine}: order-2 rate {rates[1]} not above "
+                          f"the order-1 rate {rates[0]}")
     if 1 in args.orders and 2 in args.orders:
-        print("gate (order 2 below order 1 everywhere, LeBlanc layer and Sedov shock bounds):",
+        print("gate (order 2 below order 1 everywhere, LeBlanc layer and Sedov shock bounds, "
+              "Kidder radii, entropy and rates):",
               "PASS" if gate_ok else "FAIL")
     if args.plot:
         plot(results, args.problems, sizes, args.orders, args.plot)

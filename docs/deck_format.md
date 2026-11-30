@@ -11,7 +11,8 @@ where it failed. Examples: [decks/sod.json](../decks/sod.json),
 [decks/taylor_green.json](../decks/taylor_green.json),
 [decks/leblanc.json](../decks/leblanc.json). The convergence families, the
 same problems at 50/100/200 cells (LeBlanc 225/450/900, uniform and with
-a refined layer at the contact), are in
+a refined layer at the contact; Sedov 30/60/120; Kidder 10/20/40 in r)
+are in
 [decks/convergence/](../decks/convergence/); run them with
 `python3 scripts/convergence.py` (`--keep-dumps DIR` keeps the dumps for
 plotting).
@@ -35,6 +36,7 @@ silently ignored setting. The parser is in `src/io/deck.cpp`.
 | `initial.regions` | array | no | Each item has `min`, `max` (3 numbers) and the state keys. A cell whose centroid (on the perturbed mesh) is in `[min, max)` takes the state. Later regions override earlier ones |
 | `initial.energy_spike` | object | no | A point blast on top of `background` and `regions` (Sedov): `{"at": [x, y, z], "energy_per_length": E}` (E > 0). E times the slab thickness `mesh.max[2] - mesh.min[2]` goes, as internal energy, into the cells with a node at `at` (to 1e-12 of the box size), split by mass so they share one eps; it replaces their background internal energy. At least one cell must have a node there. Example: `decks/convergence/sedov_30.json` (the corner cell at the origin of the quarter plane) |
 | `initial.taylor_green` | object | no | Instead of `background`, `regions` and `energy_spike`: the Taylor-Green vortex (Georges' thesis Eqs. 3.4-3.5) at each cell's centroid, `V = c1 (sin πx cos πy, -cos πx sin πy, 0)`, `P = density c1² / 4 (cos 2πx + cos 2πy) + c2`, `rho = density`. Keys `density` (> 0), `c1`, `c2`, each default 1; `c2` must exceed `density c1² / 2` |
+| `initial.kidder` | object | no | Instead of `background`, `regions`, `energy_spike` and `taylor_green`: Kidder's isentropic shell (Georges' thesis Eq. 3.10) at each cell's centroid radius r, `rho^(gamma-1)` linear in `r^2` from `rho_inner` at the inner surface to `rho_outer` at the outer, `P = rho^gamma`, at rest. Keys `rho_inner`, `rho_outer` (> 0, default 1 and 2); the shell is the mesh's r range, so it needs `mesh.mapping: "polar"` and `mesh.min[0] > 0`. The boundary laws are separate keys: `"law": "kidder"` with `p0` = `rho_b^gamma` and `t_focus` from thesis Eq. 3.12. The closed form is an exact solution only at gamma = 2 in 2D (`decisions.md`). Example: `decks/convergence/kidder_10.json` |
 | `source` | string | no | Energy source added to the total energy equation. Only `"taylor_green"` (thesis Eq. 3.6, with `initial.taylor_green`'s constants and `eos.gamma`; requires that block), which keeps the vortex stationary |
 | `time.t_end` | number > 0 | yes | The last step is cut so the run ends exactly at `t_end` |
 | `time.dt_initial` | number > 0 | no | `dt^0 = min(dt_initial, CFL)`. Default: CFL alone. A cold gas needs it |
@@ -104,4 +106,5 @@ To compare a dump with an exact solution:
 (defaults: the Sod oracle, the file names as labels, the oracle's gamma or
 1.4, linear axes, the meshes' extent, `comparison.png`; `--log` takes
 `density`, `pressure`, `internal_energy`). Up to four dumps overlay, e.g. order 1 and order 2
-of one deck.
+of one deck. Kidder's density scatter and shell radii against time, over
+the closed form: `python3 scripts/plot_kidder.py [--size 10] [--unlimited]`.

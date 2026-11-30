@@ -600,6 +600,114 @@ TEST_CASE("initial_state: the Taylor-Green profile at the cell centroids", "[app
   }
 }
 
+TEST_CASE("parse_deck: the Kidder shell profile", "[io]") {
+  // The shell is the polar mesh's r range; the deck gives the densities.
+  const json base = read_deck_json("convergence/kidder_10");
+  const Deck d = parse_deck(base.dump());
+  REQUIRE(d.kidder);
+  CHECK(d.kidder->rho_inner == 1.0);
+  CHECK(d.kidder->rho_outer == 2.0);
+  CHECK(d.kidder->r_inner == 0.9);
+  CHECK(d.kidder->r_outer == 1.0);
+  CHECK(!d.taylor_green);
+  CHECK(!parse_deck(small_deck().dump()).kidder);
+
+  // Defaults (1, 2), the thesis's densities.
+  json j = base;
+  j["initial"] = {{"kidder", json::object()}};
+  const Deck e = parse_deck(j.dump());
+  REQUIRE(e.kidder);
+  CHECK(e.kidder->rho_inner == 1.0);
+  CHECK(e.kidder->rho_outer == 2.0);
+
+  j["initial"] = {{"kidder", {{"rho_inner", 0.0}}}};
+  check_rejected(j, "initial.kidder.rho_inner: must be > 0");
+  j["initial"] = {{"kidder", {{"rho_outer", -1.0}}}};
+  check_rejected(j, "initial.kidder.rho_outer: must be > 0");
+  j["initial"] = {{"kidder", {{"entropy", 1.0}}}};
+  check_rejected(j, "initial.kidder.entropy: unknown key");
+  j["initial"] = {{"kidder", json::object()}, {"background", {{"density", 1}, {"pressure", 1}}}};
+  check_rejected(j, "initial.kidder: excludes background, regions, energy_spike and taylor_green");
+  j["initial"] = {{"kidder", json::object()}, {"taylor_green", json::object()}};
+  check_rejected(j, "initial.kidder: excludes");
+  j = base;
+  j["mesh"].erase("mapping");
+  check_rejected(j, "initial.kidder: needs mesh.mapping \"polar\"");
+  j = base;
+  j["mesh"]["min"] = {0.0, 0.0, 0.0};
+  check_rejected(j, "initial.kidder: needs an inner radius mesh.min[0] > 0");
+}
+
+TEST_CASE("kidder: the initial profile and the exact solution", "[app]") {
+  using hydro::app::kidder_density;
+  using hydro::app::kidder_exact_density;
+  using hydro::app::kidder_focus_time;
+  using hydro::app::kidder_h;
+  const hydro::io::Kidder k{1.0, 2.0, 0.9, 1.0};
+  // Thesis Eq. 3.10: rho^(gamma-1) is linear in r^2 between the end values.
+  for (const double gamma : {2.0, 5.0 / 3.0}) {
+    INFO("gamma = " << gamma);
+    CHECK_THAT(kidder_density(k, gamma, 0.9), WithinRel(1.0, 1e-14));
+    CHECK_THAT(kidder_density(k, gamma, 1.0), WithinRel(2.0, 1e-14));
+    const double mid = std::sqrt(0.5 * (0.81 + 1.0));
+    CHECK_THAT(std::pow(kidder_density(k, gamma, mid), gamma - 1.0),
+               WithinRel(0.5 * (1.0 + std::pow(2.0, gamma - 1.0)), 1e-14));
+  }
+  // Eq. 3.12: the thesis's 3D value at gamma = 5/3, and ours (2D, gamma = 2,
+  // decisions.md): sqrt(0.19 / 4). The thesis truncates 0.2543457.
+  CHECK_THAT(kidder_focus_time(k, 5.0 / 3.0), WithinAbs(0.254345, 1e-6));
+  CHECK_THAT(kidder_focus_time(k, 2.0), WithinRel(std::sqrt(0.0475), 1e-14));
+  // Eq. 3.11: h = 1/2 at tau_1 = sqrt(3)/2 t_foc.
+  const double tf = kidder_focus_time(k, 2.0);
+  CHECK(kidder_h(0.0, tf) == 1.0);
+  CHECK_THAT(kidder_h(0.5 * std::sqrt(3.0) * tf, tf), WithinRel(0.5, 1e-14));
+  // R = h r: the density at time t is h^-2 the initial density at R / h
+  // (2D), and at t = 0 the profile itself.
+  CHECK(kidder_exact_density(k, 2.0, 0.0, 0.95) == kidder_density(k, 2.0, 0.95));
+  const double t1 = 0.5 * std::sqrt(3.0) * tf;
+  CHECK_THAT(kidder_exact_density(k, 2.0, t1, 0.45), WithinRel(4.0, 1e-13));
+  CHECK_THAT(kidder_exact_density(k, 2.0, t1, 0.5), WithinRel(8.0, 1e-13));
+  // The motion is a homothety of an isentropic (P = rho^gamma) gas, and the
+  // pressure on the shell's surfaces is the boundary law (bc.hpp): P0(r_b)
+  // h^(-2 gamma / (gamma - 1)) = 2^2 x 2^4 = 64 at the outer surface.
+  const double p_out = std::pow(kidder_exact_density(k, 2.0, t1, 0.5), 2.0);
+  CHECK_THAT(p_out, WithinRel(hydro::bc::kidder_pressure(4.0, tf, 2.0)(t1), 1e-13));
+  // Mass in the shell: the integral of rho 2 pi r dr is the same at t1.
+  auto mass = [&](double t, double h) {
+    const int n = 20000;
+    double sum = 0.0;
+    for (int i = 0; i < n; ++i) {
+      const double r = h * (0.9 + 0.1 * (i + 0.5) / n);
+      sum += kidder_exact_density(k, 2.0, t, r) * r * h * 0.1 / n;
+    }
+    return sum;
+  };
+  CHECK_THAT(mass(t1, 0.5), WithinRel(mass(0.0, 1.0), 1e-12));
+}
+
+TEST_CASE("initial_state: the Kidder profile at the cell centroids", "[app]") {
+  json j = read_deck_json("convergence/kidder_10");
+  j["mesh"]["cells"] = {3, 4, 1};
+  const Deck deck = parse_deck(j.dump());
+  REQUIRE(deck.kidder);
+  const HydroState s = hydro::app::initial_state(deck);
+  const auto centers = hydro::lagrangian::cell_centers(s.mesh);
+  const auto faces = hydro::lagrangian::cell_face_vectors(s.mesh);
+  REQUIRE(s.mesh.num_cells() == 12);
+  for (Index c = 0; c < 12; ++c) {
+    INFO("cell " << c);
+    const double rho =
+        hydro::app::kidder_density(*deck.kidder, 2.0, std::hypot(centers[c][0], centers[c][1]));
+    CHECK_THAT(s.mass[c] / hydro::lagrangian::cell_volume(s.mesh, c, faces[c]),
+               WithinRel(rho, 1e-14));
+    CHECK(s.vel_x[c] == 0.0);
+    CHECK(s.vel_y[c] == 0.0);
+    CHECK(s.vel_z[c] == 0.0);
+    // P = rho^gamma (eta = 1), so eps = rho^(gamma - 1) / (gamma - 1) = rho.
+    CHECK_THAT(s.total_energy[c], WithinRel(rho, 1e-14));
+  }
+}
+
 namespace {
 
 // A 4x4x1 quarter plane [0, 1]^2 x [0, 0.25], walls everywhere, cold gas
@@ -1261,6 +1369,125 @@ TEST_CASE("hydro_run: cylindrical Sedov at both orders, 30x30", "[app][integrati
     CHECK_THAT(l1[order - 1], WithinRel(want_l1[order - 1], 0.02));
   }
   CHECK(l1[1] < l1[0]);
+}
+
+TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
+  // decks/convergence/kidder_10.json: the quarter shell r in [0.9, 1], 10 x
+  // 40 cells, gamma = 2, rho 1 to 2 (thesis Eq. 3.10), P = rho^2, at rest,
+  // Kidder's pressure law on both surfaces, walls on the planes; compressed
+  // to tau_1 = sqrt(3)/2 t_foc, h = 1/2 (decisions.md, "v0.3 test
+  // problems"). Order 1, order 2 with SP-V and order 2 unlimited (about 1, 5
+  // and 4 s). Measured, L1 / inner and outer radius / max |P / rho^2 - 1|:
+  // order 1 6.780e-3 / 0.43938 / 0.49651 / 0.360; SP-V 1.082e-2 / 0.44562 /
+  // 0.49783 / 0.434; unlimited 2.835e-3 / 0.44928 / 0.49923 / 0.017.
+  // Order 1 makes entropy in every cell, falling at rate 1 (0.09 at 40); SP-V
+  // keeps the interior isentropic but limits the boundary cells to first
+  // order (each is the extremum of its own neighbourhood: Eq. 8 gives chi =
+  // 0) and breaks the mirror symmetry of the inner ring, the thesis's
+  // inner-face oscillations (Fig. 3.18b). Unlimited, neither happens. At 10
+  // the SP-V error is above order 1's: the v0.3 gate fails on Kidder
+  // (vv_catalog.md, "Kidder").
+  const hydro::io::Kidder shell{1.0, 2.0, 0.9, 1.0};
+  const double gamma = 2.0;
+  const double t_focus = hydro::app::kidder_focus_time(shell, gamma);
+  const double tau1 = 0.5 * std::sqrt(3.0) * t_focus;
+  const double h = hydro::app::kidder_h(tau1, t_focus);
+  const json base = read_deck_json("convergence/kidder_10");
+  // The deck's constants are the closed form's.
+  CHECK_THAT(base["time"]["t_end"].get<double>(), WithinRel(tau1, 1e-15));
+  CHECK_THAT(base["boundaries"]["x_min"]["t_focus"].get<double>(), WithinRel(t_focus, 1e-15));
+  CHECK(base["boundaries"]["x_min"]["p0"].get<double>() == 1.0);
+  CHECK(base["boundaries"]["x_max"]["p0"].get<double>() == 4.0);
+
+  struct Case {
+    json scheme;
+    double l1, inner, outer, entropy, mirror;
+    double eta_min;  // a floor on P / rho^2: order 1 only makes entropy
+  };
+  const std::array<Case, 3> cases = {{
+      {{{"order", 1}}, 6.780e-3, 0.43938, 0.49651, 0.360, 1e-11, 1.0 - 1e-12},
+      {{{"order", 2}}, 1.082e-2, 0.44562, 0.49783, 0.434, 1e-2, 0.98},
+      {{{"order", 2}, {"limiter", "none"}}, 2.835e-3, 0.44928, 0.49923, 0.017, 1e-11, 0.98},
+  }};
+  const std::size_t nr = 10, nt = 40;
+  const double lz = 0.01;
+  const double mass0 = [&] {
+    const HydroState s0 = hydro::app::initial_state(parse_deck(base.dump()));
+    double m = 0.0;
+    for (const double mc : s0.mass) m += mc;
+    return m;
+  }();
+  std::array<double, 3> l1{};
+  for (std::size_t k = 0; k < cases.size(); ++k) {
+    const Case& want = cases[k];
+    INFO("scheme " << want.scheme.dump());
+    json deck = base;
+    deck["scheme"] = want.scheme;
+    const std::string name = "kidder_10_case" + std::to_string(k);
+    const auto deck_path = (std::filesystem::temp_directory_path() / (name + ".json")).string();
+    {
+      std::ofstream out(deck_path);
+      out << deck.dump();
+    }
+    const json dump = run_hydro_deck(deck_path, name);
+    std::filesystem::remove(deck_path);
+    CHECK(dump["t"].get<double>() == tau1);
+    const auto& cells = dump["cells"];
+    const auto x = cells["centroid_x"].get<std::vector<double>>();
+    const auto y = cells["centroid_y"].get<std::vector<double>>();
+    const auto mass = cells["mass"].get<std::vector<double>>();
+    const auto volume = cells["volume"].get<std::vector<double>>();
+    const auto rho = cells["density"].get<std::vector<double>>();
+    const auto p = cells["pressure"].get<std::vector<double>>();
+    const auto vz = cells["velocity_z"].get<std::vector<double>>();
+    REQUIRE(rho.size() == nr * nt);
+
+    double m = 0.0, entropy = 0.0, entropy_min = 1.0;
+    for (std::size_t c = 0; c < rho.size(); ++c) {
+      m += mass[c];
+      const double eta = p[c] / std::pow(rho[c], gamma);
+      entropy = std::max(entropy, std::abs(eta - 1.0));
+      entropy_min = std::min(entropy_min, eta);
+      l1[k] += std::abs(rho[c] - hydro::app::kidder_exact_density(shell, gamma, tau1,
+                                                                   std::hypot(x[c], y[c]))) *
+               volume[c] / lz;
+      CHECK_THAT(vz[c], WithinAbs(0.0, 1e-12));
+    }
+    CHECK_THAT(m, WithinRel(mass0, 1e-14));
+
+    // The shell's surfaces: the mean radius of the nodes at i = 0 and i = nr
+    // (node i + (nr + 1) (j + (nt + 1) k)), against h 0.9 and h 1.
+    const auto nx = dump["nodes"]["x"].get<std::vector<double>>();
+    const auto ny = dump["nodes"]["y"].get<std::vector<double>>();
+    double inner = 0.0, outer = 0.0;
+    std::size_t count = 0;
+    for (std::size_t q = 0; q < nx.size(); q += nr + 1, ++count) {
+      inner += std::hypot(nx[q], ny[q]);
+      outer += std::hypot(nx[q + nr], ny[q + nr]);
+    }
+    inner /= count;
+    outer /= count;
+
+    // Mirror symmetry about theta = 45: cell (i, j) against (i, nt - 1 - j).
+    double mirror = 0.0;
+    for (std::size_t j = 0; j < nt; ++j) {
+      for (std::size_t i = 0; i < nr; ++i) {
+        mirror = std::max(mirror, std::abs(rho[j * nr + i] - rho[(nt - 1 - j) * nr + i]));
+      }
+    }
+    INFO("L1 " << l1[k] << ", radii " << inner << " " << outer << ", entropy " << entropy
+         << " (min eta " << entropy_min << "), mirror " << mirror);
+    CHECK_THAT(l1[k], WithinRel(want.l1, 0.01));
+    CHECK_THAT(inner, WithinAbs(want.inner, 1e-5));
+    CHECK_THAT(outer, WithinAbs(want.outer, 1e-5));
+    CHECK_THAT(inner, WithinRel(0.9 * h, 0.03));
+    CHECK_THAT(outer, WithinRel(h, 0.01));
+    CHECK_THAT(entropy, WithinRel(want.entropy, 0.02));
+    CHECK(entropy_min > want.eta_min);
+    CHECK(mirror < want.mirror);
+  }
+  CHECK(l1[2] < l1[0]);
+  CHECK(l1[1] > l1[0]);  // the gate failure: SP-V above order 1 at 10
 }
 
 namespace {

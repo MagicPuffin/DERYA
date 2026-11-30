@@ -257,6 +257,20 @@ void parse_taylor_green(const json& j, Deck& deck) {
   deck.taylor_green = tg;
 }
 
+void parse_kidder(const json& j, Deck& deck) {
+  const std::string path = "initial.kidder";
+  object(j, path, {"rho_inner", "rho_outer"});
+  if (deck.mesh.mapping != mesh::MeshMapping::Polar) fail(path, "needs mesh.mapping \"polar\"");
+  if (!(deck.mesh.x_min > 0.0)) fail(path, "needs an inner radius mesh.min[0] > 0");
+  Kidder k;
+  auto positive = [](double v) { return v > 0.0; };
+  optional_number(j, path, "rho_inner", k.rho_inner, positive, "must be > 0");
+  optional_number(j, path, "rho_outer", k.rho_outer, positive, "must be > 0");
+  k.r_inner = deck.mesh.x_min;
+  k.r_outer = deck.mesh.x_max;
+  deck.kidder = k;
+}
+
 void parse_energy_spike(const json& j, Deck& deck) {
   const std::string path = "initial.energy_spike";
   object(j, path, {"at", "energy_per_length"});
@@ -270,7 +284,15 @@ void parse_energy_spike(const json& j, Deck& deck) {
 
 void parse_initial(const json& j, Deck& deck) {
   const std::string path = "initial";
-  object(j, path, {"background", "regions", "taylor_green", "energy_spike"});
+  object(j, path, {"background", "regions", "taylor_green", "energy_spike", "kidder"});
+  if (j.contains("kidder")) {
+    if (j.contains("background") || j.contains("regions") || j.contains("energy_spike") ||
+        j.contains("taylor_green")) {
+      fail(path + ".kidder", "excludes background, regions, energy_spike and taylor_green");
+    }
+    parse_kidder(j.at("kidder"), deck);
+    return;
+  }
   if (j.contains("taylor_green")) {
     if (j.contains("background") || j.contains("regions") || j.contains("energy_spike")) {
       fail(path + ".taylor_green", "excludes background, regions and energy_spike");

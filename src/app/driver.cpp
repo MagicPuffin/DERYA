@@ -143,6 +143,32 @@ double taylor_green_source(const io::TaylorGreen& tg, double gamma, const Vec3& 
           std::cos(3.0 * kPi * x[1]) * std::cos(kPi * x[0]));
 }
 
+double kidder_density(const io::Kidder& k, double gamma, double r) {
+  const double g1 = gamma - 1.0;
+  const double r_in2 = k.r_inner * k.r_inner, r_out2 = k.r_outer * k.r_outer, r2 = r * r;
+  const double w_in = (r_out2 - r2) / (r_out2 - r_in2), w_out = (r2 - r_in2) / (r_out2 - r_in2);
+  return std::pow(w_in * std::pow(k.rho_inner, g1) + w_out * std::pow(k.rho_outer, g1),
+                  1.0 / g1);
+}
+
+double kidder_focus_time(const io::Kidder& k, double gamma) {
+  const double g1 = gamma - 1.0;
+  const double a_in2 = gamma * std::pow(k.rho_inner, g1);
+  const double a_out2 = gamma * std::pow(k.rho_outer, g1);
+  return std::sqrt(0.5 * g1 * (k.r_outer * k.r_outer - k.r_inner * k.r_inner) /
+                   (a_out2 - a_in2));
+}
+
+double kidder_h(double t, double t_focus) {
+  const double tau = t / t_focus;
+  return std::sqrt(1.0 - tau * tau);
+}
+
+double kidder_exact_density(const io::Kidder& k, double gamma, double t, double r) {
+  const double h = kidder_h(t, kidder_focus_time(k, gamma));
+  return kidder_density(k, gamma, r / h) / (h * h);
+}
+
 lagrangian::EnergySource energy_source(const io::Deck& deck) {
   switch (deck.source) {
     case io::EnergySourceType::TaylorGreen: {
@@ -175,6 +201,11 @@ HydroState initial_state(const io::Deck& deck) {
       st.density = deck.taylor_green->density;
       st.velocity = taylor_green_velocity(*deck.taylor_green, centroid);
       st.pressure = taylor_green_pressure(*deck.taylor_green, centroid);
+    }
+    if (deck.kidder) {
+      st.density = kidder_density(*deck.kidder, deck.gamma, std::hypot(centroid[0], centroid[1]));
+      st.velocity = {0.0, 0.0, 0.0};
+      st.pressure = std::pow(st.density, deck.gamma);
     }
     for (const io::Region& r : deck.regions) {
       if (inside(r, centroid)) st = r.state;

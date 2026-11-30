@@ -64,7 +64,8 @@ Taylor-Green vortex converges at order ~2
   order: 0.0195), flow still exactly 1D. Noh and Saltzman run at second
   order too, with smaller errors than first order
 - `scripts/convergence.py`: runs Sod, Noh and Saltzman at 50/100/200 cells,
-  LeBlanc at 225/450/900 and Sedov at 30/60/120 (`decks/convergence/`) at both orders,
+  LeBlanc at 225/450/900, Sedov at 30/60/120 and Kidder at 10/20/40
+  (`decks/convergence/`) at both orders,
   tabulates L1 density errors and rates, checks the v0.2 gate (and
   LeBlanc's shock position) and plots error against resolution
 - LeBlanc shock tube (`decks/leblanc.json`, v0.3): runs at both orders
@@ -80,6 +81,14 @@ Taylor-Green vortex converges at order ~2
   blast set with `initial.energy_spike`): runs at both orders with the
   shock within 0.01 of the exact r = 1 at 120x120, second order 1.6-2.8x
   more accurate than first (see [docs/vv_catalog.md](docs/vv_catalog.md))
+- Kidder's isentropic shell compression (`decks/convergence/kidder_*.json`,
+  v0.3, `initial.kidder` on a polar quarter shell, Kidder's pressure law on
+  both surfaces): runs to h = 1/2 at both orders, the shell's radii within
+  0.6% (order 1) and 0.05% (order 2) at 40x160. The v0.3 gate fails on it:
+  order 1 makes entropy at rate 1 (max |P / rho^gamma - 1| 0.09 at 40), and
+  the SP-V limiter cuts the boundary cells to first order and breaks the
+  inner ring's symmetry; unlimited order 2 meets every bound. Decision
+  open (see [docs/vv_catalog.md](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

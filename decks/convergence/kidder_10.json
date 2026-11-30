@@ -1,0 +1,21 @@
+{
+  "mesh": {"cells": [10, 40, 1], "min": [0.9, 0.0, 0.0], "max": [1.0, 90.0, 0.01],
+           "mapping": "polar"},
+  "eos": {"type": "ideal_gas", "gamma": 2.0},
+  "boundaries": {
+    "x_min": {"type": "pressure", "law": "kidder", "p0": 1.0, "t_focus": 0.21794494717703364},
+    "x_max": {"type": "pressure", "law": "kidder", "p0": 4.0, "t_focus": 0.21794494717703364},
+    "y_min": "symmetry",
+    "y_max": "symmetry",
+    "z_min": "symmetry",
+    "z_max": "symmetry"
+  },
+  "initial": {"kidder": {"rho_inner": 1.0, "rho_outer": 2.0}},
+  "time": {
+    "t_end": 0.1887458608817687
+  },
+  "output": {
+    "path": "kidder_10_final.json",
+    "log_every": 0
+  }
+}

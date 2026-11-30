@@ -288,6 +288,15 @@ stop and report rather than deciding to override it.
     reported if it runs, not gated. Not checked against Maire et al. 2007
     (the thesis's [93], not available here); the derivation is the check.
     Closed form evaluated in place, no oracle file.
+    *Done in Task 23:* `initial.kidder` takes only the densities; the
+    radii are the polar mesh's r range, so the profile and the mesh cannot
+    disagree. The initial state is a point value at each centroid's
+    radius, as Taylor-Green's (not a cell average). The boundary laws keep
+    their own `p0` and `t_focus` (Task 21); the ctest checks the decks'
+    values against the closed form. Slab thickness = the radial cell size,
+    0.1/n. Found: SP-V cuts the cells on the curved pressure boundaries
+    to first order (each is the extremum of its ghost-free neighbourhood),
+    and the gate fails on the entropy (`vv_catalog.md`, "Kidder").
   - *Guderley* (cylindrical): ExactPack's `Guderley(geometry=2)` covers it
     (Lazarus's Table 6.4, lambda = 1.197141 at gamma = 1.4). Its time is
     Caramana-Whalen's, t = 0.750024322 (t_L + 1): the converging shock is
