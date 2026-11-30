@@ -838,10 +838,12 @@ fixed rather than replaced by the MM limiter. Files:
       orders, 30x30` (order 2: shock 0.9807, peak 5.650, L1 0.1043,
       energy to 2e-14, mirror 8e-14). Overlay with both orders:
       `docs/figures/profiles_sedov_120.png`
-- [ ] Cost, **open for Luca**: order 2 at 120 took 90.6 min of CPU time (5233 steps; 9.0 h wall clock on the shared desktop, so the CPU time is the measure). Order
-      1 at 120 took 32 min in Task 22. Both are above the ~15 min budget,
-      so: keep 120 as the finest Sedov mesh (and the budget for it), or
-      drop to 30/60/(90)? Not decided here
+- [x] Cost: order 2 at 120 took 90.6 min of CPU time (5233 steps; 9.0 h
+      wall clock on the shared desktop, so the CPU time is the measure).
+      Order 1 at 120 took 32 min in Task 22. Both above the ~15 min
+      budget. **Decided** (Luca, 2026-11-30): 120 stays the finest Sedov
+      mesh; the physics goes first (Tasks 23-25), and the cost is v0.3.5's
+      target (Sedov 120 at order 2 inside the budget, `roadmap.md`)
 
 ## Task 23 — Kidder isentropic compression (cylindrical shell)
 Files: decks, deck/driver support for the initial profile (as
