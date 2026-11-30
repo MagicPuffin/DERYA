@@ -916,7 +916,7 @@ decisions,roadmap}.md`, `README.md`, the figure. `bc` needed nothing.
       thesis's Figs. 3.17c-d and 3.19c-d), both orders, plus unlimited,
       at 10 x 40, the thesis's mesh: `docs/figures/profiles_kidder_10.png`
 
-## Task 23b — SP-V with boundary values; Kidder's gate — ✅ DONE (the gate still fails; MM limiter next)
+## Task 23b — SP-V with boundary values; Kidder's gate — ✅ DONE (the gate still fails; MM limiter next, Task 23c)
 Decided in Task 23, option (a). Files: `src/hydro/limiter.{hpp,cpp}` (and
 the caller in `src/hydro/gradients.cpp` or `scheme.cpp`, if the nodal
 values must be passed in), `tests/unit/test_limiter.cpp`,
@@ -964,13 +964,65 @@ second-order stage", so it now passes the nodal values like
       wrong side of V_c and gives no room. **Decided** (Luca, 2026-11-30):
       keep the boundary values, the MM limiter is its own task (23c)
 
-## Task 23c — MM limiter (thesis Sec. 2.4) for Kidder's inner face
-Decided after Task 23b (Luca, 2026-11-30). To be scoped at its start from
-the thesis (Sec. 2.4; clean on Kidder in Fig. 3.19): as a second
-`Limiter` value next to SP-V, or replacing it. Target: Kidder's order-2
+## Task 23c — MM limiter (thesis Sec. 2.4) for Kidder's inner face — ✅ DONE (the gate still fails; decision open)
+Decided after Task 23b (Luca, 2026-11-30). Target: Kidder's order-2
 entropy <= 1e-2 at 40 (0.032 with SP-V, all in the inner ring), with the
 v0.2 and v0.3 results re-measured on it. Before Guderley, which then runs
-on the final limiter.
+on the final limiter. Files: `src/hydro/{limiter,scheme}.{hpp,cpp}`,
+`src/io/deck.cpp`, `scripts/convergence.py` (`--limiter`),
+`tests/unit/{test_limiter,test_driver}.cpp`, `docs/{decisions,vv_catalog,
+roadmap,deck_format,backlog}.md`, `README.md`.
+- [x] Scoped from the thesis: a third `Limiter` value, `"mm"`, next to
+      SP-V, not replacing it (the thesis builds MM for 1D and radial flows
+      and does not run it on Taylor-Green). `minmod`, `node_gradients`
+      (Eqs. 2.32-2.33, dual volume = corner volumes, the boundary part with
+      the first-order P_cfp and V_p on every boundary face) and
+      `mm_gradients` (Eqs. 2.36-2.38, xi from the cell's Green pressure
+      gradient, e_r where zero) in `limiter.{hpp,cpp}`; `second_order_fluxes`
+      swaps the gradients for MM's with chi = 1. `decisions.md`, "Limiter:
+      MM"
+- [x] Unit tests first, red before (the functions did not exist):
+      `minmod: thesis Eq. 2.39 by hand`, `node_gradients: exact for linear
+      fields, boundary nodes included` (where that holds: interior nodes,
+      and in-plane on a slab except at the rectangle's corners; the test's
+      first version claimed every boundary node, which the thesis's scalar
+      v_p does not give: the test's claim was wrong, not the code), `mm_gradients: projections
+      on the pressure-gradient direction` (linear fields, the 1D limit,
+      the e_r fallback, an extremum), and `"mm"` in `parse_deck: the scheme
+      block`
+- [x] Kidder 10/20/40 with MM: L1 6.284e-3, 3.708e-3, 1.997e-3 (rate
+      0.89; SP-V 2.934e-4 at 40, rate 1.85), radii 0.45006/0.50035 at 40,
+      entropy 0.132, 0.066, **0.033**. **The gate still fails**, and MM is
+      worse than SP-V on every metric. The ctest `hydro_run: Kidder's shell
+      to tau_1, 10x40` has an MM case with these numbers. SP-V dumps are
+      byte-identical to Task 23b's (Kidder 10, Sod 200, Noh 100 at order
+      2); full ctest green (119)
+- [x] Why (throwaway builds at 10 x 40, `vv_catalog.md`, "Kidder"): (i) Eq.
+      2.38 keeps only the xi xi part of grad V, so the hoop strain (h'/h)
+      e_theta e_theta is dropped in every cell: entropy in every ring at
+      rate ~1 (0.012 mid-shell at 40, above 1e-2 on its own); (ii) the
+      inner-face nodes' dual cells take the first-order V_p, the same value
+      that defeated SP-V: their projected gradient is +12 against the
+      interior's -0.2, so minmod is 0 there at every step
+- [ ] Not done: the v0.2/v0.3 re-measurement on MM. It was for the case
+      where MM became the final limiter; it did not, so the hours of runs
+      (Sedov 120 alone ~1.5 h CPU) were not spent
+- [ ] **Decision open** (Luca). Stopped per the task workflow, nothing
+      tuned. What the runs show: the inner ring fails both limiters for
+      the same reason, the gradients' boundary data (the first-order V_p
+      at a pressure boundary moves with the half-cell jump P_c - P*, not
+      the flow), so a third limiter will not fix it. Options:
+  - (a) Keep SP-V for the gate; a new task on the gradients' boundary
+        values at pressure boundaries (e.g. the boundary nodes' V_p from a
+        solve that sees the reconstructed P~_c(x_p) rather than P_c, so
+        the half-cell jump is not taken for a wave). Touches the
+        gradients, so every limiter and the unlimited runs; to be scoped
+  - (b) Keep or remove MM. Kept as `"mm"` here (tested, opt-in, changes
+        no other run); Guderley is radial with a shock, the case the
+        thesis built MM for, so it could be reported there next to SP-V.
+        Removing it is one revert of this task's code
+  - The gate's wording stays as it is: nothing here argues for a looser
+        bound, since unlimited order 2 meets it (0.0042 at 40)
 
 ## Task 24 — Guderley converging shock (cylindrical)
 Files: decks, deck/driver support for an initial radial profile from a

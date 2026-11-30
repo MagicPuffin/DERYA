@@ -205,6 +205,31 @@ stop and report rather than deciding to override it.
     on the wrong side of V_c and adds no room. Its entropy (0.032 at 40)
     fails the gate; the MM limiter is the next step (`vv_catalog.md`,
     "Kidder").
+  - *Limiter: MM* (Task 23c, thesis Sec. 2.4, Eqs. 2.32-2.39), a third
+    `Limiter` value (`"mm"`) next to SP-V, not replacing it: the thesis
+    builds it for 1D and radial flows and does not run it on Taylor-Green.
+    It replaces the cell gradients: nodal gradients by the Green formula
+    on each node's dual cell, projected on xi_c = (grad P)_c / |.| (the
+    cell's Green gradient; e_r = x_c / |x_c| where that is zero, as the
+    thesis, e_x at the origin), and minmod over the cell's nodes:
+    (grad P)_c = m_P xi_c, (grad V)_c = m_V xi_c (x) xi_c; chi = 1.
+    Our choices where the thesis is open: the dual cell's boundary part
+    takes the first-order nodal values (P_cfp, V_p) on *every* boundary
+    face, walls included (the thesis: "it is possible to replace the
+    values in the ghost cell by the nodal fluxes"); the dual volume v_p is
+    the sum of the corner volumes (x_p - x_c) . n_cp / 3 (they partition
+    V_c and are V_c / 8 on a parallelepiped) instead of the thesis's
+    tetrahedra of Eq. 2.35. The formula is then exact for linear fields
+    at interior nodes; on the boundary the nodal values sit at x_p, so it
+    is exact only along directions the node's cells balance (on a
+    one-cell slab: in-plane, except at the corners of the rectangle, where
+    it is exact along the axes only). The zero test on (grad P)_c is exact,
+    as the thesis's. Not adopted for the gate: on Kidder it is worse than
+    SP-V (`vv_catalog.md`, "Kidder"), because (grad V)_c keeps only its
+    xi xi part. Kidder's V = (h'/h) r has gradient (h'/h) I, so MM drops
+    the hoop strain in every cell and makes entropy everywhere at rate ~1
+    (0.012 mid-shell at 40). Every SP-V dump is byte-identical (checked:
+    Kidder 10, Sod 200, Noh 100 at order 2).
   - *Time integration: predictor-corrector* (thesis Sec. 2.6.1, Eqs.
     2.42-2.49, alpha = 1): an Euler predictor to state (1), then the
     corrector averages the predictor's and its own fluxes and nodal

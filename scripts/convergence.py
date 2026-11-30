@@ -33,7 +33,7 @@ solver with ExactPack's, an independent evaluation.
 Usage:
   python3 scripts/convergence.py [--problems sod noh saltzman leblanc leblanc_layer sedov
                                               kidder]
-      [--sizes N ...] [--orders 1 2] [--jobs 8] [--plot convergence.png]
+      [--sizes N ...] [--orders 1 2] [--limiter sp-v] [--jobs 8] [--plot convergence.png]
       [--markdown] [--hydro-run build/src/app/hydro_run] [--keep-dumps DIR]
       [--check-oracles]
 """
@@ -286,9 +286,11 @@ def shock_position(dump, level=2.5e-3):
     return x0 + (r0 - level) / (r0 - r1) * (x1 - x0)
 
 
-def run_one(hydro_run, problem, n, order, work):
+def run_one(hydro_run, problem, n, order, work, limiter="sp-v"):
     deck = json.loads((DECKS / f"{problem}_{n}.json").read_text())
     deck.setdefault("scheme", {})["order"] = order
+    if order == 2:
+        deck["scheme"]["limiter"] = limiter
     deck_path = work / f"{problem}_{n}_o{order}.json"
     dump_path = work / f"{problem}_{n}_o{order}_dump.json"
     deck_path.write_text(json.dumps(deck))
@@ -366,6 +368,8 @@ def main():
                         help="cells along the flow (default 50 100 200, LeBlanc 225 450 900, "
                              "Sedov 30 60 120, Kidder 10 20 40 in r)")
     parser.add_argument("--orders", type=int, nargs="+", choices=[1, 2], default=[1, 2])
+    parser.add_argument("--limiter", choices=["sp-v", "mm", "none"], default="sp-v",
+                        help="order 2's limiter (default sp-v, the gate's)")
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--hydro-run", type=pathlib.Path,
                         default=REPO / "build" / "src" / "app" / "hydro_run")
@@ -392,7 +396,8 @@ def main():
         order = sorted(keys, key=lambda k: -(k[1] ** 2 * k[2]))
         work = args.keep_dumps or pathlib.Path(tmp)
         work.mkdir(parents=True, exist_ok=True)
-        futures = {pool.submit(run_one, args.hydro_run, *k, work): k for k in order}
+        futures = {pool.submit(run_one, args.hydro_run, *k, work, args.limiter): k
+                   for k in order}
         for future in concurrent.futures.as_completed(futures):
             results[futures[future]] = future.result()
 

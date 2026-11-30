@@ -70,7 +70,10 @@ problems") at 3 resolutions, both orders (SP-V), through
      values fixed the outer ring and the symmetry, not the inner ring,
      where the first-order V_p lies on the wrong side of V_c
      (`vv_catalog.md`, "Kidder"). Unlimited order 2 meets every bound.
-     Next: the MM limiter (thesis Sec. 2.4), its own task.
+     The MM limiter (thesis Sec. 2.4, Task 23c) fails too: entropy 0.033
+     at 40, L1 rate 0.89, worse than SP-V (it drops the hoop strain, and
+     the same boundary V_p zeroes its minmod in the inner ring). Next step
+     open (Luca's decision, `backlog.md`, Task 23c).
    - *Guderley*: converging-shock radius at t = 0.6 within 0.02 of 0.2607;
      L1 on r <= 1 at t = 0.6 and t = 0.9.
 

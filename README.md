@@ -59,7 +59,7 @@ Taylor-Green vortex converges at order ~2
   [docs/deck_format.md](docs/deck_format.md)
 - Second-order scheme, selected with `"scheme": {"order": 2}` in a deck
   (experimental, first order stays the default): Green-formula gradients,
-  the SP-V limiter (or none) and a predictor-corrector step, ~4.5x the cost
+  the SP-V limiter (or the thesis's MM limiter, or none) and a predictor-corrector step, ~4.5x the cost
   of first order. Sod on the same slab: L1 density error 0.0072 (first
   order: 0.0195), flow still exactly 1D. Noh and Saltzman run at second
   order too, with smaller errors than first order
@@ -89,7 +89,9 @@ Taylor-Green vortex converges at order ~2
   boundaries' nodal values as controls, Task 23b). The v0.3 gate still
   fails on it: order 2's entropy error (max |P / rho^gamma - 1|) is 0.032
   at 40, all in the inner ring, where SP-V still limits the velocity;
-  unlimited order 2 meets every bound. The MM limiter is next (see
+  unlimited order 2 meets every bound. The thesis's MM limiter (Task 23c)
+  does not pass either (entropy 0.033 at 40, and less accurate than SP-V);
+  what to do next is an open decision (see
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme

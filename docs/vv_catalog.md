@@ -19,7 +19,7 @@ and the **Kamm-Timmes Sedov solver** (their method, LA-UR-07-2849). Generate via
 |---|---|---|
 | Saltzman piston | mesh-misalignment robustness | High — v0.2: 3 resolutions, both orders (table below) |
 | Taylor-Green vortex (Dobrev et al.; Georges' thesis Sec. 3.2) | smooth convergence order, distorted cells; needs an energy source | Done (v0.2, Task 14) — order 2 unlimited: L1 pressure 5.98e-4 at 160×160, order 1.95 (thesis 1.94), within 25% of the thesis's Table 3.1(b); ctest 10-40, full table `scripts/taylor_green_convergence.py` |
-| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. With SP-V's boundary values (Task 23b) order 2 is below order 1 and symmetric, but the inner ring's entropy (0.032 at 40) still fails the gate: MM limiter next (section below) |
+| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. With SP-V's boundary values (Task 23b) order 2 is below order 1 and symmetric, but the inner ring's entropy (0.032 at 40) still fails the gate. The thesis's MM limiter (Task 23c) fails too (0.033, less accurate than SP-V); next step open (section below) |
 | **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry |
 | LeBlanc | severe density/pressure jump, Riemann robustness | v0.3 (Tasks 19-19c): gate met on the layered meshes (shock +0.013 at order 2, 900 base); the uniform meshes are reported (shock 0.3-0.4 ahead, start-up entropy) |
 | Coggeshall (pure-hydro subset) | adiabatic self-similar compression | Low — Kidder covers similar ground |
@@ -317,7 +317,7 @@ mis-copied. Effect on the v0.2 order-2 dumps: Noh and Taylor-Green
 byte-identical, Sod and LeBlanc layer 225 at round-off, Saltzman changed
 in its shock cells (L1 within 0.16%; table above, `decisions.md`).
 
-## Kidder, cylindrical shell (Tasks 23, 23b)
+## Kidder, cylindrical shell (Tasks 23, 23b, 23c)
 `decks/convergence/kidder_<n>.json`: the quarter shell r in [0.9, 1],
 theta in [0, 90], n x 4n x 1 polar cells (slab 0.1/n, the radial cell
 size), gamma = 2, `initial.kidder` (thesis Eq. 3.10: rho 1 to 2, rho^(gamma-1)
@@ -332,9 +332,9 @@ radius; inner and outer radius = mean radius of the nodes on each surface
 largest max - min of density over one ring of cells.
 
 `convergence.py --problems kidder` (order 2 with SP-V and its boundary
-values, Task 23b), and order 2 unlimited (`"limiter": "none"`, run by
-hand, not gated); Task 23's SP-V rows, without the boundary values, for
-comparison:
+values, Task 23b), order 2 unlimited and with the MM limiter
+(`--limiter none`, `--limiter mm`, not gated); Task 23's SP-V rows,
+without the boundary values, for comparison:
 
 | n | scheme | L1 | rate | inner | outer | entropy | ring spread | steps |
 |---|---|---|---|---|---|---|---|---|
@@ -350,6 +350,9 @@ comparison:
 | 10 | order 2, none | 2.835e-03 | | 0.44928 | 0.49923 | 0.017 | 1e-12 | 227 |
 | 20 | order 2, none | 8.043e-04 | 1.82 | 0.44983 | 0.49981 | 0.0085 | 5e-12 | 456 |
 | 40 | order 2, none | 2.176e-04 | 1.89 | 0.44996 | 0.49995 | 0.0042 | 2e-11 | 915 |
+| 10 | order 2, MM | 6.284e-03 | | 0.44916 | 0.50063 | 0.132 | 8.6e-03 | 227 |
+| 20 | order 2, MM | 3.708e-03 | 0.76 | 0.44994 | 0.50056 | 0.066 | 2.9e-03 | 457 |
+| 40 | order 2, MM | 1.997e-03 | 0.89 | 0.45006 | 0.50035 | 0.033 | 1.0e-03 | 916 |
 
 Mass is exact, v_z zero. Every run reaches tau_1; none shows a jet or a
 tangled cell (no triple point on a polar mesh, as expected in Task 16).
@@ -387,7 +390,25 @@ but order 2's entropy does not:
   2.4) is next, as decided;
 - *unlimited order 2 meets every Kidder bound:* entropy 0.0085 and 0.0042
   at 20 and 40, radii within 0.01%, L1 rate 1.89, 1.35x below SP-V at 40
-  (4.4x before Task 23b).
+  (4.4x before Task 23b);
+- *the MM limiter (Task 23c) fails too, and is worse than SP-V:* entropy
+  0.132, 0.066, **0.033** (SP-V 0.032), L1 rate 0.89 (SP-V 1.85, order 1
+  0.88), L1 6.8x SP-V's at 40, and the rings are no longer uniform
+  (spread 1.0e-3 at 40, mirror symmetry still 3e-13: mesh printing, as
+  the thesis says of its Fig. 3.19). Two causes, each found with a
+  throwaway build at 10 x 40. (i) Everywhere: Eq. 2.38 keeps only the xi
+  xi part of the velocity gradient. Kidder's V = (h'/h) r has gradient
+  (h'/h) I, so the hoop half (e_theta e_theta) is dropped in every cell;
+  entropy appears in every ring at rate ~1 (inner / next / mid / outer
+  ring at 40: 0.033 / 0.012 / 0.012 / 0.011). MM on P with SP-V on V
+  leaves the next ring at 0.003 (MM on V alone: 0.051); MM plus the cell
+  gradient's part across xi (not the thesis) gives 0.0012. (ii) The
+  inner ring: the dual cells of the inner-face nodes take the first-order
+  V_p as boundary values, the same V_p that defeated SP-V. Their
+  projected gradient is +12 against the interior nodes' -0.2, so minmod
+  is 0 there at every step and the inner ring is first order (0.13 at 10
+  in every variant above, 0.076 with the hoop part restored). Even with
+  the inner ring fixed, (i) alone leaves 0.012 at 40, above 1e-2.
 
 Decided (Luca, 2026-11-30): SP-V gets the boundary values as controls
 (Task 23b), the MM limiter only if that fails; the entropy bound applies
@@ -395,7 +416,9 @@ at order 2 only, since order 1's O(h) error made 1e-2 unreachable at 40
 by construction (`roadmap.md`). Order 2's bound is not loosened. After Task
 23b's report (Luca, 2026-11-30): keep the boundary values (Kidder better
 on every metric, every other run byte-identical) and take the inner
-ring's entropy to the MM limiter.
+ring's entropy to the MM limiter. Task 23c built it as the thesis
+describes; it does not pass (above), and the decision on what follows is
+open (`backlog.md`, Task 23c).
 
 At tau_2 = 0.99 t_foc (h = 0.141, radii 0.12696 and 0.14107; reported,
 not gated), every run at 10 and 20 gets there: entropy 0.97/0.45 (order
