@@ -34,6 +34,18 @@ std::vector<std::vector<mesh::Index>> node_neighborhoods(const mesh::Mesh& m);
 std::vector<double> pressure_limiters(const mesh::Mesh& m,
                                       const std::vector<double>& pressure,
                                       const std::vector<Vec3>& pressure_gradient);
+// With boundary values (the scheme's form, decisions.md, "Limiter: SP-V"):
+// the controls of a cell with faces on a Pressure boundary of bcs also
+// include nodal_pressure (P_cfp, as cell_gradients takes them) on each of
+// those faces, the values the gradient was built from where there is no
+// neighbour to bound it. Other faces' values are not used: on every
+// boundary type, the slab's z walls made every cell of a 2D run a boundary
+// cell, and Sedov at 60 got worse (Task 23b).
+std::vector<double> pressure_limiters(const mesh::Mesh& m,
+                                      const std::vector<double>& pressure,
+                                      const std::vector<Vec3>& pressure_gradient,
+                                      const std::vector<CornerValues>& nodal_pressure,
+                                      const bc::BoundarySet& bcs);
 
 // chi_c(V) of Eq. 7: the same on velocities projected onto u_c = V_c / |V_c|,
 // i.e. controls V_c' . u_c, extrapolations (V_c + (grad V)_c (x_p - x_c)) .
@@ -50,5 +62,16 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<double>& vel_z,
                                       const std::vector<Mat3>& velocity_gradient,
                                       const std::vector<Vec3>& pressure_gradient);
+// With boundary values: the controls also include V_p' . u_c at the nodes of
+// each of c's Pressure-boundary faces (node_velocity, one per mesh node, as
+// cell_gradients takes it). The near-rest test still uses the cells only.
+std::vector<double> velocity_limiters(const mesh::Mesh& m,
+                                      const std::vector<double>& vel_x,
+                                      const std::vector<double>& vel_y,
+                                      const std::vector<double>& vel_z,
+                                      const std::vector<Mat3>& velocity_gradient,
+                                      const std::vector<Vec3>& pressure_gradient,
+                                      const std::vector<Vec3>& node_velocity,
+                                      const bc::BoundarySet& bcs);
 
 }  // namespace hydro::lagrangian

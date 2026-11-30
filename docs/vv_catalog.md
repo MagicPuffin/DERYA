@@ -19,7 +19,7 @@ and the **Kamm-Timmes Sedov solver** (their method, LA-UR-07-2849). Generate via
 |---|---|---|
 | Saltzman piston | mesh-misalignment robustness | High — v0.2: 3 resolutions, both orders (table below) |
 | Taylor-Green vortex (Dobrev et al.; Georges' thesis Sec. 3.2) | smooth convergence order, distorted cells; needs an energy source | Done (v0.2, Task 14) — order 2 unlimited: L1 pressure 5.98e-4 at 160×160, order 1.95 (thesis 1.94), within 25% of the thesis's Table 3.1(b); ctest 10-40, full table `scripts/taylor_green_convergence.py` |
-| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%; the gate's entropy bound and order 2 below order 1 fail with SP-V (fix in Task 23b, section below) |
+| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. With SP-V's boundary values (Task 23b) order 2 is below order 1 and symmetric, but the inner ring's entropy (0.032 at 40) still fails the gate: MM limiter next (section below) |
 | **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry |
 | LeBlanc | severe density/pressure jump, Riemann robustness | v0.3 (Tasks 19-19c): gate met on the layered meshes (shock +0.013 at order 2, 900 base); the uniform meshes are reported (shock 0.3-0.4 ahead, start-up entropy) |
 | Coggeshall (pure-hydro subset) | adiabatic self-similar compression | Low — Kidder covers similar ground |
@@ -317,7 +317,7 @@ mis-copied. Effect on the v0.2 order-2 dumps: Noh and Taylor-Green
 byte-identical, Sod and LeBlanc layer 225 at round-off, Saltzman changed
 in its shock cells (L1 within 0.16%; table above, `decisions.md`).
 
-## Kidder, cylindrical shell (Task 23)
+## Kidder, cylindrical shell (Tasks 23, 23b)
 `decks/convergence/kidder_<n>.json`: the quarter shell r in [0.9, 1],
 theta in [0, 90], n x 4n x 1 polar cells (slab 0.1/n, the radial cell
 size), gamma = 2, `initial.kidder` (thesis Eq. 3.10: rho 1 to 2, rho^(gamma-1)
@@ -331,17 +331,22 @@ radius; inner and outer radius = mean radius of the nodes on each surface
 (exact 0.45, 0.5); entropy = max_c |P_c / rho_c^2 - 1|; spread = the
 largest max - min of density over one ring of cells.
 
-`convergence.py --problems kidder` (order 2 with SP-V), and order 2
-unlimited (`"limiter": "none"`, run by hand, not gated):
+`convergence.py --problems kidder` (order 2 with SP-V and its boundary
+values, Task 23b), and order 2 unlimited (`"limiter": "none"`, run by
+hand, not gated); Task 23's SP-V rows, without the boundary values, for
+comparison:
 
 | n | scheme | L1 | rate | inner | outer | entropy | ring spread | steps |
 |---|---|---|---|---|---|---|---|---|
 | 10 | order 1 | 6.780e-03 | | 0.43938 | 0.49651 | 0.360 | 9e-13 | 221 |
 | 20 | order 1 | 3.842e-03 | 0.82 | 0.44478 | 0.49834 | 0.180 | 4e-12 | 450 |
 | 40 | order 1 | 2.090e-03 | 0.88 | 0.44741 | 0.49919 | 0.090 | 1e-11 | 910 |
-| 10 | order 2, SP-V | 1.082e-02 | | 0.44562 | 0.49783 | 0.434 | 1.5e-03 | 221 |
-| 20 | order 2, SP-V | 3.345e-03 | 1.69 | 0.44897 | 0.49950 | 0.217 | 0.24 | 450 |
-| 40 | order 2, SP-V | 9.561e-04 | 1.81 | 0.44977 | 0.49988 | 0.108 | 0.18 | 910 |
+| 10 | order 2, SP-V | 3.407e-03 | | 0.44879 | 0.49912 | 0.112 | 1e-12 | 227 |
+| 20 | order 2, SP-V | 1.056e-03 | 1.69 | 0.44969 | 0.49978 | 0.061 | 5e-12 | 456 |
+| 40 | order 2, SP-V | 2.934e-04 | 1.85 | 0.44992 | 0.49994 | 0.032 | 2e-11 | 915 |
+| 10 | order 2, SP-V (Task 23) | 1.082e-02 | | 0.44562 | 0.49783 | 0.434 | 1.5e-03 | 221 |
+| 20 | order 2, SP-V (Task 23) | 3.345e-03 | 1.69 | 0.44897 | 0.49950 | 0.217 | 0.24 | 450 |
+| 40 | order 2, SP-V (Task 23) | 9.561e-04 | 1.81 | 0.44977 | 0.49988 | 0.108 | 0.18 | 910 |
 | 10 | order 2, none | 2.835e-03 | | 0.44928 | 0.49923 | 0.017 | 1e-12 | 227 |
 | 20 | order 2, none | 8.043e-04 | 1.82 | 0.44983 | 0.49981 | 0.0085 | 5e-12 | 456 |
 | 40 | order 2, none | 2.176e-04 | 1.89 | 0.44996 | 0.49995 | 0.0042 | 2e-11 | 915 |
@@ -351,46 +356,62 @@ tangled cell (no triple point on a polar mesh, as expected in Task 16).
 Cost, alone: 1.2 s (order 1) and 4.5 s (order 2) at 10; at 40, 112 s and
 5 min with 6 runs sharing the machine. All within the budget.
 
-**The v0.3 gate fails on Kidder** (`roadmap.md`): the radii (1%) and the
-rates (1.81 above 0.88) pass, but
-- *entropy at order 1:* 0.090 at 40, bound 1e-2. Order 1 makes entropy in
-  every cell (eta >= 1 everywhere), falling at rate 1 (0.36, 0.18, 0.09):
-  the first-order scheme's dissipation, not a defect. It would meet 1e-2
-  at n ~ 360;
-- *entropy at order 2 with SP-V:* 0.108 at 40. The interior is isentropic
-  (1e-4 mid-shell at 40) but the inner and outer rings are not (0.108 and
-  0.051 at 40, halving per refinement), and order 2 is above order 1 at 10
-  (gate item 3). Cause: limiting at the boundary cells. C(P(c)) has no
-  ghost cells, P rises with r and |V| = |h'/h| r too, so a cell on a
-  curved pressure boundary is the extremum of its own neighbourhood. The
-  extrapolation to its boundary nodes leaves the controls' range, and
-  Barth-Jespersen (Eq. 8) gives chi = 0. The boundary cells run at first
-  order, with the entropy of first order. The limiter switching there
-  also breaks the mirror symmetry of the inner ring (density spread 0.24
-  at 20, from round-off seeds: order 1 and unlimited stay symmetric to
-  1e-11). This is the thesis's "oscillations at the inner face" with its
-  SP limiter (Fig. 3.18b);
+**The v0.3 gate fails on Kidder** (`roadmap.md`): the radii (1%), the
+rates (1.85 above 0.88) and order 2 below order 1 (2.0x, 3.6x, 7.1x) pass,
+but order 2's entropy does not:
+- *entropy at order 1* (reported, not gated): 0.090 at 40. Order 1 makes
+  entropy in every cell (eta >= 1 everywhere), falling at rate 1 (0.36,
+  0.18, 0.09): the first-order scheme's dissipation, not a defect. It
+  would reach 1e-2 at n ~ 360;
+- *entropy at order 2 with SP-V:* 0.032 at 40 (0.112, 0.061, 0.032), all
+  of it in the inner ring: the next ring is at 1.8e-4, the outer ring at
+  3.9e-3, mid-shell 1e-4. The inner and outer rings are where the
+  limiting happens. C(P(c)) has no ghost cells, P rises with r and |V| =
+  |h'/h| r too, so a cell on a curved pressure boundary is the extremum
+  of its own neighbourhood; Barth-Jespersen (Eq. 8) gave it chi = 0, first
+  order (Task 23: entropy 0.108 at 40, order 2 above order 1 at 10, and
+  the switching broke the inner ring's mirror symmetry, spread 0.24 at
+  20; the thesis's "oscillations at the inner face" with its SP limiter,
+  Fig. 3.18b). With the boundary nodes' first-order values as controls
+  (Task 23b; `decisions.md`, "Limiter: SP-V"), the outer ring is no
+  longer limited and both rings are symmetric to round-off. The inner
+  ring's velocity still is: chi_V ~ 0.12 from start to tau_1 (chi_P 0.66
+  to 0.98; probed at 10 in a throwaway build). There, the first-order V_p
+  has V_p . n = V_c . n + (P_c - P*) / Z, so the surface moves inward
+  faster than V_c, while the exact |V| is smallest at the inner face: the
+  boundary control lies on the wrong side of V_c and adds no room. The
+  only room left is the neighbours' projection on u_c (cos of the cell
+  angle, 7.7e-4 of |V_c| against an extrapolation of 5.6e-3, so chi ~
+  0.14). At the outer face the same first-order error has the right
+  sign. Option (a) cannot fix the inner face: the MM limiter (thesis Sec.
+  2.4) is next, as decided;
 - *unlimited order 2 meets every Kidder bound:* entropy 0.0085 and 0.0042
-  at 20 and 40, radii within 0.01%, L1 rate 1.89, 4.4x below SP-V at 40.
+  at 20 and 40, radii within 0.01%, L1 rate 1.89, 1.35x below SP-V at 40
+  (4.4x before Task 23b).
 
 Decided (Luca, 2026-11-30): SP-V gets the boundary values as controls
 (Task 23b), the MM limiter only if that fails; the entropy bound applies
 at order 2 only, since order 1's O(h) error made 1e-2 unreachable at 40
-by construction (`roadmap.md`). Order 2's bound is not loosened.
+by construction (`roadmap.md`). Order 2's bound is not loosened. After Task
+23b's report (Luca, 2026-11-30): keep the boundary values (Kidder better
+on every metric, every other run byte-identical) and take the inner
+ring's entropy to the MM limiter.
 
 At tau_2 = 0.99 t_foc (h = 0.141, radii 0.12696 and 0.14107; reported,
 not gated), every run at 10 and 20 gets there: entropy 0.97/0.45 (order
-1), 1.19/0.53 (SP-V), 0.048/0.024 (unlimited); inner radius 0.12085/0.12411,
-0.12378/0.12624, 0.12601/0.12673; L1 2.31e-2/1.37e-2, 2.53e-2/7.49e-3,
-9.81e-3/2.58e-3.
+1), 0.42/0.22 (SP-V; 1.19/0.53 in Task 23), 0.048/0.024 (unlimited);
+inner radius 0.12085/0.12411, 0.12557/0.12661 (Task 23 0.12378/0.12624),
+0.12601/0.12673; L1 2.31e-2/1.37e-2, 1.11e-2/3.30e-3 (Task 23
+2.53e-2/7.49e-3), 9.81e-3/2.58e-3.
 
 ![Kidder, 10 x 40: density at tau_1 and the radii against time](figures/profiles_kidder_10.png)
 
 At 10 x 40, the thesis's mesh (`scripts/plot_kidder.py --unlimited`):
-order 1 lags the exact radii and sits below the density; SP-V's inner
-ring is the outlier at r = 0.448 (3.45, exact 4.0); unlimited is on the
-curve. The thesis's figures are the spherical 3D problem (gamma = 5/3), so
-not overlaid.
+order 1 lags the exact radii and sits below the density; SP-V lies under
+the unlimited points everywhere except the inner ring, at r = 0.451
+(3.94, exact 4.10; 3.45 in Task 23); unlimited is on the curve. The
+thesis's figures are the spherical 3D problem (gamma = 5/3), so not
+overlaid.
 
 ## Methodology (run alongside every test, not a test itself)
 - **Grid Convergence Index / Richardson extrapolation** (Roache) — run every

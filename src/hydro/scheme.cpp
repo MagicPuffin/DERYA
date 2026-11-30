@@ -42,8 +42,8 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
   std::vector<double> chi_P(m.num_cells(), 1.0);
   std::vector<double> chi_V(m.num_cells(), 1.0);
   if (limiter == Limiter::SpV) {
-    chi_P = pressure_limiters(m, thermo.pressure, g.pressure);
-    chi_V = velocity_limiters(m, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure);
+    chi_P = pressure_limiters(m, thermo.pressure, g.pressure, P1, bcs);
+    chi_V = velocity_limiters(m, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure, V1, bcs);
   }
   const CornerState corners = reconstructed_corners(s, thermo, g, chi_P, chi_V);
 

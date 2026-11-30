@@ -1378,15 +1378,15 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
   // to tau_1 = sqrt(3)/2 t_foc, h = 1/2 (decisions.md, "v0.3 test
   // problems"). Order 1, order 2 with SP-V and order 2 unlimited (about 1, 5
   // and 4 s). Measured, L1 / inner and outer radius / max |P / rho^2 - 1|:
-  // order 1 6.780e-3 / 0.43938 / 0.49651 / 0.360; SP-V 1.082e-2 / 0.44562 /
-  // 0.49783 / 0.434; unlimited 2.835e-3 / 0.44928 / 0.49923 / 0.017.
-  // Order 1 makes entropy in every cell, falling at rate 1 (0.09 at 40); SP-V
-  // keeps the interior isentropic but limits the boundary cells to first
-  // order (each is the extremum of its own neighbourhood: Eq. 8 gives chi =
-  // 0) and breaks the mirror symmetry of the inner ring, the thesis's
-  // inner-face oscillations (Fig. 3.18b). Unlimited, neither happens. At 10
-  // the SP-V error is above order 1's: the v0.3 gate fails on Kidder
-  // (vv_catalog.md, "Kidder").
+  // order 1 6.780e-3 / 0.43938 / 0.49651 / 0.360; SP-V 3.408e-3 / 0.44879 /
+  // 0.49912 / 0.1125; unlimited 2.835e-3 / 0.44928 / 0.49923 / 0.017.
+  // Order 1 makes entropy in every cell, falling at rate 1 (0.09 at 40). SP-V
+  // with the boundary values (Task 23b) keeps the shell isentropic and
+  // symmetric except in the inner ring, where the first-order V_p of the
+  // pressure boundary lies on the wrong side of V_c and chi_V stays ~0.12:
+  // the entropy left there (0.032 at 40) fails the gate's 1e-2, a case for
+  // the MM limiter (vv_catalog.md, "Kidder"). Before Task 23b, SP-V was
+  // above order 1 here (1.082e-2, entropy 0.434, mirror 1.5e-3).
   const hydro::io::Kidder shell{1.0, 2.0, 0.9, 1.0};
   const double gamma = 2.0;
   const double t_focus = hydro::app::kidder_focus_time(shell, gamma);
@@ -1406,7 +1406,7 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
   };
   const std::array<Case, 3> cases = {{
       {{{"order", 1}}, 6.780e-3, 0.43938, 0.49651, 0.360, 1e-11, 1.0 - 1e-12},
-      {{{"order", 2}}, 1.082e-2, 0.44562, 0.49783, 0.434, 1e-2, 0.98},
+      {{{"order", 2}}, 3.408e-3, 0.44879, 0.49912, 0.1125, 1e-11, 0.98},
       {{{"order", 2}, {"limiter", "none"}}, 2.835e-3, 0.44928, 0.49923, 0.017, 1e-11, 0.98},
   }};
   const std::size_t nr = 10, nt = 40;
@@ -1486,8 +1486,8 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
     CHECK(entropy_min > want.eta_min);
     CHECK(mirror < want.mirror);
   }
-  CHECK(l1[2] < l1[0]);
-  CHECK(l1[1] > l1[0]);  // the gate failure: SP-V above order 1 at 10
+  CHECK(l1[1] < l1[0]);
+  CHECK(l1[2] < l1[1]);
 }
 
 namespace {

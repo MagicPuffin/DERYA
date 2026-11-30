@@ -845,7 +845,7 @@ fixed rather than replaced by the MM limiter. Files:
       mesh; the physics goes first (Tasks 23-25), and the cost is v0.3.5's
       target (Sedov 120 at order 2 inside the budget, `roadmap.md`)
 
-## Task 23 — Kidder isentropic compression (cylindrical shell) — ✅ DONE (the gate fails; fix in Task 23b)
+## Task 23 — Kidder isentropic compression (cylindrical shell) — ✅ DONE (the gate fails; Tasks 23b, 23c)
 Files: decks, deck/driver support for the initial profile (as
 `initial.taylor_green` was done), the Task 21 pressure law,
 `scripts/convergence.py`, tests, `docs/vv_catalog.md`. Also changed:
@@ -916,32 +916,61 @@ decisions,roadmap}.md`, `README.md`, the figure. `bc` needed nothing.
       thesis's Figs. 3.17c-d and 3.19c-d), both orders, plus unlimited,
       at 10 x 40, the thesis's mesh: `docs/figures/profiles_kidder_10.png`
 
-## Task 23b — SP-V with boundary values; Kidder's gate
+## Task 23b — SP-V with boundary values; Kidder's gate — ✅ DONE (the gate still fails; MM limiter next)
 Decided in Task 23, option (a). Files: `src/hydro/limiter.{hpp,cpp}` (and
 the caller in `src/hydro/gradients.cpp` or `scheme.cpp`, if the nodal
 values must be passed in), `tests/unit/test_limiter.cpp`,
 `tests/unit/test_driver.cpp`, `docs/{decisions,vv_catalog,roadmap}.md`,
-`README.md`, the Kidder (and any changed) figures.
-- [ ] The rule: the SP-V controls of a boundary cell also include the
+`README.md`, the Kidder (and any changed) figures. Also changed:
+`tests/unit/test_hydro.cpp` (its `limited_corners` helper is "one
+second-order stage", so it now passes the nodal values like
+`scheme.cpp`).
+- [x] The rule: the SP-V controls of a boundary cell also include the
       first-order nodal values at its own boundary nodes (the nodal P
       and V_p that `cell_gradients` already sums over the boundary faces),
       so the limiter sees the stencil the gradient used. Try it for every
       boundary type first; narrow it to pressure boundaries only if a
       v0.2/v0.3 result gets worse. Record the rule and the choice in
-      `decisions.md`, "Limiter: SP-V"
-- [ ] Unit test first, red before: a field linear in x next to a pressure
-      boundary gets chi = 1 in the boundary cell (P and V); 0 today
-- [ ] Regressions against the Task 23 build: Sod, Noh, Saltzman,
-      Taylor-Green, LeBlanc layer 225, Sedov 30 at both orders; report
-      each as byte-identical, round-off, or changed (where, by how much),
-      the v0.2 gate and the Sedov/LeBlanc v0.3 bounds re-checked
-- [ ] Kidder 10/20/40 with `convergence.py --problems kidder`: order 2
-      below order 1 at every n, order-2 entropy <= 1e-2 at 40, radii and
-      rates as before; the inner ring's symmetry spread back towards
-      round-off. Update the ctest's measured values and the table
-- [ ] If the gate still fails (e.g. the ring asymmetry comes from the
-      limiter's switching, not the boundary extrema), stop and report:
-      the MM limiter (thesis Sec. 2.4) becomes its own task
+      `decisions.md`, "Limiter: SP-V". New overloads of
+      `pressure_limiters`/`velocity_limiters` take the nodal values and the
+      `BoundarySet`; `second_order_fluxes` passes its first-order `P1`, `V1`.
+      **Narrowed to Pressure boundaries**: on every type, the slab's z walls
+      made every cell of a 2D run a boundary cell, and Sedov 60 at order 2
+      got worse (L1 5.62e-2 from 4.842e-2; Noh 200 and Sedov 30 better, Sod
+      level, Kidder the same as with Pressure only)
+- [x] Unit test first, red before: `limiters: pressure-boundary nodal
+      values bound a boundary cell's extrapolation`. P and V linear in x
+      on a 4x4 slab, pressure boundaries at x = 0, 1: chi = 1 in every
+      cell with the nodal values (0 without them, and with walls only);
+      interior faces' values are ignored, an extremum stays at 0. Red
+      before (the overloads did not exist)
+- [x] Regressions against the Task 23 build: only Kidder has a Pressure
+      boundary, so every other order-2 dump is unchanged by construction;
+      checked byte-identical on Sod 200, Noh 200, LeBlanc layer 225 and
+      Sedov 30 (order 1 never calls the limiter). The v0.2 gate and the
+      Sedov/LeBlanc v0.3 bounds therefore stand as recorded. Full ctest
+      green
+- [x] Kidder 10/20/40 at order 2: L1 3.407e-3, 1.056e-3, 2.934e-4 (was
+      1.082e-2, 3.345e-3, 9.561e-4), now below order 1 at every n (2.0x,
+      3.6x, 7.1x), rate 1.85; radii 0.44992/0.49994 at 40; ring spread
+      1e-12 to 2e-11 (was 0.24 at 20). Entropy 0.112, 0.061, **0.032**
+      (was 0.434, 0.217, 0.108): still above 1e-2. The ctest's values and
+      the `vv_catalog.md` table are updated, and the figure regenerated
+- [x] **The gate still fails**, so stopped as planned. The entropy is all in
+      the inner ring (next ring 1.8e-4 at 40): chi_V ~ 0.12 there from start
+      to tau_1. The first-order V_p at the inner pressure boundary moves
+      inward faster than V_c (V_p . n = V_c . n + (P_c - P*) / Z), while
+      the exact |V| is smallest there, so the boundary control lies on the
+      wrong side of V_c and gives no room. **Decided** (Luca, 2026-11-30):
+      keep the boundary values, the MM limiter is its own task (23c)
+
+## Task 23c — MM limiter (thesis Sec. 2.4) for Kidder's inner face
+Decided after Task 23b (Luca, 2026-11-30). To be scoped at its start from
+the thesis (Sec. 2.4; clean on Kidder in Fig. 3.19): as a second
+`Limiter` value next to SP-V, or replacing it. Target: Kidder's order-2
+entropy <= 1e-2 at 40 (0.032 with SP-V, all in the inner ring), with the
+v0.2 and v0.3 results re-measured on it. Before Guderley, which then runs
+on the final limiter.
 
 ## Task 24 — Guderley converging shock (cylindrical)
 Files: decks, deck/driver support for an initial radial profile from a

@@ -176,7 +176,7 @@ CellGradients wavy_gradients(Index num_cells) {
 }
 
 // The limited corner values of one second-order stage (decisions.md): a
-// first-order solve, Green gradients from its nodal values, SP-V.
+// first-order solve, Green gradients from its nodal values, SP-V with them.
 CornerState limited_corners(const HydroState& s,
                             const std::vector<CellFaceVectors>& faces,
                             const CellThermo& t, const BoundarySet& bcs) {
@@ -184,8 +184,8 @@ CornerState limited_corners(const HydroState& s,
   const auto P = nodal_pressures(s, faces, t, corner_impedances(s, faces, t, V), V);
   const CellGradients g = cell_gradients(s.mesh, faces, P, V);
   return reconstructed_corners(
-      s, t, g, pressure_limiters(s.mesh, t.pressure, g.pressure),
-      velocity_limiters(s.mesh, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure));
+      s, t, g, pressure_limiters(s.mesh, t.pressure, g.pressure, P, bcs),
+      velocity_limiters(s.mesh, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure, V, bcs));
 }
 
 // Forward-Euler step with the second-order nodal solve and corner forces on

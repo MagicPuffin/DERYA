@@ -180,6 +180,31 @@ stop and report rather than deciding to override it.
     second, mesh-dependent scale for the same idea, and it would switch
     in smooth flows (Taylor-Green's stagnation corners) where V_c's
     direction is meaningful.
+    *Boundary values* (Task 23b, option (a) of Task 23, decided by Luca
+    2026-11-30): the controls of a cell with a face on a **Pressure**
+    boundary also include that face's first-order nodal values, the ones
+    `cell_gradients` sums: `P_cfp` on the face for P, `V_p . u_c` at its
+    nodes for V (`pressure_limiters`/`velocity_limiters` with nodal values
+    and the `BoundarySet`). The near-rest test still uses the cells only.
+    Without them a cell on Kidder's curved pressure boundaries is the
+    extremum of its ghost-free neighbourhood and gets chi = 0. First tried
+    on every boundary type, as planned; narrowed to Pressure boundaries
+    because the slab's z walls then make every cell of a 2D run a boundary
+    cell (all its own nodal V_p become controls, a looser limiter
+    everywhere), and Sedov at 60 got worse at order 2 (L1 5.62e-2 from
+    4.842e-2, though the shock moved to 0.9957 from 0.991). On the other
+    runs that version was better or level (Noh 200 L1 4.61e-3 from 7.91e-3,
+    Sedov 30 7.68e-2 from 1.043e-1, Sod 200 level), and Kidder was the same
+    as with Pressure only, so nothing was lost. Outflow is left out too:
+    no run measures it yet (Guderley will). Only Kidder has a Pressure
+    boundary, so every other dump is byte-identical to Task 23's (checked:
+    Sod, Noh, LeBlanc layer 225, Sedov 30 at order 2). Kidder's inner
+    ring stays limited (chi_V ~0.12): the first-order V_p there has
+    V_p . n = V_c . n + (P_c - P*) / Z, faster inward than V_c, while the
+    exact |V| is smallest at the inner face, so the boundary control lies
+    on the wrong side of V_c and adds no room. Its entropy (0.032 at 40)
+    fails the gate; the MM limiter is the next step (`vv_catalog.md`,
+    "Kidder").
   - *Time integration: predictor-corrector* (thesis Sec. 2.6.1, Eqs.
     2.42-2.49, alpha = 1): an Euler predictor to state (1), then the
     corrector averages the predictor's and its own fluxes and nodal
@@ -296,7 +321,9 @@ stop and report rather than deciding to override it.
     values against the closed form. Slab thickness = the radial cell size,
     0.1/n. Found: SP-V cuts the cells on the curved pressure boundaries
     to first order (each is the extremum of its ghost-free neighbourhood),
-    and the gate fails on the entropy (`vv_catalog.md`, "Kidder").
+    and the gate fails on the entropy (`vv_catalog.md`, "Kidder"). With
+    the boundary values (Task 23b, "Limiter: SP-V" above) only the inner
+    ring is still limited, and the gate still fails on its entropy.
   - *Guderley* (cylindrical): ExactPack's `Guderley(geometry=2)` covers it
     (Lazarus's Table 6.4, lambda = 1.197141 at gamma = 1.4). Its time is
     Caramana-Whalen's, t = 0.750024322 (t_L + 1): the converging shock is

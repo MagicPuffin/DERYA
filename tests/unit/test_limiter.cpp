@@ -10,7 +10,11 @@
 #include "mesh.hpp"
 
 using Catch::Matchers::WithinAbs;
+using hydro::bc::BoundarySet;
+using hydro::bc::BoundaryType;
 using hydro::bc::Mat3;
+using hydro::bc::pressure_boundary;
+using hydro::lagrangian::CornerValues;
 using hydro::lagrangian::Vec3;
 using hydro::lagrangian::barth_jespersen;
 using hydro::lagrangian::cell_centers;
@@ -18,6 +22,9 @@ using hydro::lagrangian::node_neighborhoods;
 using hydro::lagrangian::pressure_limiters;
 using hydro::lagrangian::velocity_limiters;
 using hydro::mesh::Index;
+using hydro::mesh::kFacesPerCell;
+using hydro::mesh::kHexFaceNodes;
+using hydro::mesh::kNodesPerFace;
 using hydro::mesh::Mesh;
 using hydro::mesh::StructuredMeshSpec;
 using hydro::mesh::generate_structured_mesh;
@@ -171,6 +178,76 @@ TEST_CASE("limiters: a 1D field on a slab gives one chi per column",
   // No ghost cells: at x = 0 the extrapolation to the wall has no neighbor to
   // bound it, so a monotone field is cut to first order there.
   CHECK(chi_p[0] == 0.0);
+}
+
+TEST_CASE("limiters: pressure-boundary nodal values bound a boundary cell's extrapolation",
+          "[limiter]") {
+  // P and V linear in x on a 4x4 slab of [0,1]^2, pressure boundaries at
+  // x = 0 and 1, walls elsewhere (Kidder's layout, straightened). Cell 0
+  // sits in the corner x = 0, y = 0: without ghost cells its extrapolations
+  // to the x = 0 nodes fall outside its neighbours' range (chi = 0, the test
+  // above). The nodal values the gradient was built from (P_cfp on the
+  // boundary faces, V_p at the boundary nodes) sample the same linear field,
+  // so with them among the controls nothing is cut.
+  StructuredMeshSpec spec;
+  spec.nx = 4;
+  spec.ny = 4;
+  spec.z_max = 0.25;
+  const Mesh m = generate_structured_mesh(spec);
+  const auto xc = cell_centers(m);
+  const auto p_of = [](double x) { return 2.0 + 3.0 * x; };
+  const auto v_of = [](double x) { return Vec3{1.0 + 0.5 * x, 0.0, 0.0}; };
+
+  std::vector<double> P(m.num_cells());
+  for (Index c = 0; c < m.num_cells(); ++c) P[c] = p_of(xc[c][0]);
+  std::vector<double> vx, vy, vz;
+  cell_velocities(m, [&](const Vec3& x) { return v_of(x[0]); }, vx, vy, vz);
+  const std::vector<Vec3> grad_p(m.num_cells(), Vec3{3.0, 0.0, 0.0});
+  Mat3 A{};
+  A[0][0] = 0.5;
+  const std::vector<Mat3> grad_v(m.num_cells(), A);
+
+  std::vector<CornerValues> P_cfp(m.num_cells());
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    for (int l = 0; l < kFacesPerCell; ++l) {
+      for (int n = 0; n < kNodesPerFace; ++n) {
+        P_cfp[c][l][n] = p_of(m.node_x[m.cell_nodes[c][kHexFaceNodes[l][n]]]);
+      }
+    }
+  }
+  std::vector<Vec3> V_p(m.num_nodes());
+  for (Index p = 0; p < m.num_nodes(); ++p) V_p[p] = v_of(m.node_x[p]);
+
+  BoundarySet bcs = {BoundaryType::Symmetry, BoundaryType::Symmetry,
+                     BoundaryType::Symmetry, BoundaryType::Symmetry,
+                     BoundaryType::Symmetry, BoundaryType::Symmetry};
+
+  // Without them, or on walls only: first order at both x boundaries.
+  CHECK(pressure_limiters(m, P, grad_p)[0] == 0.0);
+  CHECK(velocity_limiters(m, vx, vy, vz, grad_v, grad_p)[0] == 0.0);
+  CHECK(pressure_limiters(m, P, grad_p)[3] == 0.0);
+  CHECK(pressure_limiters(m, P, grad_p, P_cfp, bcs) == pressure_limiters(m, P, grad_p));
+  CHECK(velocity_limiters(m, vx, vy, vz, grad_v, grad_p, V_p, bcs) ==
+        velocity_limiters(m, vx, vy, vz, grad_v, grad_p));
+
+  bcs[0] = pressure_boundary(2.0);
+  bcs[1] = pressure_boundary(5.0);
+  const auto chi_p = pressure_limiters(m, P, grad_p, P_cfp, bcs);
+  const auto chi_v = velocity_limiters(m, vx, vy, vz, grad_v, grad_p, V_p, bcs);
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    INFO("cell " << c);
+    CHECK_THAT(chi_p[c], WithinAbs(1.0, 1e-12));
+    CHECK_THAT(chi_v[c], WithinAbs(1.0, 1e-12));
+  }
+
+  // Only the pressure faces' values count: an interior face's P_cfp far out
+  // of range changes nothing, and an extremum stays an extremum.
+  std::vector<CornerValues> wild = P_cfp;
+  for (int n = 0; n < kNodesPerFace; ++n) wild[5][1][n] = 100.0;  // +x, interior
+  CHECK(pressure_limiters(m, P, grad_p, wild, bcs) == chi_p);
+  std::vector<double> bump = P;
+  bump[5] = 10.0;  // interior cell (1, 1), a maximum of its neighbourhood
+  CHECK(pressure_limiters(m, bump, grad_p, P_cfp, bcs)[5] == 0.0);
 }
 
 TEST_CASE("velocity_limiters: projection direction and the V_c = 0 fallback",

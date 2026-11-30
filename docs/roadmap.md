@@ -61,13 +61,16 @@ problems") at 3 resolutions, both orders (SP-V), through
      to both orders. A first-order scheme's entropy error is O(h), which
      was knowable before any run, so 1e-2 at n = 40 was never reachable at
      order 1: a wording error, not a bound loosened to pass. Order 2's
-     bound is unchanged.) **Fails** (Task 23): the radii and the rates
-     pass (0.44741 and 0.49919 at order 1, 0.44977 and 0.49988 at order
-     2; rates 0.88 and 1.81), order 2's entropy does not (0.108; order 1
-     0.090, rate 1), and order 2 is above order 1 at 10x40 (item 3): SP-V
-     cuts the boundary cells to first order. Unlimited order 2 meets every
-     bound. Fix in Task 23b (SP-V with boundary values), the MM limiter
-     only if that fails.
+     bound is unchanged.) **Fails** (Task 23b): the radii and the rates
+     pass (0.44741 and 0.49919 at order 1, 0.44992 and 0.49994 at order
+     2; rates 0.88 and 1.85), order 2 is below order 1 at every n, but
+     order 2's entropy is 0.032 at 40 (order 1 0.090, rate 1), all in the
+     inner ring. Task 23 had 0.108 and order 2 above order 1 at 10x40:
+     SP-V cut the boundary cells to first order. Task 23b's boundary
+     values fixed the outer ring and the symmetry, not the inner ring,
+     where the first-order V_p lies on the wrong side of V_c
+     (`vv_catalog.md`, "Kidder"). Unlimited order 2 meets every bound.
+     Next: the MM limiter (thesis Sec. 2.4), its own task.
    - *Guderley*: converging-shock radius at t = 0.6 within 0.02 of 0.2607;
      L1 on r <= 1 at t = 0.6 and t = 0.9.
 
