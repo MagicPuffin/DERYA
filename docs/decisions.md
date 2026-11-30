@@ -14,6 +14,11 @@ stop and report rather than deciding to override it.
   stub, not a hack) — so real parallelism is a build-flag flip later, not a
   rewrite. `sync_ghosts`/`global_reduce` will be the sole MPI-aware layer
   above the p4est wrapper, once p4est lands at v0.4.
+  Scheduled (Luca, 2026-11-30): shared-memory speed (serial hot spots,
+  OpenMP) in v0.3.5, on the hand-rolled mesh; real MPI in v0.4 with p4est,
+  the flag flipped there. No MPI on the hand-rolled mesh: v0.4 replaces
+  it, so that work would be thrown away (`roadmap.md`, "v0.3.5 and
+  parallelism").
 - **Field layout:** Structure-of-Arrays, local-index-plus-ghost-flag
   addressing throughout (the ghost half is a no-op until v0.4, but the
   addressing scheme is designed in from the start).
@@ -389,8 +394,9 @@ stop and report rather than deciding to override it.
 - Deck format: `nlohmann::json`.
 
 ## Scope
-- **Hydro operator only.** No multi-material/ALE remap (Tier B), no MPI, no
-  radiation, no drive coupling, no burn physics for v1.0. See `roadmap.md`
+- **Hydro operator only.** No multi-material/ALE remap (Tier B), no
+  radiation, no drive coupling, no burn physics for v1.0. MPI is in scope
+  since 2026-11-30 (through p4est, v0.4; was excluded). See `roadmap.md`
   for the explicit out-of-scope list and why.
 - **Personal project**, not a First Light Fusion deliverable or publication
   target — no formal review process, but the engineering discipline here

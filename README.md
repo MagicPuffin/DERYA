@@ -88,7 +88,7 @@ Taylor-Green vortex converges at order ~2
 
 ## Out of scope for v1.0
 
-Multi-material/ALE remap, real MPI, radiation, drive coupling and burn
+Multi-material/ALE remap, radiation, drive coupling and burn
 physics. See [docs/roadmap.md](docs/roadmap.md) for the reasons.
 
 ## Build and test

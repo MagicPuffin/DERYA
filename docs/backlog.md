@@ -8,6 +8,8 @@ Update the checkboxes as tasks land.
   p4est.
 - **v0.2** (Tasks 9-15, done): second-order extension, paper Sec. 2.3.
 - **v0.3** (Tasks 16-25, below): Sedov, Kidder, Guderley, LeBlanc, in 2D.
+- **v0.3.5** (after Task 25, below): performance on one machine, serial
+  and OpenMP; MPI comes with p4est in v0.4 (`roadmap.md`).
 
 ## Task 0 — Repo & toolchain bootstrap — ✅ DONE
 - [x] CMake skeleton, Catch2 v3.7.1 + nlohmann::json v3.11.3 via FetchContent
@@ -888,14 +890,18 @@ Files: `scripts/convergence.py` (or its successor `make_report.py`),
       `make_report.py` with the v0.3 ones. Sod, Noh, Saltzman at 200 cells
       already in `vv_catalog.md` (made by hand with `plot_comparison.py`,
       which now overlays several dumps); Taylor-Green still to do
-- [ ] v0.4's backlog (p4est, AMR) gets written after this task
+- [ ] v0.3.5's tasks (below) broken down, then v0.4's backlog (p4est,
+      AMR, MPI) gets written
 
 ## After Task 25
 v0.3 is done when the gate agreed in Task 16 is met.
 
-## Deferred: performance (not scheduled)
+## v0.3.5 — performance on one machine (scheduled 2026-11-30, after Task 25)
 Luca, 2026-11-24: correctness first; speed waits until the physics is
-established. Not before v0.3 is accepted, and only as its own task. From
+established. Scheduled 2026-11-30 as milestone v0.3.5 (gate in
+`roadmap.md`, "v0.3.5 and parallelism"): serial and OpenMP only; MPI
+comes with p4est in v0.4. Tasks to be broken down at the start, from
+the candidates below, each measured on its own. From
 Task 18 (`NOTES.md`): ~40 us per cell-step at order 2, ~3.4 KB peak memory
 per cell (a 100^3 3D mesh would need ~3.4 GB), the nodal solves ~85% of a
 step. Candidates, each with dumps bit-identical to before:

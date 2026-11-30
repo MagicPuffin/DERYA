@@ -17,7 +17,7 @@
 6. One command regenerates every V&V plot/table (`scripts/make_report.py` —
    not yet started, build incrementally as tests land).
 
-**v1.0 explicitly excludes:** multi-material/ALE remap, real MPI, radiation,
+**v1.0 explicitly excludes:** multi-material/ALE remap, radiation,
 drive coupling, burn physics, any formal documentation/review process.
 
 ## Milestones
@@ -26,7 +26,8 @@ drive coupling, burn physics, any formal documentation/review process.
 | v0.1 | First-order Lagrangian hydro (3D-native mesh, run as thin-slab/"2D" test setups), no AMR, no p4est | Sod/Noh/Saltzman pass at 1 resolution |
 | v0.2 | + second-order (MUSCL/SP-V, paper Sec. 2.3) | Sod/Noh/Saltzman at 3 resolutions, second-order errors below first-order ones, rates documented; order ~2 on one smooth problem |
 | v0.3 | + Sedov, Kidder, Guderley, LeBlanc (cylindrical, thin slab) | all pass, convergence documented; "pass" per problem below (proposed in Task 16, not yet agreed) |
-| v0.4 | + p4est, Lagrange-AMR, Euler-AMR, thin-slab | paper's Sod-AMR/triple-point-AMR parity |
+| v0.3.5 | Performance on one machine: serial hot spots, OpenMP threads (no MPI, no p4est) | dumps bit-identical to before, for any thread count; speedup measured (below) |
+| v0.4 | + p4est, Lagrange-AMR, Euler-AMR, thin-slab; MPI through p4est/libsc | paper's Sod-AMR/triple-point-AMR parity; MPI runs match one rank (below) |
 | v0.5 | + genuinely 3D problems, cylindrical geometry | DoD item 2 |
 | v1.0 | + science demo, restart, report generation | DoD fully met |
 
@@ -62,6 +63,22 @@ problems") at 3 resolutions, both orders (SP-V), through
 If SP-V cannot meet this on Sedov or Kidder, that is a finding that leads
 to the MM limiter (thesis Sec. 2.4) as its own task. The gate is not
 loosened to pass.
+
+## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
+Speed comes after the physics: not before v0.3 is accepted (Task 25).
+Split in two so no work is thrown away when p4est replaces the
+hand-rolled mesh (`decisions.md`, "Parallelism"):
+- **v0.3.5, one machine:** serial hot spots first (the nodal solves are
+  ~85% of a step, Task 18), then OpenMP threads. Gate (proposed, to be
+  agreed when the milestone starts): every dump bit-identical to the
+  previous build's, serially and at every thread count (sums kept in a
+  fixed order); the speedup per change measured and documented; target
+  Sedov 120 at order 2 inside the ~15 min budget (90.6 min CPU in Task
+  22b, so ~6x), or the reason it is out of reach stated.
+- **v0.4, MPI:** libsc built with MPI, `sync_ghosts`/`global_reduce` as
+  the only MPI-aware layer, the Tier 3 parallel smoke tests. Gate adds:
+  runs on several ranks match one rank (bit-identical where the
+  reductions allow, else to a stated round-off bound).
 
 ## Known design gaps (not yet built, tracked so they aren't forgotten)
 - **Second-order rollout** — done (Tasks 9-15 in `backlog.md`; v0.2 gate
