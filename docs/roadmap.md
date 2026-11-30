@@ -54,15 +54,20 @@ problems") at 3 resolutions, both orders (SP-V), through
      Order 2 first failed with SP-V (Task 22); fixed by the SP-V
      direction rule for near-rest cells (`decisions.md`, "Limiter:
      SP-V"), not the MM limiter.
-   - *Kidder*: inner and outer radii at tau_1 within 1% of 0.45 and 0.5;
-     max |P / rho^gamma - 1| <= 1e-2; the order-2 rate above the order-1
-     rate. **Fails** (Task 23): the radii and the rates pass (0.44741 and
-     0.49919 at order 1, 0.44977 and 0.49988 at order 2; rates 0.88 and
-     1.81), the entropy does not (0.090 at order 1, 0.108 at order 2), and
-     order 2 is above order 1 at 10x40 (item 3). Order 1's entropy error
-     is first order everywhere; order 2's is SP-V cutting the boundary
-     cells to first order. Unlimited order 2 meets every bound. Decision
-     open (`backlog.md`, Task 23).
+   - *Kidder*: inner and outer radii at tau_1 within 1% of 0.45 and 0.5,
+     both orders; max |P / rho^gamma - 1| <= 1e-2 **at order 2**, order
+     1's reported with its rate; the order-2 rate above the order-1 rate.
+     (Reworded by Luca, 2026-11-30, after Task 23: the bound first applied
+     to both orders. A first-order scheme's entropy error is O(h), which
+     was knowable before any run, so 1e-2 at n = 40 was never reachable at
+     order 1: a wording error, not a bound loosened to pass. Order 2's
+     bound is unchanged.) **Fails** (Task 23): the radii and the rates
+     pass (0.44741 and 0.49919 at order 1, 0.44977 and 0.49988 at order
+     2; rates 0.88 and 1.81), order 2's entropy does not (0.108; order 1
+     0.090, rate 1), and order 2 is above order 1 at 10x40 (item 3): SP-V
+     cuts the boundary cells to first order. Unlimited order 2 meets every
+     bound. Fix in Task 23b (SP-V with boundary values), the MM limiter
+     only if that fails.
    - *Guderley*: converging-shock radius at t = 0.6 within 0.02 of 0.2607;
      L1 on r <= 1 at t = 0.6 and t = 0.9.
 

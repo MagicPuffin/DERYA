@@ -19,7 +19,7 @@ and the **Kamm-Timmes Sedov solver** (their method, LA-UR-07-2849). Generate via
 |---|---|---|
 | Saltzman piston | mesh-misalignment robustness | High — v0.2: 3 resolutions, both orders (table below) |
 | Taylor-Green vortex (Dobrev et al.; Georges' thesis Sec. 3.2) | smooth convergence order, distorted cells; needs an energy source | Done (v0.2, Task 14) — order 2 unlimited: L1 pressure 5.98e-4 at 160×160, order 1.95 (thesis 1.94), within 25% of the thesis's Table 3.1(b); ctest 10-40, full table `scripts/taylor_green_convergence.py` |
-| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%; the gate's entropy bound and order 2 below order 1 fail with SP-V (decision open, section below) |
+| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%; the gate's entropy bound and order 2 below order 1 fail with SP-V (fix in Task 23b, section below) |
 | **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry |
 | LeBlanc | severe density/pressure jump, Riemann robustness | v0.3 (Tasks 19-19c): gate met on the layered meshes (shock +0.013 at order 2, 900 base); the uniform meshes are reported (shock 0.3-0.4 ahead, start-up entropy) |
 | Coggeshall (pure-hydro subset) | adiabatic self-similar compression | Low — Kidder covers similar ground |
@@ -373,8 +373,10 @@ rates (1.81 above 0.88) pass, but
 - *unlimited order 2 meets every Kidder bound:* entropy 0.0085 and 0.0042
   at 20 and 40, radii within 0.01%, L1 rate 1.89, 4.4x below SP-V at 40.
 
-Decision open (`backlog.md`, Task 23); per the gate, it is not loosened
-to pass.
+Decided (Luca, 2026-11-30): SP-V gets the boundary values as controls
+(Task 23b), the MM limiter only if that fails; the entropy bound applies
+at order 2 only, since order 1's O(h) error made 1e-2 unreachable at 40
+by construction (`roadmap.md`). Order 2's bound is not loosened.
 
 At tau_2 = 0.99 t_foc (h = 0.141, radii 0.12696 and 0.14107; reported,
 not gated), every run at 10 and 20 gets there: entropy 0.97/0.45 (order

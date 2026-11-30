@@ -87,8 +87,9 @@ Taylor-Green vortex converges at order ~2
   0.6% (order 1) and 0.05% (order 2) at 40x160. The v0.3 gate fails on it:
   order 1 makes entropy at rate 1 (max |P / rho^gamma - 1| 0.09 at 40), and
   the SP-V limiter cuts the boundary cells to first order and breaks the
-  inner ring's symmetry; unlimited order 2 meets every bound. Decision
-  open (see [docs/vv_catalog.md](docs/vv_catalog.md))
+  inner ring's symmetry; unlimited order 2 meets every bound. The fix
+  (boundary values in SP-V) is Task 23b (see
+  [docs/vv_catalog.md](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

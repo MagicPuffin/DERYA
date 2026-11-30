@@ -15,8 +15,9 @@ on leblanc_layer (the heavy gas at the contact refined, Task 19c); the
 uniform leblanc family's shock is reported, not gated, and Sedov's shock
 radius (the densest cell's) within 0.05 of 1, the symmetry spread
 reported, and Kidder's: the shell's inner and outer radii within 1% of
-0.45 and 0.5, max |P / rho^gamma - 1| <= 1e-2, the order-2 rate above the
-order-1 rate (between the two finest meshes). Optionally plots error against resolution. Runs are independent
+0.45 and 0.5, max |P / rho^gamma - 1| <= 1e-2 at order 2 (order 1's
+reported), the order-2 rate above the order-1 rate (between the two
+finest meshes). Optionally plots error against resolution. Runs are independent
 and go in parallel (--jobs). Run on demand, not from ctest; the ctest covers
 the cheaper families.
 
@@ -198,7 +199,8 @@ GATED_SHOCK = {"leblanc_layer"}
 # finest resolution; the symmetry spread reported, not gated.
 SEDOV_SHOCK, SEDOV_SHOCK_TOL = 1.0, 0.05
 # Kidder at the finest resolution: the inner and outer radii within 1% of
-# h(tau_1) r = 0.45, 0.5; the entropy P / rho^gamma within 1e-2 of 1.
+# h(tau_1) r = 0.45, 0.5; at order 2, the entropy P / rho^gamma within 1e-2
+# of 1 (order 1's is O(h), reported: roadmap.md, reworded after Task 23).
 KIDDER_RADIUS_TOL, KIDDER_ENTROPY_TOL = 0.01, 1e-2
 
 
@@ -464,9 +466,11 @@ def main():
                               f"not within {KIDDER_RADIUS_TOL:.0%} of {want}")
                 entropy = r.get("entropy")
                 if entropy is None or entropy > KIDDER_ENTROPY_TOL:
-                    gate_ok = False
-                    print(f"  gate: kidder at {finest}, order {o}: max |P / rho^gamma - 1| = "
-                          f"{entropy}, above {KIDDER_ENTROPY_TOL}")
+                    gated = o == 2
+                    gate_ok = gate_ok and not gated
+                    print(f"  {'gate' if gated else 'reported, not gated'}: kidder at {finest}, "
+                          f"order {o}: max |P / rho^gamma - 1| = {entropy}, above "
+                          f"{KIDDER_ENTROPY_TOL}")
             if 1 in args.orders and 2 in args.orders and len(sizes[problem]) > 1:
                 coarse, fine = sizes[problem][-2:]
                 rates = []
@@ -481,7 +485,7 @@ def main():
                           f"the order-1 rate {rates[0]}")
     if 1 in args.orders and 2 in args.orders:
         print("gate (order 2 below order 1 everywhere, LeBlanc layer and Sedov shock bounds, "
-              "Kidder radii, entropy and rates):",
+              "Kidder radii, order-2 entropy and rates):",
               "PASS" if gate_ok else "FAIL")
     if args.plot:
         plot(results, args.problems, sizes, args.orders, args.plot)
