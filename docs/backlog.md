@@ -1040,30 +1040,51 @@ roadmap,deck_format,backlog}.md`, `README.md`.
       at 40, rings symmetric to 2e-11. The outer face was left as it is
       (its ring is 3.9e-3 at 40 either way)
 
-## Task 23d — SP-V: lagged second-order V_p as pressure-boundary controls
+## Task 23d — SP-V: lagged second-order V_p as pressure-boundary controls — ✅ DONE (Kidder's gate met)
 Decided 2026-12-02 (Luca), from Task 23c's check. Files:
 `src/hydro/{limiter,scheme}.{hpp,cpp}`, where the lagged velocity is kept
 (scheme/driver state, `src/app/driver.cpp` if it must carry it),
 `tests/unit/{test_limiter,test_hydro,test_driver}.cpp`,
 `docs/{decisions,vv_catalog,roadmap,backlog}.md`, `README.md`, the Kidder
-figure.
-- [ ] The rule: SP-V's velocity controls at the nodes of a Pressure
-      boundary face take the previous step's mean second-order V_p (what
-      `predictor_corrector_step` returns) instead of this stage's
-      first-order V_p; the first step, with none, keeps the first-order
-      one. Decide in the task, with a measurement each: inner face only or
-      every Pressure face (the probe did the inner face only); the
-      pressure controls unchanged (P_cfp = P* there already). Where the
-      lagged velocity lives (not in the dump unless restart needs it)
-- [ ] Unit test first, red before: a boundary cell whose first-order V_p
-      lies on the wrong side of V_c is limited to chi_V < 1 with it and
-      not with the lagged value
-- [ ] Kidder 10/20/40 at order 2: expected near Task 23c's probe (entropy
-      0.0050 at 40, L1 2.3e-4); the gate (`convergence.py --problems
-      kidder`) and the ctest's SP-V case updated. Every other run has no
-      Pressure boundary: byte-identical, checked on Sod, Noh, Sedov 30
-- [ ] If it passes: the v0.3 gate's Kidder line marked met in
-      `roadmap.md`
+figure. Also changed: `src/app/driver.hpp` (its comment on `run`).
+- [x] The rule, **changed from "instead of" to "next to"** after the
+      measurements: SP-V's velocity controls at the nodes of a Pressure
+      boundary face are this stage's first-order V_p **and** the previous
+      step's mean second-order V_p (what `predictor_corrector_step`
+      returns; both stages take the same one); the first step, with none,
+      keeps the first-order one alone. Measured at 10/20/40, order 2:
+      instead of it on the inner face only, entropy 0.0195, 0.0100,
+      0.0050 (Task 23c's probe, reproduced); instead of it on every
+      Pressure face, 0.052, 0.025, **0.0124**, fails (at the outer face
+      the previous V_p is the tighter control); both on every Pressure
+      face, the inner-face numbers to every printed digit. Chosen: both,
+      every Pressure face (no face singled out by side; a control is only
+      added). Pressure controls unchanged. The lagged velocity is the
+      driver's `node_velocity` (already kept for the timestep), passed as
+      `previous_velocity` through `scheme_step`, `predictor_corrector_step`,
+      `second_order_fluxes` to the `velocity_limiters` overload with
+      boundary values (empty by default). Not in the dump: there is no
+      restart yet, and v1.0's restart schema must carry it (`roadmap.md`,
+      "Checkpoint/restart schema"). `decisions.md`, "Limiter: SP-V"
+- [x] Unit tests first, red before (the overload and the parameter did not
+      exist; the build failed): `velocity_limiters: the previous step's V_p
+      bounds a pressure-boundary cell` (4x4 slab, V linear in x; the
+      first-order V_p at x = 0 on the wrong side of V_c gives chi_V < 0.5
+      alone, chi = 1 everywhere with the previous V_p added; empty = the
+      first-order values alone; walls only: no effect), and `scheme_step:
+      the previous step's V_p reaches both stages' limiters` (the step by
+      hand with it in both stages, bit for bit; it changes both stages'
+      V_p; order 1 and a closed box ignore it)
+- [x] Kidder 10/20/40 at order 2: L1 2.836e-3, 8.276e-4, 2.315e-4 (rate
+      1.84), entropy 0.0195, 0.0100, **0.0050**, radii 0.44994/0.49995 at
+      40, rings uniform to 2e-11, as Task 23c's probe. `convergence.py
+      --problems kidder`: **PASS**. The ctest's SP-V case updated (10 x
+      40: 2.836e-3, entropy 0.0195; SP-V is now 6e-4 above unlimited, so
+      its check is `<=` plus within 2e-3, not a strict ordering). Sod 200,
+      Noh 200, Sedov 30 at order 2 byte-identical to the Task 23c build;
+      full ctest green (121). tau_2 at 10/20 re-measured (`vv_catalog.md`)
+      and the figure regenerated
+- [x] The v0.3 gate's Kidder line marked met in `roadmap.md`
 
 ## Task 24 — Guderley converging shock (cylindrical)
 Files: decks, deck/driver support for an initial radial profile from a

@@ -61,7 +61,7 @@ problems") at 3 resolutions, both orders (SP-V), through
      to both orders. A first-order scheme's entropy error is O(h), which
      was knowable before any run, so 1e-2 at n = 40 was never reachable at
      order 1: a wording error, not a bound loosened to pass. Order 2's
-     bound is unchanged.) **Fails** (Task 23b): the radii and the rates
+     bound is unchanged.) Failed in Task 23b: the radii and the rates
      pass (0.44741 and 0.49919 at order 1, 0.44992 and 0.49994 at order
      2; rates 0.88 and 1.85), order 2 is below order 1 at every n, but
      order 2's entropy is 0.032 at 40 (order 1 0.090, rate 1), all in the
@@ -75,7 +75,13 @@ problems") at 3 resolutions, both orders (SP-V), through
      the same boundary V_p zeroes its minmod in the inner ring). Next step
      open (Luca's decision, `backlog.md`, Task 23c). Decided 2026-12-02:
      the previous step's second-order V_p as SP-V's control at the inner
-     face, probed at 0.0050 at 40, is Task 23d.
+     face, probed at 0.0050 at 40, is Task 23d. **Met** (Task 23d): with
+     the previous step's V_p next to the first-order one as SP-V's
+     controls on every pressure face, order 2's entropy is 0.0050 at 40
+     (0.0195, 0.0100, 0.0050 at 10/20/40; inner ring 0.0050, outer
+     0.0039), radii 0.44994 and 0.49995 (order 1 0.44741 and 0.49919),
+     rates 1.84 against 0.88, order 2 below order 1 at every n (2.4x,
+     4.6x, 9.0x); order 1's entropy reported, 0.090 at 40 (rate 1).
    - *Guderley*: converging-shock radius at t = 0.6 within 0.02 of 0.2607;
      L1 on r <= 1 at t = 0.6 and t = 0.9.
 
@@ -114,7 +120,10 @@ hand-rolled mesh (`decisions.md`, "Parallelism"):
 - **Environment reproducibility** — `docs/SETUP.md` covers this incrementally;
   keep it current as new gotchas are hit (already has 4).
 - **Checkpoint/restart schema** — deliberately minimal (CSV/JSON dump) until
-  v1.0's DoD item 5 actually needs it; don't over-build early.
+  v1.0's DoD item 5 actually needs it; don't over-build early. It must
+  carry the last step's nodal velocities (the timestep's volume criterion
+  and, since Task 23d, SP-V's pressure-boundary controls), or a restarted
+  run is not the uninterrupted one.
 - **Units/normalization convention** — not yet decided against CINDER's;
   needs resolving before the v1.0 science demo, not before.
 - **Numerical failure policy** — negative density/pressure, EOS

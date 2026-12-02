@@ -255,6 +255,55 @@ TEST_CASE("limiters: pressure-boundary nodal values bound a boundary cell's extr
   CHECK(pressure_limiters(m, bump, grad_p, P_cfp, bcs)[5] == 0.0);
 }
 
+TEST_CASE("velocity_limiters: the previous step's V_p bounds a pressure-boundary cell",
+          "[limiter]") {
+  // Kidder's inner face, straightened: V linear in x on a 4x4 slab, pressure
+  // boundaries at x = 0 and 1. Cell 0's extrapolation to its x = 0 nodes is
+  // 1.0, below every cell's V. This stage's first-order V_p there moves with
+  // the half-cell jump P_c - P*, on the wrong side of V_c (1.2 here), and
+  // gives no room: chi < 1. The previous step's V_p, which followed the flow
+  // (the linear field), bounds the extrapolation: chi = 1. Both are controls,
+  // so the one that binds wins at each face.
+  StructuredMeshSpec spec;
+  spec.nx = 4;
+  spec.ny = 4;
+  spec.z_max = 0.25;
+  const Mesh m = generate_structured_mesh(spec);
+  const auto v_of = [](double x) { return Vec3{1.0 + 0.5 * x, 0.0, 0.0}; };
+  std::vector<double> vx, vy, vz;
+  cell_velocities(m, [&](const Vec3& x) { return v_of(x[0]); }, vx, vy, vz);
+  const std::vector<Vec3> grad_p(m.num_cells(), Vec3{3.0, 0.0, 0.0});
+  Mat3 A{};
+  A[0][0] = 0.5;
+  const std::vector<Mat3> grad_v(m.num_cells(), A);
+
+  std::vector<Vec3> previous(m.num_nodes()), first_order(m.num_nodes());
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    previous[p] = v_of(m.node_x[p]);
+    first_order[p] = m.node_x[p] == 0.0 ? Vec3{1.2, 0.0, 0.0} : previous[p];
+  }
+  BoundarySet bcs = {pressure_boundary(2.0), pressure_boundary(5.0),
+                     BoundaryType::Symmetry, BoundaryType::Symmetry,
+                     BoundaryType::Symmetry, BoundaryType::Symmetry};
+
+  const auto alone = velocity_limiters(m, vx, vy, vz, grad_v, grad_p, first_order, bcs);
+  CHECK(alone[0] < 0.5);
+  const auto both =
+      velocity_limiters(m, vx, vy, vz, grad_v, grad_p, first_order, bcs, previous);
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    INFO("cell " << c);
+    CHECK_THAT(both[c], WithinAbs(1.0, 1e-12));
+  }
+  // None (the first step): the first-order values alone.
+  CHECK(velocity_limiters(m, vx, vy, vz, grad_v, grad_p, first_order, bcs, {}) == alone);
+  // Walls only: the previous V_p is not a control either.
+  const BoundarySet walls = {BoundaryType::Symmetry, BoundaryType::Symmetry,
+                             BoundaryType::Symmetry, BoundaryType::Symmetry,
+                             BoundaryType::Symmetry, BoundaryType::Symmetry};
+  CHECK(velocity_limiters(m, vx, vy, vz, grad_v, grad_p, first_order, walls, previous) ==
+        velocity_limiters(m, vx, vy, vz, grad_v, grad_p));
+}
+
 TEST_CASE("velocity_limiters: projection direction and the V_c = 0 fallback",
           "[limiter]") {
   // 3x3 slab of [0,1]^2, h = 1/3. V_y = 0.1 (j - 1), so the centre cell's

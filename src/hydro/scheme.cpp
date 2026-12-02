@@ -28,7 +28,8 @@ void apply_source(HydroState& s, const std::vector<double>& power, double dt) {
 
 StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
                                 const eos::EOS& eos, Limiter limiter,
-                                const EnergySource& source) {
+                                const EnergySource& source,
+                                const std::vector<Vec3>& previous_velocity) {
   const mesh::Mesh& m = s.mesh;
   const auto faces = cell_face_vectors(m);
   const CellThermo thermo = cell_thermo(s, faces, eos);
@@ -43,7 +44,8 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
   std::vector<double> chi_V(m.num_cells(), 1.0);
   if (limiter == Limiter::SpV) {
     chi_P = pressure_limiters(m, thermo.pressure, g.pressure, P1, bcs);
-    chi_V = velocity_limiters(m, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure, V1, bcs);
+    chi_V = velocity_limiters(m, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure, V1, bcs,
+                              previous_velocity);
   } else if (limiter == Limiter::MM) {
     g = mm_gradients(m, faces, thermo.pressure, s.vel_x, s.vel_y, s.vel_z, g, P1, V1);
   }
@@ -60,10 +62,11 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
 std::vector<Vec3> predictor_corrector_step(HydroState& s, const bc::BoundarySet& bcs,
                                            const eos::EOS& eos, double t, double dt,
                                            Limiter limiter,
-                                           const EnergySource& source) {
+                                           const EnergySource& source,
+                                           const std::vector<Vec3>& previous_velocity) {
   // Predictor (Eqs. 2.45-2.46): forward Euler to s^(1), F(t^n, U^n).
   const StageFluxes stage0 =
-      second_order_fluxes(s, bc::at_time(bcs, t), eos, limiter, source);
+      second_order_fluxes(s, bc::at_time(bcs, t), eos, limiter, source, previous_velocity);
   HydroState predicted = s;
   update_cells(predicted, stage0.forces, stage0.node_velocity, dt);
   apply_source(predicted, stage0.source_power, dt);
@@ -72,7 +75,8 @@ std::vector<Vec3> predictor_corrector_step(HydroState& s, const bc::BoundarySet&
   // Corrector (Eqs. 2.47-2.49): from s^n, each stage's fluxes over dt / 2, the
   // second F(t^n + dt, U^(1)) (Eq. 2.42).
   const StageFluxes stage1 =
-      second_order_fluxes(predicted, bc::at_time(bcs, t + dt), eos, limiter, source);
+      second_order_fluxes(predicted, bc::at_time(bcs, t + dt), eos, limiter, source,
+                          previous_velocity);
   const double half = 0.5 * dt;
   update_cells(s, stage0.forces, stage0.node_velocity, half);
   update_cells(s, stage1.forces, stage1.node_velocity, half);
@@ -92,7 +96,8 @@ std::vector<Vec3> predictor_corrector_step(HydroState& s, const bc::BoundarySet&
 
 std::vector<Vec3> scheme_step(HydroState& s, const bc::BoundarySet& bcs,
                               const eos::EOS& eos, double t, double dt,
-                              const Scheme& scheme, const EnergySource& source) {
+                              const Scheme& scheme, const EnergySource& source,
+                              const std::vector<Vec3>& previous_velocity) {
   switch (scheme.order) {
     case 1: {
       const bc::BoundarySet now = bc::at_time(bcs, t);
@@ -103,7 +108,8 @@ std::vector<Vec3> scheme_step(HydroState& s, const bc::BoundarySet& bcs,
       return V;
     }
     case 2:
-      return predictor_corrector_step(s, bcs, eos, t, dt, scheme.limiter, source);
+      return predictor_corrector_step(s, bcs, eos, t, dt, scheme.limiter, source,
+                                      previous_velocity);
     default:
       throw std::invalid_argument("scheme_step: order must be 1 or 2, not " +
                                   std::to_string(scheme.order));

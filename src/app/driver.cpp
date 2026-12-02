@@ -247,7 +247,7 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
       const bool last = dt >= deck.t_end - r.t;
       if (last) dt = deck.t_end - r.t;
       node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
-                                               deck.scheme, source);
+                                               deck.scheme, source, node_velocity);
       r.t = last ? deck.t_end : r.t + dt;
     } catch (const std::runtime_error& e) {
       std::ostringstream msg;

@@ -1380,16 +1380,18 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
   // to tau_1 = sqrt(3)/2 t_foc, h = 1/2 (decisions.md, "v0.3 test
   // problems"). Order 1, order 2 with SP-V, unlimited and MM (about 1, 5, 4
   // and 7 s). Measured, L1 / inner and outer radius / max |P / rho^2 - 1|:
-  // order 1 6.780e-3 / 0.43938 / 0.49651 / 0.360; SP-V 3.408e-3 / 0.44879 /
-  // 0.49912 / 0.1125; unlimited 2.835e-3 / 0.44928 / 0.49923 / 0.017; MM
+  // order 1 6.780e-3 / 0.43938 / 0.49651 / 0.360; SP-V 2.836e-3 / 0.44907 /
+  // 0.49913 / 0.0195; unlimited 2.835e-3 / 0.44928 / 0.49923 / 0.017; MM
   // 6.284e-3 / 0.44916 / 0.50063 / 0.132.
   // Order 1 makes entropy in every cell, falling at rate 1 (0.09 at 40). SP-V
   // with the boundary values (Task 23b) keeps the shell isentropic and
   // symmetric except in the inner ring, where the first-order V_p of the
-  // pressure boundary lies on the wrong side of V_c and chi_V stays ~0.12:
-  // the entropy left there (0.032 at 40) fails the gate's 1e-2, a case for
-  // the MM limiter (vv_catalog.md, "Kidder"). Before Task 23b, SP-V was
-  // above order 1 here (1.082e-2, entropy 0.434, mirror 1.5e-3). The MM
+  // pressure boundary lies on the wrong side of V_c; with the previous
+  // step's V_p as a control there too (Task 23d) the inner ring is no longer
+  // cut, and SP-V is at the unlimited level (entropy 0.0050 at 40, within the
+  // gate's 1e-2; vv_catalog.md, "Kidder"). Before Task 23d, 3.408e-3 / 0.1125
+  // (0.032 at 40); before Task 23b, SP-V was above order 1 here (1.082e-2,
+  // entropy 0.434, mirror 1.5e-3). The MM
   // limiter (Task 23c) is no better: its velocity gradient keeps only the
   // xi xi part, dropping the hoop strain, so it makes entropy in every ring
   // (rate ~1), and the inner ring's boundary nodes zero its minmod as they
@@ -1413,7 +1415,7 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
   };
   const std::array<Case, 4> cases = {{
       {{{"order", 1}}, 6.780e-3, 0.43938, 0.49651, 0.360, 1e-11, 1.0 - 1e-12},
-      {{{"order", 2}}, 3.408e-3, 0.44879, 0.49912, 0.1125, 1e-11, 0.98},
+      {{{"order", 2}}, 2.836e-3, 0.44907, 0.49913, 0.0195, 1e-11, 0.98},
       {{{"order", 2}, {"limiter", "none"}}, 2.835e-3, 0.44928, 0.49923, 0.017, 1e-11, 0.98},
       {{{"order", 2}, {"limiter", "mm"}}, 6.284e-3, 0.44916, 0.50063, 0.132, 1e-11, 0.98},
   }};
@@ -1495,7 +1497,9 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
     CHECK(mirror < want.mirror);
   }
   CHECK(l1[1] < l1[0]);
-  CHECK(l1[2] < l1[1]);
+  // SP-V at the unlimited level (6e-4 apart, the limiter barely acts).
+  CHECK(l1[2] <= l1[1]);
+  CHECK_THAT(l1[1], WithinRel(l1[2], 2e-3));
   CHECK(l1[3] > l1[1]);  // MM above SP-V
 }
 

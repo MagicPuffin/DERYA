@@ -1187,6 +1187,60 @@ TEST_CASE("scheme_step: a pressure boundary at the gas pressure keeps a state at
   }
 }
 
+TEST_CASE("scheme_step: the previous step's V_p reaches both stages' limiters",
+          "[hydro]") {
+  // Pressure boundaries on both x sides of the distorted mesh, a wavy state.
+  // The previous step's V_p (an arbitrary field here) is a limiter control at
+  // the pressure faces in the predictor and in the corrector stage; order 1
+  // and a closed box ignore it.
+  const IdealGasEOS eos(1.4);
+  const double dt = 0.005;
+  const BoundarySet bcs = {pressure_boundary(1.5), pressure_boundary(2.5),
+                           kSym, kSym, kSym, kSym};
+  const HydroState s0 = wavy_state();
+  std::vector<Vec3> previous(s0.mesh.num_nodes());
+  for (std::size_t p = 0; p < previous.size(); ++p) {
+    previous[p] = {0.8 * std::sin(1.3 * p), 0.5 * std::cos(0.4 * p), 0.0};
+  }
+
+  HydroState second = s0;
+  const auto V = scheme_step(second, bcs, eos, 0.0, dt, Scheme{2, Limiter::SpV}, {}, previous);
+  const StageFluxes f0 = second_order_fluxes(s0, bcs, eos, Limiter::SpV, {}, previous);
+  HydroState predicted = s0;
+  update_cells(predicted, f0.forces, f0.node_velocity, dt);
+  move_nodes(predicted.mesh, f0.node_velocity, dt);
+  const StageFluxes f1 = second_order_fluxes(predicted, bcs, eos, Limiter::SpV, {}, previous);
+  for (Index p = 0; p < s0.mesh.num_nodes(); ++p) {
+    INFO("node " << p);
+    Vec3 mean;
+    for (int d = 0; d < 3; ++d) {
+      mean[d] = 0.5 * (f0.node_velocity[p][d] + f1.node_velocity[p][d]);
+    }
+    CHECK(V[p] == mean);
+  }
+  // It changes the step, in both stages.
+  const StageFluxes g0 = second_order_fluxes(s0, bcs, eos, Limiter::SpV);
+  const StageFluxes g1 = second_order_fluxes(predicted, bcs, eos, Limiter::SpV);
+  double differ0 = 0.0, differ1 = 0.0;
+  for (Index p = 0; p < s0.mesh.num_nodes(); ++p) {
+    for (int d = 0; d < 3; ++d) {
+      differ0 = std::max(differ0, std::abs(f0.node_velocity[p][d] - g0.node_velocity[p][d]));
+      differ1 = std::max(differ1, std::abs(f1.node_velocity[p][d] - g1.node_velocity[p][d]));
+    }
+  }
+  CHECK(differ0 > 1e-6);
+  CHECK(differ1 > 1e-6);
+
+  HydroState first = s0, first_without = s0;
+  scheme_step(first, bcs, eos, 0.0, dt, Scheme{1, Limiter::SpV}, {}, previous);
+  scheme_step(first_without, bcs, eos, 0.0, dt, Scheme{1, Limiter::SpV});
+  check_identical(first, first_without);
+  HydroState boxed = s0, boxed_without = s0;
+  scheme_step(boxed, kClosedBox, eos, 0.0, dt, Scheme{2, Limiter::SpV}, {}, previous);
+  scheme_step(boxed_without, kClosedBox, eos, 0.0, dt, Scheme{2, Limiter::SpV});
+  check_identical(boxed, boxed_without);
+}
+
 TEST_CASE("lagrangian_step: a pressure above the gas's pushes the boundary in",
           "[hydro]") {
   // Gas at rest, rho = 1, P = 1, a = sqrt(1.4), Gamma = 1.2, walls but for

@@ -84,15 +84,13 @@ Taylor-Green vortex converges at order ~2
 - Kidder's isentropic shell compression (`decks/convergence/kidder_*.json`,
   v0.3, `initial.kidder` on a polar quarter shell, Kidder's pressure law on
   both surfaces): runs to h = 1/2 at both orders, the shell's radii within
-  0.6% (order 1) and 0.02% (order 2) at 40x160, order 2 2-7x more
-  accurate than order 1 and symmetric to round-off (SP-V takes the pressure
-  boundaries' nodal values as controls, Task 23b). The v0.3 gate still
-  fails on it: order 2's entropy error (max |P / rho^gamma - 1|) is 0.032
-  at 40, all in the inner ring, where SP-V still limits the velocity;
-  unlimited order 2 meets every bound. The thesis's MM limiter (Task 23c)
-  does not pass either (entropy 0.033 at 40, and less accurate than SP-V);
-  a probe with the previous step's boundary velocity as SP-V's control
-  gave 0.005, made permanent next (Task 23d; see
+  0.6% (order 1) and 0.02% (order 2) at 40x160, order 2 2-9x more
+  accurate than order 1 and symmetric to round-off. The v0.3 gate passes on
+  it (Task 23d): order 2's entropy error (max |P / rho^gamma - 1|) is 0.005
+  at 40, within 1e-2, with SP-V taking the pressure boundaries' nodal
+  values as controls (Task 23b), and among them the previous step's
+  boundary velocity (Task 23d). The thesis's MM limiter (Task 23c, opt-in)
+  does not pass (entropy 0.033 at 40, and less accurate than SP-V; see
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme

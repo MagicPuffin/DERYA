@@ -65,7 +65,13 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Vec3>& pressure_gradient);
 // With boundary values: the controls also include V_p' . u_c at the nodes of
 // each of c's Pressure-boundary faces (node_velocity, one per mesh node, as
-// cell_gradients takes it). The near-rest test still uses the cells only.
+// cell_gradients takes it), and there too previous_velocity . u_c when it is
+// given (the previous step's mean V_p, one per mesh node; empty: none, the
+// first step). The first-order V_p at a pressure boundary moves with the
+// half-cell jump P_c - P*, not the flow, and at Kidder's inner face lies on
+// the wrong side of V_c; the previous step's V_p followed the flow (Task
+// 23d, decisions.md, "Limiter: SP-V"). The near-rest test still uses the
+// cells only.
 std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<double>& vel_x,
                                       const std::vector<double>& vel_y,
@@ -73,7 +79,8 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Mat3>& velocity_gradient,
                                       const std::vector<Vec3>& pressure_gradient,
                                       const std::vector<Vec3>& node_velocity,
-                                      const bc::BoundarySet& bcs);
+                                      const bc::BoundarySet& bcs,
+                                      const std::vector<Vec3>& previous_velocity = {});
 
 // MM limiter (Georges' thesis, Sec. 2.4, Eqs. 2.32-2.39), the alternative to
 // SP-V for 1D and radial flows (Limiter::MM in scheme.hpp). It does not scale

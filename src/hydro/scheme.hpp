@@ -46,7 +46,10 @@ void apply_source(HydroState& s, const std::vector<double>& power, double dt);
 // solve on the reconstructed corner values, and the corner forces with Z at
 // the converged V_p (so they balance at every node), and the source power at
 // the stage's geometry (empty without a source). bcs are the boundaries at
-// the stage's time (bc::at_time).
+// the stage's time (bc::at_time). previous_velocity is the previous step's
+// mean V_p, one per mesh node, an SP-V velocity control at the nodes of
+// Pressure faces next to the first-order V_p (velocity_limiters); empty on
+// the first step.
 struct StageFluxes {
   std::vector<Vec3> node_velocity;
   std::vector<std::array<Vec3, mesh::kNodesPerCell>> forces;
@@ -54,7 +57,8 @@ struct StageFluxes {
 };
 StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
                                 const eos::EOS& eos, Limiter limiter,
-                                const EnergySource& source = {});
+                                const EnergySource& source = {},
+                                const std::vector<Vec3>& previous_velocity = {});
 
 // One predictor-corrector step of size dt from time t (thesis Eqs. 2.42-2.49,
 // alpha = 1): the predictor is a forward-Euler step with the fluxes of s^n,
@@ -63,18 +67,22 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
 // the second being F(t^n + dt, U^(1)): boundary pressure laws are evaluated at
 // t in the predictor and at t + dt in the corrector stage. A source enters
 // each stage like the fluxes: V_c S(x_c) at s^n in the predictor, the mean of
-// s^n's and s^(1)'s in the corrector. Returns the mean nodal velocity (for
-// the timestep controller's volume criterion).
+// s^n's and s^(1)'s in the corrector. Both stages take previous_velocity
+// (the previous step's return value, empty on the first step) to their
+// limiters. Returns the mean nodal velocity (for the timestep controller's
+// volume criterion, and the next step's previous_velocity).
 std::vector<Vec3> predictor_corrector_step(HydroState& s, const bc::BoundarySet& bcs,
                                            const eos::EOS& eos, double t, double dt,
                                            Limiter limiter,
-                                           const EnergySource& source = {});
+                                           const EnergySource& source = {},
+                                           const std::vector<Vec3>& previous_velocity = {});
 
 // One step of the given scheme from time t: lagrangian_step at order 1 (the
 // boundaries at t, the source, if any, at t^n's geometry, forward Euler),
-// predictor_corrector_step at order 2.
+// predictor_corrector_step at order 2 (previous_velocity used there only).
 std::vector<Vec3> scheme_step(HydroState& s, const bc::BoundarySet& bcs,
                               const eos::EOS& eos, double t, double dt,
-                              const Scheme& scheme, const EnergySource& source = {});
+                              const Scheme& scheme, const EnergySource& source = {},
+                              const std::vector<Vec3>& previous_velocity = {});
 
 }  // namespace hydro::lagrangian

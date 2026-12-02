@@ -203,8 +203,31 @@ stop and report rather than deciding to override it.
     V_p . n = V_c . n + (P_c - P*) / Z, faster inward than V_c, while the
     exact |V| is smallest at the inner face, so the boundary control lies
     on the wrong side of V_c and adds no room. Its entropy (0.032 at 40)
-    fails the gate; the MM limiter is the next step (`vv_catalog.md`,
-    "Kidder").
+    failed the gate; the MM limiter (Task 23c, below) did not fix it.
+    *The previous step's V_p* (Task 23d, decided by Luca 2026-12-02 from
+    Task 23c's check): at the nodes of a Pressure face the velocity
+    controls are the first-order V_p **and** the previous step's mean V_p
+    (what `predictor_corrector_step` returns, the step's node motion; both
+    stages of a step take the same one; none on the first step, which
+    keeps the first-order one alone). The pressure controls are unchanged.
+    Measured at 10/20/40, order 2, three variants: the previous V_p
+    *instead of* the first-order one on the inner face only (Task 23c's
+    probe) gives entropy 0.0195, 0.0100, 0.0050; instead of it on *every*
+    Pressure face, 0.052, 0.025, **0.0124** (fails: at the outer face the
+    first-order V_p has the right sign and the previous one is the
+    tighter control); **both** on every Pressure face, the same numbers as
+    the inner-face probe to every printed digit (L1 2.315e-4 at 40, rings
+    symmetric to 2e-11): at each face the looser control binds, the
+    previous V_p at the inner face, the first-order one at the outer. So
+    both, on every Pressure face: no face singled out, and a control is
+    only ever added. The lagged velocity is the driver's `node_velocity`
+    (it already kept it for the timestep's volume criterion), passed
+    through `scheme_step`; not in the dump, since there is no restart yet
+    (v1.0's restart schema must carry it, or a restarted run differs from
+    an uninterrupted one in the pressure-boundary cells). Every other run
+    has no Pressure boundary, so its dumps are byte-identical (checked:
+    Sod 200, Noh 200, Sedov 30 at order 2). Kidder's gate now passes
+    (`vv_catalog.md`, "Kidder").
   - *Limiter: MM* (Task 23c, thesis Sec. 2.4, Eqs. 2.32-2.39), a third
     `Limiter` value (`"mm"`) next to SP-V, not replacing it: the thesis
     builds it for 1D and radial flows and does not run it on Taylor-Green.
@@ -348,7 +371,8 @@ stop and report rather than deciding to override it.
     to first order (each is the extremum of its ghost-free neighbourhood),
     and the gate fails on the entropy (`vv_catalog.md`, "Kidder"). With
     the boundary values (Task 23b, "Limiter: SP-V" above) only the inner
-    ring is still limited, and the gate still fails on its entropy.
+    ring is still limited, and the gate still fails on its entropy. With
+    the previous step's V_p among those controls (Task 23d) it passes.
   - *Guderley* (cylindrical): ExactPack's `Guderley(geometry=2)` covers it
     (Lazarus's Table 6.4, lambda = 1.197141 at gamma = 1.4). Its time is
     Caramana-Whalen's, t = 0.750024322 (t_L + 1): the converging shock is

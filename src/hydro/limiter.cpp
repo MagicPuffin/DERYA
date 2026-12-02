@@ -118,7 +118,8 @@ std::vector<double> limit_pressure(const mesh::Mesh& m,
 }
 
 // velocity_limiters, with the node velocities of c's pressure-boundary faces
-// among its controls when node_velocity (and bcs) are given.
+// among its controls when node_velocity (and bcs) are given, and the previous
+// step's there too when previous_velocity is not empty.
 std::vector<double> limit_velocity(const mesh::Mesh& m,
                                    const std::vector<double>& vel_x,
                                    const std::vector<double>& vel_y,
@@ -126,7 +127,8 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
                                    const std::vector<Mat3>& velocity_gradient,
                                    const std::vector<Vec3>& pressure_gradient,
                                    const std::vector<Vec3>* node_velocity,
-                                   const bc::BoundarySet* bcs) {
+                                   const bc::BoundarySet* bcs,
+                                   const std::vector<Vec3>& previous_velocity) {
   const auto xc = cell_centers(m);
   const auto nbr = node_neighborhoods(m);
   std::vector<double> chi(m.num_cells());
@@ -155,7 +157,9 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
       for (int l = 0; l < kFacesPerCell; ++l) {
         if (!pressure_face(m, *bcs, c, l)) continue;
         for (const int k : kHexFaceNodes[l]) {
-          controls.push_back(dot((*node_velocity)[m.cell_nodes[c][k]], u));
+          const Index p = m.cell_nodes[c][k];
+          controls.push_back(dot((*node_velocity)[p], u));
+          if (!previous_velocity.empty()) controls.push_back(dot(previous_velocity[p], u));
         }
       }
     }
@@ -198,7 +202,7 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Mat3>& velocity_gradient,
                                       const std::vector<Vec3>& pressure_gradient) {
   return limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
-                        nullptr, nullptr);
+                        nullptr, nullptr, {});
 }
 
 std::vector<double> velocity_limiters(const mesh::Mesh& m,
@@ -208,9 +212,10 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Mat3>& velocity_gradient,
                                       const std::vector<Vec3>& pressure_gradient,
                                       const std::vector<Vec3>& node_velocity,
-                                      const bc::BoundarySet& bcs) {
+                                      const bc::BoundarySet& bcs,
+                                      const std::vector<Vec3>& previous_velocity) {
   return limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
-                        &node_velocity, &bcs);
+                        &node_velocity, &bcs, previous_velocity);
 }
 
 double minmod(const std::vector<double>& values) {
