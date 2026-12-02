@@ -19,7 +19,7 @@ and the **Kamm-Timmes Sedov solver** (their method, LA-UR-07-2849). Generate via
 |---|---|---|
 | Saltzman piston | mesh-misalignment robustness | High — v0.2: 3 resolutions, both orders (table below) |
 | Taylor-Green vortex (Dobrev et al.; Georges' thesis Sec. 3.2) | smooth convergence order, distorted cells; needs an energy source | Done (v0.2, Task 14) — order 2 unlimited: L1 pressure 5.98e-4 at 160×160, order 1.95 (thesis 1.94), within 25% of the thesis's Table 3.1(b); ctest 10-40, full table `scripts/taylor_green_convergence.py` |
-| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. With SP-V's boundary values (Task 23b) order 2 is below order 1 and symmetric, but the inner ring's entropy (0.032 at 40) still fails the gate. The thesis's MM limiter (Task 23c) fails too (0.033, less accurate than SP-V); next step open (section below) |
+| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. With SP-V's boundary values (Task 23b) order 2 is below order 1 and symmetric, but the inner ring's entropy (0.032 at 40) still fails the gate. The thesis's MM limiter (Task 23c) fails too (0.033, less accurate than SP-V); the previous step's V_p as the inner face's control gave 0.0050 in a probe, Task 23d next (section below) |
 | **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry |
 | LeBlanc | severe density/pressure jump, Riemann robustness | v0.3 (Tasks 19-19c): gate met on the layered meshes (shock +0.013 at order 2, 900 base); the uniform meshes are reported (shock 0.3-0.4 ahead, start-up entropy) |
 | Coggeshall (pure-hydro subset) | adiabatic self-similar compression | Low — Kidder covers similar ground |
@@ -417,8 +417,12 @@ by construction (`roadmap.md`). Order 2's bound is not loosened. After Task
 23b's report (Luca, 2026-11-30): keep the boundary values (Kidder better
 on every metric, every other run byte-identical) and take the inner
 ring's entropy to the MM limiter. Task 23c built it as the thesis
-describes; it does not pass (above), and the decision on what follows is
-open (`backlog.md`, Task 23c).
+describes; it does not pass (above). Checked next (Task 23c, throwaway
+builds): SP-V with the inner face's V_p controls replaced by the exact
+velocity gives entropy 0.0058 at 40, and by the previous step's mean
+second-order V_p 0.0050 (L1 2.315e-4, rings symmetric to 2e-11), so the
+boundary data is the whole story. Making that rule permanent is Task 23d
+(Luca, 2026-12-02).
 
 At tau_2 = 0.99 t_foc (h = 0.141, radii 0.12696 and 0.14107; reported,
 not gated), every run at 10 and 20 gets there: entropy 0.97/0.45 (order

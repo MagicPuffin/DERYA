@@ -91,7 +91,8 @@ Taylor-Green vortex converges at order ~2
   at 40, all in the inner ring, where SP-V still limits the velocity;
   unlimited order 2 meets every bound. The thesis's MM limiter (Task 23c)
   does not pass either (entropy 0.033 at 40, and less accurate than SP-V);
-  what to do next is an open decision (see
+  a probe with the previous step's boundary velocity as SP-V's control
+  gave 0.005, made permanent next (Task 23d; see
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme

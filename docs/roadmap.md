@@ -73,7 +73,9 @@ problems") at 3 resolutions, both orders (SP-V), through
      The MM limiter (thesis Sec. 2.4, Task 23c) fails too: entropy 0.033
      at 40, L1 rate 0.89, worse than SP-V (it drops the hoop strain, and
      the same boundary V_p zeroes its minmod in the inner ring). Next step
-     open (Luca's decision, `backlog.md`, Task 23c).
+     open (Luca's decision, `backlog.md`, Task 23c). Decided 2026-12-02:
+     the previous step's second-order V_p as SP-V's control at the inner
+     face, probed at 0.0050 at 40, is Task 23d.
    - *Guderley*: converging-shock radius at t = 0.6 within 0.02 of 0.2607;
      L1 on r <= 1 at t = 0.6 and t = 0.9.
 
