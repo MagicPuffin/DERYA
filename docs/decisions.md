@@ -446,6 +446,8 @@ stop and report rather than deciding to override it.
     against 0.1828); r = 3 against r = 4, 5e-11 at both times. The cell
     size is the decided one, dr = 2/n: 75/150/300 x 20/40/80 cells, the
     family still named 50/100/200 (cells on [0, 2]); slab thickness dr.
+    The finest mesh run to t = 0.9 is 100 (Luca, 2026-12-12: 200 would
+    take ~6 h and ~31 h of CPU); 200 is measured to t = 0.6 only.
     The initial state: `initial.radial_profile` names the oracle file,
     whose t = 0 profile (every 0.001 on [0, 3], the shock at r = 1 a jump)
     is sampled at each centroid's radius, rho, P and V = u (x, y) / r (as

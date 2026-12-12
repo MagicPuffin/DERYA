@@ -222,7 +222,7 @@ RADIAL = {"sedov", "kidder", "guderley"}
 # The rest: --sizes. leblanc_layer's n is the base mesh (cells 9/n away from
 # the layer [2.96, 3], which is refined x64).
 SIZES = {"leblanc": [225, 450, 900], "leblanc_layer": [225, 450, 900],
-         "sedov": [30, 60, 120], "kidder": [10, 20, 40], "guderley": [50, 100, 200]}
+         "sedov": [30, 60, 120], "kidder": [10, 20, 40], "guderley": [50, 100]}
 # Not compared with an oracle file by --check-oracles: leblanc_layer's is
 # leblanc's, sedov's and guderley's exact solutions are their oracle files,
 # kidder has none.
@@ -240,8 +240,10 @@ SEDOV_SHOCK, SEDOV_SHOCK_TOL = 1.0, 0.05
 # h(tau_1) r = 0.45, 0.5; at order 2, the entropy P / rho^gamma within 1e-2
 # of 1 (order 1's is O(h), reported: roadmap.md, reworded after Task 23).
 KIDDER_RADIUS_TOL, KIDDER_ENTROPY_TOL = 0.01, 1e-2
-# Guderley at the finest resolution: the converging-shock radius at t = 0.6
-# within 0.02 of guderley_shock(0.6) = 0.2607.
+# Guderley at the finest resolution, 100 (Luca, 2026-12-12: 200 to t = 0.9
+# would take ~6 h and ~31 h of CPU; guderley_200 runs with --sizes 200): the
+# converging-shock radius at t = 0.6 within 0.02 of guderley_shock(0.6) =
+# 0.2607.
 GUDERLEY_SHOCK_TOL = 0.02
 
 
@@ -462,7 +464,7 @@ def main():
                         default=list(EXACT))
     parser.add_argument("--sizes", type=int, nargs="+", default=None,
                         help="cells along the flow (default 50 100 200, LeBlanc 225 450 900, "
-                             "Sedov 30 60 120, Kidder 10 20 40 in r; Guderley 50 100 200 in r)")
+                             "Sedov 30 60 120, Kidder 10 20 40 in r; Guderley 50 100 on [0, 2])")
     parser.add_argument("--orders", type=int, nargs="+", choices=[1, 2], default=[1, 2])
     parser.add_argument("--limiter", choices=["sp-v", "mm", "none"], default="sp-v",
                         help="order 2's limiter (default sp-v, the gate's)")

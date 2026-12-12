@@ -1086,7 +1086,7 @@ figure. Also changed: `src/app/driver.hpp` (its comment on `run`).
       and the figure regenerated
 - [x] The v0.3 gate's Kidder line marked met in `roadmap.md`
 
-## Task 24 — Guderley converging shock (cylindrical) — ✅ DONE except the 200 runs to t = 0.9 (running; cost decision open)
+## Task 24 — Guderley converging shock (cylindrical) — ✅ DONE (finest mesh 100)
 Files: decks, deck/driver support for an initial radial profile from a
 table (e.g. `initial.radial_profile: "<oracle file>"`), oracle data,
 `scripts/convergence.py`, tests, `docs/vv_catalog.md`. Also changed:
@@ -1133,7 +1133,7 @@ relative to the deck's directory), `src/app/{driver.hpp,driver.cpp,main.cpp}`,
       (0.95); at 0.9 (50, 100) order 1 0.1828, 0.1041, order 2 0.1209,
       0.0615. Shock at 0.6, finest: 0.2617 (order 1), 0.2600 (order 2):
       **the gate's shock bound is met**; order 2 below order 1 everywhere
-      measured. The 200 runs to 0.9 are **not done** (below)
+      measured. Finest mesh 100 (below): shock 0.2623 and 0.2584
 - [x] Risk: the axis cells work (no NaN, no tangling, the axis node
       pinned); after the reflection, at order 2 only, the axis prisms vary
       from the walls to the diagonal (8% in ring 0 at 50, mirror symmetric,
@@ -1154,13 +1154,15 @@ relative to the deck's directory), `src/app/{driver.hpp,driver.cpp,main.cpp}`,
       revert of Task 23c's limiter code, its tests, the deck option and
       `convergence.py --limiter mm`); **not done here**, a task of its own
       (Task 24b, proposed)
-- [ ] **Open (Luca): the 200 runs to t = 0.9.** After the collapse dt is
-      set by the hot, compressed axis prisms, so the steps grow ~4x and the
+- [x] **Decided (Luca, 2026-12-12): the finest Guderley mesh is 100**,
+      option (b) below; the 200 runs were stopped after ~2 h each, their
+      t = 0.6 results kept in `vv_catalog.md`; `convergence.py`'s family
+      is 50 and 100, so two resolutions at t = 0.9 (the gate's "3
+      resolutions" to word in Task 25). Why: after the collapse dt is set
+      by the hot, compressed axis prisms, so the steps grow ~4x and the
       cost ~16x per doubling: 100 took 22 min (order 1) and 118 min (order
       2) of CPU, so 200 needs ~6 h and ~31 h. Both were started at the end
-      of Task 24 (`build/guderley_runs/`, decks `guderley_200_o{1,2}.json`
-      and dumps named as `convergence.py --keep-dumps`; `plot_guderley.py
-      --dumps build/guderley_runs` once both end). Options: (a) let them
+      of Task 24 and stopped. Options were: (a) let them
       finish and record the 0.9 row and the 200 figure (the gate's item 1,
       every run reaches its final time, needs it); (b) the finest Guderley
       mesh at 100 (the gate's shock bound is met at 200 already, from the
@@ -1181,7 +1183,9 @@ cases, keeping the records of what it measured in `vv_catalog.md` and
 Files: `scripts/convergence.py` (or its successor `make_report.py`),
 `docs/{vv_catalog,roadmap}.md`, `README.md`, figures.
 - [ ] All four families in the convergence table and figure, the gate as
-      worded in Task 16, rates documented in `vv_catalog.md`
+      worded in Task 16, rates documented in `vv_catalog.md`; word the
+      gate's "3 resolutions" for Guderley, which has two to t = 0.9 (50,
+      100; 200 to t = 0.6 only, Task 24)
 - [ ] `make_report.py` (DoD item 6): one command for every V&V table and
       plot so far (v0.2 shock problems, Taylor-Green, v0.3), the
       expensive runs behind a flag

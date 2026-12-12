@@ -20,7 +20,7 @@ and the **Kamm-Timmes Sedov solver** (their method, LA-UR-07-2849). Generate via
 | Saltzman piston | mesh-misalignment robustness | High — v0.2: 3 resolutions, both orders (table below) |
 | Taylor-Green vortex (Dobrev et al.; Georges' thesis Sec. 3.2) | smooth convergence order, distorted cells; needs an energy source | Done (v0.2, Task 14) — order 2 unlimited: L1 pressure 5.98e-4 at 160×160, order 1.95 (thesis 1.94), within 25% of the thesis's Table 3.1(b); ctest 10-40, full table `scripts/taylor_green_convergence.py` |
 | **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. **Gate met** (Task 23d): with the pressure boundaries' nodal values as SP-V's controls, the first-order V_p and the previous step's (Tasks 23b, 23d), order 2's entropy is 0.0050 at 40 (bound 1e-2), radii within 0.02%, rate 1.84, symmetric to round-off. The thesis's MM limiter (Task 23c, opt-in) fails (0.033, less accurate than SP-V) (section below) |
-| **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry. Cylindrical, v0.3 (Task 24): from ExactPack's profile (rescaled to Caramana-Whalen time) on a polar quarter disc to r = 3; the shock within 0.004 of r_s(t) at 100 and 200 cells, order 2 below order 1 at 50 and 100; the MM limiter worse than SP-V and order 1 (section below) |
+| **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry. Cylindrical, v0.3 (Task 24): from ExactPack's profile (rescaled to Caramana-Whalen time) on a polar quarter disc to r = 3; finest mesh 100 (Luca, 2026-12-12: 200 to t = 0.9 would take ~31 h of CPU), the shock within 0.004 of r_s(t) at 100 and 0.003 of the gate's 0.2607 at t = 0.6, order 2 below order 1 at 50 and 100; the MM limiter worse than SP-V and order 1 (section below) |
 | LeBlanc | severe density/pressure jump, Riemann robustness | v0.3 (Tasks 19-19c): gate met on the layered meshes (shock +0.013 at order 2, 900 base); the uniform meshes are reported (shock 0.3-0.4 ahead, start-up entropy) |
 | Coggeshall (pure-hydro subset) | adiabatic self-similar compression | Low — Kidder covers similar ground |
 | Gresho vortex | low-Mach vorticity preservation | Low for v1.0 |
@@ -489,14 +489,17 @@ Both orders (order 2 with SP-V); n is the cell count on [0, 2] (the mesh
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 50 | 9.633e-02 | | 1.828e-01 | | 0.2617 | 0.0064 | 3519 | 8.511e-02 | | 1.209e-01 | | 0.2556 | 0.0075 | 3930 |
 | 100 | 5.208e-02 | 0.89 | 1.041e-01 | 0.81 | 0.2623 | 0.0035 | 14061 | 4.968e-02 | 0.78 | 6.155e-02 | 0.97 | 0.2584 | 0.0032 | 15044 |
-| 200 | 2.792e-02 | 0.90 | *running* | | 0.2617 | 0.0015 | (767 to 0.6) | 2.573e-02 | 0.95 | *running* | | 0.2600 | 0.0018 | (1155 to 0.6) |
+| 200 | 2.792e-02 | 0.90 | not run | | 0.2617 | 0.0015 | (767 to 0.6) | 2.573e-02 | 0.95 | not run | | 0.2600 | 0.0018 | (1155 to 0.6) |
 
-The 200 runs' t = 0.6 states are their dumps on the way to 0.9 (bit for
-bit a run to 0.6); their t = 0.9 states take ~6 h (order 1) and ~1.3 days
-(order 2) of CPU (below), so they were left running at the end of Task 24.
-At t = 0.6 the shock is within 0.002 of exact at every mesh at order 1 and
-within 0.006 at order 2 (the gate asks 0.02 at the finest: met at both
-orders), and order 2 is below order 1 at every resolution, at both times
+**The finest Guderley mesh is 100** (Luca, 2026-12-12): the 200 runs to
+t = 0.9 would take ~6 h (order 1) and ~31 h (order 2) of CPU (below), and
+were stopped after ~2 h each. Their t = 0.6 states (dumps on the way to
+0.9, bit for bit a run to 0.6) are kept as the 200 row, for the rates at
+0.6; the family in `convergence.py` is 50 and 100, so Guderley has two
+resolutions at t = 0.9, not the gate's three (Task 25 to word). At t = 0.6
+the shock is within 0.002 of exact at every mesh at order 1 and within
+0.006 at order 2; the gate asks 0.02 at the finest, met at 100 (0.2623
+and 0.2584) and at 200 too (0.2617, 0.2600). Order 2 is below order 1 at every resolution, at both times
 where measured (1.13x, 1.05x, 1.09x at 0.6; 1.51x, 1.69x at 0.9). The
 rates are below 1, as for every shocked problem. The rings are uniform to
 1e-11 at t = 0.6 at every mesh and order; at 0.9 order 1 to 3e-11, order 2
@@ -545,13 +548,14 @@ steps from 0.7 to 0.9 grow ~4x per doubling (3519 and 14061 in all at 50
 and 100, order 1), the cost ~16x. Order 1: 100 s at 50, 22 min at 100 (CPU, 4 jobs on 4 cores); order 2:
 7.3 min at 50, 118 min at 100. Extrapolated at 16x: 200 at order 1 ~6 h,
 at order 2 ~31 h, against the ~15 min budget (Sedov 120 at order 2 was
-90.6 min). The ctest therefore runs 50 to t = 0.6 only.
+90.6 min); hence the finest mesh at 100. To 0.6, 200 took ~8 min (order
+1) and ~46 min (order 2) of CPU. The ctest therefore runs 50 to t = 0.6 only.
 
 ![Guderley profiles at t = 0.6 and 0.9, and the shock trajectory](figures/profiles_guderley_100.png)
 
-At 150 x 40 (`scripts/plot_guderley.py --size 100 --dumps DIR`, DIR from
-`convergence.py --keep-dumps`), the finest mesh with both orders at 0.9;
-the 200 figure waits for its runs. Both orders sit on the exact profiles
+At 150 x 40 (`scripts/plot_guderley.py --dumps DIR`, DIR from
+`convergence.py --keep-dumps`), the finest mesh;
+the finest mesh. Both orders sit on the exact profiles
 except at the shocks and the start-up rings (r ~ 0.42 at 0.6, ~ 0.14 at
 0.9); order 2 is closer behind the reflected shock (peak 75.5 against
 70.7, exact 77.5) and in the axis pressure. No published 2D figure of

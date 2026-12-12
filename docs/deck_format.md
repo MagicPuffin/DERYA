@@ -14,7 +14,8 @@ where it failed. Examples: [decks/sod.json](../decks/sod.json),
 [decks/leblanc.json](../decks/leblanc.json). The convergence families, the
 same problems at 50/100/200 cells (LeBlanc 225/450/900, uniform and with
 a refined layer at the contact; Sedov 30/60/120; Kidder 10/20/40 in r;
-Guderley 50/100/200, the cells on r in [0, 2], of a mesh to r = 3) are in
+Guderley 50/100, the cells on r in [0, 2], of a mesh to r = 3, and 200,
+measured to t = 0.6 only) are in
 [decks/convergence/](../decks/convergence/); run them with
 `python3 scripts/convergence.py` (`--keep-dumps DIR` keeps the dumps for
 plotting).

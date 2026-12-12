@@ -66,7 +66,7 @@ Taylor-Green vortex converges at order ~2
   order too, with smaller errors than first order
 - `scripts/convergence.py`: runs Sod, Noh and Saltzman at 50/100/200 cells,
   LeBlanc at 225/450/900, Sedov at 30/60/120, Kidder at 10/20/40 and
-  Guderley at 50/100/200
+  Guderley at 50/100
   (`decks/convergence/`) at both orders,
   tabulates L1 density errors and rates, checks the v0.2 gate (and
   LeBlanc's shock position) and plots error against resolution
@@ -99,8 +99,9 @@ Taylor-Green vortex converges at order ~2
   Caramana-Whalen time, on a polar quarter disc down to the axis): the
   shock within 0.002 (order 1) and 0.006 (order 2) of the exact 0.2607 at
   t = 0.6, order 2 below order 1 at 0.6 and after the reflection (t =
-  0.9). The runs to 0.9 at the finest mesh take hours (the axis cells set
-  dt after the collapse; see [docs/vv_catalog.md](docs/vv_catalog.md))
+  0.9). The finest mesh is 100 cells on r in [0, 2]: after the collapse the
+  axis cells set dt, so 200 to t = 0.9 would take hours (see
+  [docs/vv_catalog.md](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

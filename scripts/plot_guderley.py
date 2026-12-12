@@ -12,8 +12,8 @@ at t = 0.1, ..., 0.7 over r_s(t) = (1 - t / t_c)^(1 / lambda). Both orders
 itself. Run on demand, not from ctest.
 
 Usage:
-  python3 scripts/plot_guderley.py [--size 200] [--dumps DIR]
-      [--hydro-run build/src/app/hydro_run] [-o docs/figures/profiles_guderley_200.png]
+  python3 scripts/plot_guderley.py [--size 100] [--dumps DIR]
+      [--hydro-run build/src/app/hydro_run] [-o docs/figures/profiles_guderley_100.png]
 """
 import argparse
 import json
@@ -48,7 +48,7 @@ def dumps_of(work, n, order):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--size", type=int, default=200, help="cells on r in [0, 2]")
+    parser.add_argument("--size", type=int, default=100, help="cells on r in [0, 2]")
     parser.add_argument("--dumps", type=pathlib.Path, default=None,
                         help="convergence.py --keep-dumps directory with both orders")
     parser.add_argument("--hydro-run", type=pathlib.Path,

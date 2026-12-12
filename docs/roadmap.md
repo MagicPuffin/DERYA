@@ -83,12 +83,14 @@ problems") at 3 resolutions, both orders (SP-V), through
      rates 1.84 against 0.88, order 2 below order 1 at every n (2.4x,
      4.6x, 9.0x); order 1's entropy reported, 0.090 at 40 (rate 1).
    - *Guderley*: converging-shock radius at t = 0.6 within 0.02 of 0.2607;
-     L1 on r <= 1 at t = 0.6 and t = 0.9. **Shock bound met** (Task 24):
-     0.2617 (order 1) and 0.2600 (order 2) at 200, from the 0.6 dumps of
-     the runs to 0.9; order 2 below order 1 at every mesh at 0.6 (rates
-     0.90 and 0.95) and at 50 and 100 at 0.9. Not yet complete: the 200
-     runs to t = 0.9 (~6 h and ~31 h of CPU; started, decision open in
-     `backlog.md`, Task 24). Setup corrected in Task 24: the oracle in
+     L1 on r <= 1 at t = 0.6 and t = 0.9. **Shock bound met** (Task 24) at
+     the finest mesh, 100: 0.2623 (order 1) and 0.2584 (order 2); order 2
+     below order 1 at 50 and 100 at both times (rates at 0.6: 0.89 and
+     0.78). **Finest mesh 100, two resolutions** (Luca, 2026-12-12): the
+     200 runs to t = 0.9 would take ~6 h and ~31 h of CPU; measured to t =
+     0.6 only (shock 0.2617 and 0.2600, order 2 below order 1). The
+     gate's "3 resolutions" is therefore two for Guderley, to word in
+     Task 25. Setup corrected in Task 24: the oracle in
      Caramana-Whalen time (ExactPack returns Lazarus-time velocities), the
      outer boundary at r = 3 (`decisions.md`).
 
