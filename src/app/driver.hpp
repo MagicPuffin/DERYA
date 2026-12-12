@@ -36,7 +36,9 @@ double kidder_exact_density(const io::Kidder& k, double gamma, double t, double 
 // each cell takes the background state, overridden by every region whose box
 // [min, max) contains its centroid (the last such region wins); or, for a
 // Taylor-Green deck, the profile at its centroid; for a Kidder deck, the
-// profile at its centroid's radius in x-y.
+// profile at its centroid's radius in x-y; for a radial-profile deck, the
+// table's rho, P and radial velocity at its centroid's radius in x-y
+// (io::radial_profile_at; throws std::runtime_error outside the table).
 // eps = P / ((gamma - 1) rho), except in the cells of the deck's energy
 // spike (io::EnergySpike), whose eps holds the spike's energy. Throws
 // std::runtime_error if no cell has a node at the spike's point.
@@ -72,7 +74,10 @@ struct Probes {
 // min(dt_initial, CFL)), then a step of the deck's scheme
 // (lagrangian::scheme_step: first order or predictor-corrector, the latter
 // given the previous step's V_p for its limiter), the last step cut to land
-// on t_end. Writes a progress line every deck.log_every steps and a
+// on t_end; likewise a step cut to land on each of deck.dumps' times, where
+// the state is written to that dump's path (io::write_dump) and a line to
+// log. The growth limit on dt applies to the stable dt, so a cut step does
+// not slow the next. Writes a progress line every deck.log_every steps and a
 // summary at the end to log. Throws std::runtime_error, with the step and
 // time, if a step fails (tangled mesh, negative internal energy, Newton
 // failure) or max_steps is reached before t_end. Throws std::invalid_argument,

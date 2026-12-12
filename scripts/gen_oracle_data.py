@@ -16,6 +16,9 @@ import sys
 import warnings
 
 import numpy as np
+from exactpack.solvers.guderley import Guderley
+from exactpack.solvers.guderley.eexp import eexp
+from exactpack.solvers.guderley.ramsey import get_shock_position
 from exactpack.solvers.noh import PlanarNoh
 from exactpack.solvers.riemann.ep_riemann import IGEOS_Solver
 from exactpack.solvers.sedov import Sedov
@@ -170,14 +173,81 @@ def gen_sedov():
     }
 
 
+# ExactPack's Guderley takes t in Caramana-Whalen time, t = F (t_L + 1), but
+# returns velocities and pressures in Lazarus time t_L (ramsey.state: the
+# shock moves at dr/dt_L = -1/lambda at r = 1, and u = -0.696 just behind it
+# is 2/(gamma + 1) of that). A run started from its t = 0 profile would then
+# reach its t = 0.6 profile at t = 0.6 / F. The oracle is rescaled to
+# Caramana-Whalen time instead (Task 24): u and the sound speed / F, P and
+# eps / F^2, rho unchanged, so a run's clock is t, the converging shock is at
+# r_s(t) = (1 - t / F)^(1/lambda) and reaches the axis at t = F.
+GUDERLEY_F = 0.750024322
+
+
+def gen_guderley():
+    """Cylindrical Guderley (decisions.md, "v0.3 test problems"): gamma =
+    1.4, rho0 = 1, a cold gas at rest ahead of a converging shock at r = 1 at
+    t = 0, collapse on the axis at t = F = 0.750024322, reflected after.
+    Three profiles, each every 0.001 on r in [0, 3] (the mesh's r range), in
+    Caramana-Whalen time (rescaled, see GUDERLEY_F): t = 0, the initial data
+    (initial.radial_profile), and t = 0.6 and 0.9, the comparison times. At
+    t = 0.9 the samples start at r = 0.001: after the reflection r = 0 is the
+    similarity variable's x = infinity, where the solver does not converge
+    (it gives rho 0.11 at r = 1e-6 and 1e-4, 16 at 1e-3). The jumps: the
+    converging shock (t = 0 and 0.6), the reflected one at (t_L / B)^(1/lambda)
+    (t = 0.9; B = 2.8156, ExactPack's root of its Guderley function)."""
+    gamma, f = 1.4, GUDERLEY_F
+    lam = eexp(2, gamma)
+    b = get_shock_position(2, gamma, lam)
+    solver = Guderley(geometry=2, gamma=gamma, rho0=1.0)
+    profiles = []
+    for t in (0.0, 0.6, 0.9):
+        t_lazarus = t / f - 1.0
+        r = np.linspace(0.0, 3.0, 3001)
+        if t_lazarus > 0.0:
+            r = r[1:]
+        with warnings.catch_warnings():
+            # r = 0 before the collapse: x = -inf, the cold state.
+            warnings.simplefilter("ignore", RuntimeWarning)
+            result = solver(r, t=t)
+        if t_lazarus < 0.0:
+            jumps = [(-t_lazarus) ** (1.0 / lam)]
+        else:
+            jumps = [(t_lazarus / b) ** (1.0 / lam)]
+        profiles.append({
+            "t": t,
+            "x": r.tolist(),
+            "density": result["density"].tolist(),
+            "velocity": (result["velocity"] / f).tolist(),
+            "pressure": (result["pressure"] / f**2).tolist(),
+            "sound_speed": (result["sound_speed"] / f).tolist(),
+            "specific_internal_energy": (result["specific_internal_energy"] / f**2).tolist(),
+            "jumps": jumps,
+        })
+        print(f"guderley: t = {t} done, jump at {jumps[0]:.6f}", flush=True)
+    return {
+        "case": "guderley",
+        "description": "Cylindrical Guderley, ExactPack Guderley(geometry=2), gamma = 1.4, "
+                       "rho0 = 1; x is the radius, velocity the radial velocity. Rescaled "
+                       "to Caramana-Whalen time t (ExactPack's own values are in Lazarus "
+                       "time): velocity and sound speed / 0.750024322, pressure and "
+                       "internal energy / 0.750024322^2. Converging shock at "
+                       "(1 - t / 0.750024322)^(1 / lambda), lambda = %.10f" % lam,
+        "gamma": gamma,
+        "lambda": lam,
+        "B": b,
+        "t_collapse": f,
+        "profiles": profiles,
+    }
+
+
 CASES = {
     "sod": gen_sod,
     "noh": gen_noh,
     "saltzman": gen_saltzman,
     "leblanc": gen_leblanc,
     "sedov": gen_sedov,
-    # "guderley": ... — added as
-    # each test lands in the v0.1/v0.2/v0.3 backlog, one CASES entry at a time.
+    "guderley": gen_guderley,
 }
 
 
@@ -191,7 +261,9 @@ def main():
         data = CASES[name]()
         out_path = OUT_DIR / f"{name}.json"
         out_path.write_text(json.dumps(data, indent=2))
-        print(f"wrote {out_path} ({len(data['x'])} points)")
+        points = (len(data["x"]) if "x" in data
+                  else " + ".join(str(len(p["x"])) for p in data["profiles"]))
+        print(f"wrote {out_path} ({points} points)")
 
 
 if __name__ == "__main__":

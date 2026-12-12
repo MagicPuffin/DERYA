@@ -50,8 +50,9 @@ Taylor-Green vortex converges at order ~2
 - Timestep controller: acoustic CFL, relative volume change (which bounds
   dt in a cold gas), growth limit and `dt_max`
 - `hydro_run <deck.json> [dump.json]`: runs a JSON deck (mesh, ideal gas,
-  boundaries, initial regions, time control) and writes the final state as
-  JSON. `decks/sod.json` gives L1 density error 0.0195 against the exact
+  boundaries, initial regions or a radial profile from a table, time
+  control) and writes the final state as JSON, plus intermediate dumps at
+  the deck's `output.dumps` times. `decks/sod.json` gives L1 density error 0.0195 against the exact
   solution in 211 steps, `decks/noh.json` 0.0194 in 856 steps, and
   `decks/saltzman.json` 0.0454 in 1052 steps. `scripts/plot_comparison.py` plots a dump against
   the exact solution. `--probe cell_id` and `--probe-node node_id` trace
@@ -64,7 +65,8 @@ Taylor-Green vortex converges at order ~2
   order: 0.0195), flow still exactly 1D. Noh and Saltzman run at second
   order too, with smaller errors than first order
 - `scripts/convergence.py`: runs Sod, Noh and Saltzman at 50/100/200 cells,
-  LeBlanc at 225/450/900, Sedov at 30/60/120 and Kidder at 10/20/40
+  LeBlanc at 225/450/900, Sedov at 30/60/120, Kidder at 10/20/40 and
+  Guderley at 50/100/200
   (`decks/convergence/`) at both orders,
   tabulates L1 density errors and rates, checks the v0.2 gate (and
   LeBlanc's shock position) and plots error against resolution
@@ -92,6 +94,13 @@ Taylor-Green vortex converges at order ~2
   boundary velocity (Task 23d). The thesis's MM limiter (Task 23c, opt-in)
   does not pass (entropy 0.033 at 40, and less accurate than SP-V; see
   [docs/vv_catalog.md](docs/vv_catalog.md))
+- Guderley's converging shock (`decks/convergence/guderley_*.json`, v0.3,
+  `initial.radial_profile` from ExactPack's profile rescaled to
+  Caramana-Whalen time, on a polar quarter disc down to the axis): the
+  shock within 0.002 (order 1) and 0.006 (order 2) of the exact 0.2607 at
+  t = 0.6, order 2 below order 1 at 0.6 and after the reflection (t =
+  0.9). The runs to 0.9 at the finest mesh take hours (the axis cells set
+  dt after the collapse; see [docs/vv_catalog.md](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

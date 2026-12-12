@@ -56,6 +56,24 @@ struct Kidder {
   double r_outer = 0.0;
 };
 
+// A radial profile from a table (Guderley), an initial state in place of
+// the background and regions, sampled at each cell's centroid radius r in
+// x-y: rho(r), the radial velocity u(r) (V = u (x, y, 0) / r, zero on the
+// axis) and P(r). The table is the profile at t = 0 of a profile file (the
+// format of tests/oracle_data/guderley.json: "profiles", each with "t" and
+// the samples "x" (r, increasing), "density", "velocity", "pressure", and
+// optionally "jumps"). Linear between samples, except that a point between
+// two samples with a jump between them takes the sample on its own side (a
+// point at the jump, the outer one), as the oracle comparisons do.
+struct RadialProfile {
+  std::string path;  // as resolved, for messages
+  std::vector<double> r, density, velocity, pressure, jumps;
+};
+
+// The profile's (rho, u, P) at radius r. Throws std::runtime_error if r is
+// outside the table's [r.front(), r.back()].
+std::array<double, 3> radial_profile_at(const RadialProfile& profile, double r);
+
 // Point blast (Sedov): energy_per_length times the slab's z thickness
 // (mesh.max[2] - mesh.min[2]) goes, as internal energy, into the cells with a
 // node at `at` (to 1e-12 of the box size), split by mass (so they share one
@@ -74,13 +92,19 @@ enum class EnergySourceType { None, TaylorGreen };
 // Node perturbation applied to the structured mesh.
 enum class MeshPerturbation { None, Saltzman };
 
+// A dump at time t, written to path (relative to the current directory).
+struct DumpRequest {
+  double t = 0.0;
+  std::string path;
+};
+
 // Input deck of hydro_run (JSON; schema in docs/deck_format.md). Only what
 // Sod, Noh and Saltzman-type setups need: one structured mesh (optionally
 // perturbed), an ideal gas, one boundary per side, a background state
 // overridden by boxes in order (the last box containing a cell wins), and
 // time control, and the scheme (first order unless the deck asks for more);
 // or, instead of the background and boxes, the Taylor-Green profile, with
-// its energy source, or Kidder's shell.
+// its energy source, Kidder's shell, or a radial profile from a table.
 struct Deck {
   mesh::StructuredMeshSpec mesh;
   MeshPerturbation perturbation = MeshPerturbation::None;
@@ -92,6 +116,8 @@ struct Deck {
   std::optional<TaylorGreen> taylor_green;
   // Set: the initial state is Kidder's shell (no background, no regions).
   std::optional<Kidder> kidder;
+  // Set: the initial state is this radial profile (no background, no regions).
+  std::optional<RadialProfile> radial_profile;
   // Set: a point blast on top of the background and regions.
   std::optional<EnergySpike> energy_spike;
   EnergySourceType source = EnergySourceType::None;
@@ -105,14 +131,20 @@ struct Deck {
   long log_every = 100;
   // Final-state dump; empty when the deck names none.
   std::string output;
+  // Intermediate dumps, in increasing time, each strictly inside (0, t_end):
+  // the run lands a step on each time and writes the state there.
+  std::vector<DumpRequest> dumps;
   // Non-fatal problems found while reading (e.g. the thin-slab guard).
   std::vector<std::string> warnings;
 };
 
 // Parses a deck. Throws std::runtime_error naming the offending key on a
 // missing required key, an unknown key (to catch typos), a value of the
-// wrong type, or an out-of-range value.
-Deck parse_deck(const std::string& json_text);
+// wrong type, or an out-of-range value. Files the deck reads (the radial
+// profile) are relative to base_dir, the deck's directory in read_deck (the
+// current directory when empty), and read here: a missing or malformed one
+// is a deck error too.
+Deck parse_deck(const std::string& json_text, const std::string& base_dir = "");
 Deck read_deck(const std::string& path);
 
 // Thin-slab guard (decisions.md, "Lagrangian timestep"): one warning per

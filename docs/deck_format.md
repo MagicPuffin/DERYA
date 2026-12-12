@@ -1,9 +1,11 @@
 # Deck and dump formats
 
 `hydro_run <deck.json> [dump.json]` reads a JSON deck, runs it to `t_end`
-and writes the final state as a JSON dump (options: [Probes](#probes---probe---probe-node)). The dump path is the second
+and writes the final state as a JSON dump (options: [Probes](#probes---probe---probe-node)), and the state at the deck's
+`output.dumps` times if it lists any. The dump path is the second
 argument, or `output.path` from the deck. Relative paths are resolved
-against the current directory. Warnings, such as the thin-slab guard, go to
+against the current directory, except the files a deck reads
+(`initial.radial_profile`), which are relative to the deck's directory. Warnings, such as the thin-slab guard, go to
 stderr. A failed run exits with status 1 and reports the step and time
 where it failed. Examples: [decks/sod.json](../decks/sod.json),
 [decks/noh.json](../decks/noh.json),
@@ -11,8 +13,8 @@ where it failed. Examples: [decks/sod.json](../decks/sod.json),
 [decks/taylor_green.json](../decks/taylor_green.json),
 [decks/leblanc.json](../decks/leblanc.json). The convergence families, the
 same problems at 50/100/200 cells (LeBlanc 225/450/900, uniform and with
-a refined layer at the contact; Sedov 30/60/120; Kidder 10/20/40 in r)
-are in
+a refined layer at the contact; Sedov 30/60/120; Kidder 10/20/40 in r;
+Guderley 50/100/200, the cells on r in [0, 2], of a mesh to r = 3) are in
 [decks/convergence/](../decks/convergence/); run them with
 `python3 scripts/convergence.py` (`--keep-dumps DIR` keeps the dumps for
 plotting).
@@ -37,6 +39,7 @@ silently ignored setting. The parser is in `src/io/deck.cpp`.
 | `initial.energy_spike` | object | no | A point blast on top of `background` and `regions` (Sedov): `{"at": [x, y, z], "energy_per_length": E}` (E > 0). E times the slab thickness `mesh.max[2] - mesh.min[2]` goes, as internal energy, into the cells with a node at `at` (to 1e-12 of the box size), split by mass so they share one eps; it replaces their background internal energy. At least one cell must have a node there. Example: `decks/convergence/sedov_30.json` (the corner cell at the origin of the quarter plane) |
 | `initial.taylor_green` | object | no | Instead of `background`, `regions` and `energy_spike`: the Taylor-Green vortex (Georges' thesis Eqs. 3.4-3.5) at each cell's centroid, `V = c1 (sin πx cos πy, -cos πx sin πy, 0)`, `P = density c1² / 4 (cos 2πx + cos 2πy) + c2`, `rho = density`. Keys `density` (> 0), `c1`, `c2`, each default 1; `c2` must exceed `density c1² / 2` |
 | `initial.kidder` | object | no | Instead of `background`, `regions`, `energy_spike` and `taylor_green`: Kidder's isentropic shell (Georges' thesis Eq. 3.10) at each cell's centroid radius r, `rho^(gamma-1)` linear in `r^2` from `rho_inner` at the inner surface to `rho_outer` at the outer, `P = rho^gamma`, at rest. Keys `rho_inner`, `rho_outer` (> 0, default 1 and 2); the shell is the mesh's r range, so it needs `mesh.mapping: "polar"` and `mesh.min[0] > 0`. The boundary laws are separate keys: `"law": "kidder"` with `p0` = `rho_b^gamma` and `t_focus` from thesis Eq. 3.12. The closed form is an exact solution only at gamma = 2 in 2D (`decisions.md`). Example: `decks/convergence/kidder_10.json` |
+| `initial.radial_profile` | string | no | Instead of `background`, `regions`, `energy_spike`, `taylor_green` and `kidder`: a radial profile from a table, the path of a profile file (relative to the deck's directory). At each cell's centroid radius r in x-y: `rho(r)`, `P(r)` and the radial velocity `u(r)`, `V = u (x, y, 0) / r` (zero at r = 0). The file is in the format of `tests/oracle_data/guderley.json`: `{"gamma": g, "profiles": [{"t": t, "x": [...], "density": [...], "velocity": [...], "pressure": [...], "jumps": [...]}, ...]}`; the deck takes the profile at `t` = 0, `x` the radii (increasing, ≥ 0), `density` > 0, `pressure` ≥ 0, `jumps` optional; `gamma`, if present, must equal `eos.gamma`. Linear between samples, except that between two samples with a jump in between, a point takes the sample on its own side (at the jump, the outer one). A centroid outside the samples' range is an error. Example: `decks/convergence/guderley_50.json` |
 | `source` | string | no | Energy source added to the total energy equation. Only `"taylor_green"` (thesis Eq. 3.6, with `initial.taylor_green`'s constants and `eos.gamma`; requires that block), which keeps the vortex stationary |
 | `time.t_end` | number > 0 | yes | The last step is cut so the run ends exactly at `t_end` |
 | `time.dt_initial` | number > 0 | no | `dt^0 = min(dt_initial, CFL)`. Default: CFL alone. A cold gas needs it |
@@ -46,6 +49,7 @@ silently ignored setting. The parser is in `src/io/deck.cpp`.
 | `scheme.limiter` | string | no | Order 2 only: `"sp-v"` (paper Eqs. 7-8), `"mm"` (thesis Sec. 2.4: gradients rebuilt from nodal ones by minmod along the pressure gradient; for 1D and radial flows, it drops the velocity gradient's part across that direction) or `"none"` (unlimited gradients, for convergence tests on smooth flows; nothing limits them at shocks). Default `"sp-v"` |
 | `output.path` | string | no | Dump path when the command line gives none |
 | `output.log_every` | integer ≥ 0 | no | Steps between progress lines on stdout, 0 for none. Default 100 |
+| `output.dumps` | array | no | Intermediate dumps, `[{"t": t, "path": p}, ...]`, `t` strictly increasing inside `(0, t_end)`. The step before each `t` is cut to land on it (as the last on `t_end`), and the state there is written to `p` (relative to the current directory), with a line on stdout. The dump at `t` is bit for bit the final state of the same deck run to `t_end = t`. The growth limit on dt applies to the stable dt, so a cut step does not slow the next |
 
 A **state** is `density` (> 0, required), `pressure` (≥ 0, required) and
 `velocity` (3 numbers, default zero). The specific internal energy is

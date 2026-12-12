@@ -712,6 +712,233 @@ TEST_CASE("initial_state: the Kidder profile at the cell centroids", "[app]") {
 
 namespace {
 
+// A profile file in the format of tests/oracle_data/guderley.json, written
+// to the temporary directory: at t = 0, rho = 1 + r, u = -r, P = 2 r on
+// r in {0, 1, 2, 3}, a jump at 1.5 (between two samples) and one at 2 (on
+// a sample); a second profile at t = 0.5 the deck must not take.
+std::string write_profile_file(const std::string& name, const json& profile_t0) {
+  const json table = {
+      {"gamma", 1.4},
+      {"profiles",
+       {{{"t", 0.5}, {"x", {0, 3}}, {"density", {9, 9}}, {"velocity", {9, 9}},
+         {"pressure", {9, 9}}},
+        profile_t0}}};
+  const auto path = std::filesystem::temp_directory_path() / name;
+  std::ofstream out(path);
+  out << table.dump();
+  return path.string();
+}
+
+json linear_profile() {
+  return {{"t", 0.0},
+          {"x", {0, 1, 2, 3}},
+          {"density", {1, 2, 3, 4}},
+          {"velocity", {0, -1, -2, -3}},
+          {"pressure", {0, 2, 4, 6}},
+          {"jumps", {1.5, 2.0}}};
+}
+
+// A 4 x 3 quarter disc r in [0, 2] (polar, the axis cells triangular),
+// walls on the planes, outflow at r = 2, the profile above.
+json profile_deck(const std::string& profile_path) {
+  json j = json::parse(R"({
+    "mesh": {"cells": [4, 3, 1], "min": [0, 0, 0], "max": [2, 90, 0.1], "mapping": "polar"},
+    "eos": {"type": "ideal_gas", "gamma": 1.4},
+    "boundaries": {"x_min": "outflow", "x_max": "outflow", "y_min": "symmetry",
+                   "y_max": "symmetry", "z_min": "symmetry", "z_max": "symmetry"},
+    "time": {"t_end": 0.01}
+  })");
+  j["initial"] = {{"radial_profile", profile_path}};
+  return j;
+}
+
+}  // namespace
+
+TEST_CASE("parse_deck: the radial profile from a table", "[io]") {
+  const std::string file = write_profile_file("hydro_test_profile.json", linear_profile());
+  const Deck d = parse_deck(profile_deck(file).dump());
+  REQUIRE(d.radial_profile);
+  // The t = 0 profile, not the other one.
+  CHECK(d.radial_profile->r == std::vector<double>{0, 1, 2, 3});
+  CHECK(d.radial_profile->density == std::vector<double>{1, 2, 3, 4});
+  CHECK(d.radial_profile->velocity == std::vector<double>{0, -1, -2, -3});
+  CHECK(d.radial_profile->pressure == std::vector<double>{0, 2, 4, 6});
+  CHECK(d.radial_profile->jumps == std::vector<double>{1.5, 2.0});
+  CHECK(!d.kidder);
+  CHECK(!parse_deck(small_deck().dump()).radial_profile);
+
+  // A relative path is relative to base_dir (read_deck: the deck's
+  // directory), else to the current directory.
+  const std::string dir = std::filesystem::temp_directory_path().string();
+  const Deck rel = parse_deck(profile_deck("hydro_test_profile.json").dump(), dir);
+  REQUIRE(rel.radial_profile);
+  CHECK(rel.radial_profile->density == d.radial_profile->density);
+  {
+    const auto deck_path = std::filesystem::temp_directory_path() / "hydro_test_profile_deck.json";
+    std::ofstream out(deck_path);
+    out << profile_deck("hydro_test_profile.json").dump();
+    out.close();
+    CHECK(hydro::io::read_deck(deck_path.string()).radial_profile->r.size() == 4);
+    std::filesystem::remove(deck_path);
+  }
+
+  json j = profile_deck(file);
+  j["initial"]["background"] = {{"density", 1}, {"pressure", 1}};
+  check_rejected(j, "initial.radial_profile: excludes background, regions, energy_spike, "
+                    "taylor_green and kidder");
+  j = profile_deck("/nonexistent/profile.json");
+  check_rejected(j, "initial.radial_profile: cannot open /nonexistent/profile.json");
+  j = profile_deck(file);
+  j["eos"]["gamma"] = 5.0 / 3.0;
+  check_rejected(j, ".gamma: differs from eos.gamma");
+  j["initial"]["radial_profile"] = 1.0;
+  check_rejected(j, "initial.radial_profile: expected a string");
+
+  // Malformed tables.
+  auto rejected_table = [&](json profile, const std::string& message) {
+    const std::string bad = write_profile_file("hydro_test_bad_profile.json", profile);
+    check_rejected(profile_deck(bad), message);
+    std::filesystem::remove(bad);
+  };
+  json p = linear_profile();
+  p["t"] = 0.1;
+  rejected_table(p, "has no profile at t = 0");
+  p = linear_profile();
+  p["density"] = {1, 2, 3};
+  rejected_table(p, ".density: expected an array as long as \"x\"");
+  p = linear_profile();
+  p["x"] = {0, 1, 1, 3};
+  rejected_table(p, ".x: must be increasing");
+  p = linear_profile();
+  p["density"][0] = 0.0;
+  rejected_table(p, ".density: must be > 0");
+  p = linear_profile();
+  p["pressure"][1] = -1.0;
+  rejected_table(p, ".pressure: must be >= 0");
+  p = linear_profile();
+  p.erase("velocity");
+  rejected_table(p, ".velocity: missing");
+  std::filesystem::remove(file);
+}
+
+TEST_CASE("radial_profile_at: linear between samples, one-sided at jumps", "[io]") {
+  hydro::io::RadialProfile p;
+  p.path = "test";
+  p.r = {0, 1, 2, 3};
+  p.density = {1, 2, 3, 4};
+  p.velocity = {0, -1, -2, -3};
+  p.pressure = {0, 2, 4, 6};
+  using hydro::io::radial_profile_at;
+  using V = std::array<double, 3>;
+  CHECK(radial_profile_at(p, 0.0) == V{1, 0, 0});
+  CHECK(radial_profile_at(p, 0.25) == V{1.25, -0.25, 0.5});
+  CHECK(radial_profile_at(p, 3.0) == V{4, -3, 6});
+  CHECK(radial_profile_at(p, 1.5) == V{2.5, -1.5, 3});
+  // A jump between samples: each side takes its own sample; at the jump,
+  // the outer one. A jump on a sample: the interval below it is one-sided.
+  p.jumps = {1.5, 2.0};
+  CHECK(radial_profile_at(p, 1.25) == V{2, -1, 2});
+  CHECK(radial_profile_at(p, 1.5) == V{3, -2, 4});
+  CHECK(radial_profile_at(p, 1.75) == V{3, -2, 4});
+  CHECK(radial_profile_at(p, 1.0) == V{2, -1, 2});
+  CHECK(radial_profile_at(p, 2.0) == V{3, -2, 4});
+  CHECK(radial_profile_at(p, 2.5) == V{3.5, -2.5, 5});
+  CHECK_THROWS_WITH(radial_profile_at(p, 3.5),
+                    ContainsSubstring("radial profile test: r = 3.5 is outside its samples"));
+  CHECK_THROWS_AS(radial_profile_at(p, -0.1), std::runtime_error);
+}
+
+TEST_CASE("initial_state: the radial profile at the cell centroids", "[app]") {
+  const std::string file = write_profile_file("hydro_test_profile_state.json", linear_profile());
+  const Deck deck = parse_deck(profile_deck(file).dump());
+  std::filesystem::remove(file);
+  const HydroState s = hydro::app::initial_state(deck);
+  const auto centers = hydro::lagrangian::cell_centers(s.mesh);
+  const auto faces = hydro::lagrangian::cell_face_vectors(s.mesh);
+  REQUIRE(s.mesh.num_cells() == 12);
+  for (Index c = 0; c < 12; ++c) {
+    INFO("cell " << c);
+    const double x = centers[c][0], y = centers[c][1], r = std::hypot(x, y);
+    // Rings at r in [0, 0.5], ..., [1.5, 2]: centroids below 2, none on a
+    // jump. Up to 1 linear (rho = 1 + r); (1, 2] has the jump at 1.5, so
+    // one-sided: the sample at 1 below it, the one at 2 above.
+    const double rho = r <= 1.0 ? 1.0 + r : (r < 1.5 ? 2.0 : 3.0);
+    const double u = r <= 1.0 ? -r : (r < 1.5 ? -1.0 : -2.0);
+    CHECK_THAT(s.mass[c] / hydro::lagrangian::cell_volume(s.mesh, c, faces[c]),
+               WithinRel(rho, 1e-14));
+    // Radial: V = u (x, y) / r.
+    CHECK_THAT(s.vel_x[c], WithinAbs(u * x / r, 1e-15));
+    CHECK_THAT(s.vel_y[c], WithinAbs(u * y / r, 1e-15));
+    CHECK(s.vel_z[c] == 0.0);
+    // P = 2 r likewise: eps = P / (0.4 rho), plus u^2 / 2.
+    const double p = r <= 1.0 ? 2.0 * r : (r < 1.5 ? 2.0 : 4.0);
+    CHECK_THAT(s.total_energy[c], WithinRel(p / (0.4 * rho) + 0.5 * u * u, 1e-14));
+  }
+}
+
+TEST_CASE("parse_deck: intermediate dumps", "[io]") {
+  CHECK(parse_deck(small_deck().dump()).dumps.empty());
+  json j = small_deck();
+  j["output"] = {{"dumps", {{{"t", 0.05}, {"path", "a.json"}}, {{"t", 0.1}, {"path", "b.json"}}}}};
+  const Deck d = parse_deck(j.dump());
+  REQUIRE(d.dumps.size() == 2);
+  CHECK(d.dumps[0].t == 0.05);
+  CHECK(d.dumps[0].path == "a.json");
+  CHECK(d.dumps[1].t == 0.1);
+  CHECK(d.dumps[1].path == "b.json");
+
+  j["output"]["dumps"] = {{{"t", 0.2}, {"path", "a.json"}}};
+  check_rejected(j, "output.dumps[0].t: must be inside (0, time.t_end)");
+  j["output"]["dumps"] = {{{"t", 0.0}, {"path", "a.json"}}};
+  check_rejected(j, "output.dumps[0].t: must be inside (0, time.t_end)");
+  j["output"]["dumps"] = {{{"t", 0.1}, {"path", "a.json"}}, {{"t", 0.1}, {"path", "b.json"}}};
+  check_rejected(j, "output.dumps[1].t: must exceed the previous dump's t");
+  j["output"]["dumps"] = {{{"t", 0.1}}};
+  check_rejected(j, "output.dumps[0].path: missing");
+  j["output"]["dumps"] = {{{"t", 0.1}, {"path", "a.json"}, {"format", "x"}}};
+  check_rejected(j, "output.dumps[0].format: unknown key");
+  j["output"]["dumps"] = {{"t", 0.1}};
+  check_rejected(j, "output.dumps: expected an array");
+}
+
+TEST_CASE("run: an intermediate dump is the state of a run to its time", "[app]") {
+  // The step before a dump is cut to land on it, as the last step on t_end,
+  // so the dump at 0.07 is bit for bit the final state of the same deck run
+  // to t_end = 0.07, at both orders; the run then goes on to t_end.
+  const auto dir = std::filesystem::temp_directory_path();
+  const std::string path = (dir / "hydro_test_intermediate_dump.json").string();
+  for (const int order : {1, 2}) {
+    INFO("order " << order);
+    json j = small_deck();
+    j["scheme"] = {{"order", order}};
+    j["output"] = {{"dumps", {{{"t", 0.07}, {"path", path}}}}, {"log_every", 0}};
+    std::filesystem::remove(path);
+    std::ostringstream log;
+    const auto full = hydro::app::run(parse_deck(j.dump()), log);
+    CHECK(full.t == 0.2);
+    CHECK_THAT(log.str(), ContainsSubstring("wrote " + path + " at t = 0.07"));
+
+    json short_deck = small_deck();
+    short_deck["scheme"] = {{"order", order}};
+    short_deck["time"]["t_end"] = 0.07;
+    std::ostringstream quiet;
+    const auto to_dump = hydro::app::run(parse_deck(short_deck.dump()), quiet);
+
+    std::ifstream in(path);
+    REQUIRE(in);
+    const json dump = json::parse(in);
+    CHECK(dump["t"].get<double>() == 0.07);
+    CHECK(dump["steps"].get<long>() == to_dump.steps);
+    CHECK(dump["steps"].get<long>() < full.steps);
+    CHECK(dump["cells"]["velocity_x"].get<std::vector<double>>() == to_dump.state.vel_x);
+    CHECK(dump["nodes"]["x"].get<std::vector<double>>() == to_dump.state.mesh.node_x);
+    CHECK(dump["cells"]["mass"].get<std::vector<double>>() == to_dump.state.mass);
+  }
+  std::filesystem::remove(path);
+}
+
+namespace {
+
 // A 4x4x1 quarter plane [0, 1]^2 x [0, 0.25], walls everywhere, cold gas
 // at rest with an energy spike at the origin (a small Sedov deck).
 json spike_deck() {
@@ -1501,6 +1728,141 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
   CHECK(l1[2] <= l1[1]);
   CHECK_THAT(l1[1], WithinRel(l1[2], 2e-3));
   CHECK(l1[3] > l1[1]);  // MM above SP-V
+}
+
+TEST_CASE("hydro_run: Guderley's converging shock to t = 0.6, 75x20", "[app][integration]") {
+  // decks/convergence/guderley_50.json: the quarter disc r in [0, 3], 75 x
+  // 20 cells (50 on r in [0, 2]), gamma = 1.4, from the t = 0 profile of
+  // tests/oracle_data/guderley.json (ExactPack, rescaled to Caramana-Whalen
+  // time: a cold gas at rest inside a converging shock at r = 1), walls on
+  // the planes, outflow at r = 3 (decisions.md, "v0.3 test problems"; Task
+  // 24). Run to t = 0.6 only, with the deck's dumps up to 0.5 (so the states
+  // are the convergence run's): after the collapse at t_c = 0.750024 the
+  // axis cells' dt falls to ~4e-6 and the run to 0.9 takes minutes (t = 0.9
+  // is convergence.py's). Order 1 and order 2 with SP-V (about 10 and 30 s).
+  // Measured: the shock radius (each ray's first crossing of rho = 3.5,
+  // linear between centroid radii, mean over the rays) within 0.0065 (order
+  // 1) and 0.0075 (order 2) of r_s(t) = (1 - t / t_c)^(1 / lambda) at t =
+  // 0.1, ..., 0.6; at 0.6, 0.26167 and 0.25562 (exact 0.26072; the v0.3 gate
+  // asks 0.02 at the finest mesh); L1 on r <= 1 at 0.6, 9.633e-2 and
+  // 8.511e-2. The rings stay uniform to round-off (2e-12). The two rings that
+  // started next to the shock at r = 1 keep a density deficit (7.6 and 6.6
+  // against 9.3 and 9.4 at order 1): the start-up error of a sharp shock,
+  // as Noh's wall heating, so the density bound skips them.
+  const json oracle = read_oracle("guderley");
+  const double tc = oracle["t_collapse"].get<double>();
+  const double lambda = oracle["lambda"].get<double>();
+  const auto shock_exact = [&](double t) { return std::pow(1.0 - t / tc, 1.0 / lambda); };
+  json at_06;
+  for (const json& p : oracle["profiles"]) {
+    if (p["t"].get<double>() == 0.6) at_06 = p;
+  }
+  REQUIRE(at_06.is_object());
+  // The oracle's converging shock is the closed form's.
+  CHECK_THAT(at_06["jumps"][0].get<double>(), WithinRel(shock_exact(0.6), 1e-12));
+  CHECK_THAT(shock_exact(0.6), WithinAbs(0.2607, 5e-5));
+  const auto rho_06 = at_06["density"].get<std::vector<double>>();
+
+  const std::size_t nr = 75, nt = 20;
+  const double lz = 0.04;
+  const std::array<double, 2> want_shock = {0.26167, 0.25562};
+  const std::array<double, 2> want_l1 = {9.633e-2, 8.511e-2};
+  const std::array<double, 2> trajectory_tol = {0.0065, 0.0075};
+  std::array<double, 2> l1{};
+  const auto tmp = std::filesystem::temp_directory_path();
+  for (const int order : {1, 2}) {
+    INFO("order " << order);
+    json deck = read_deck_json("convergence/guderley_50");
+    deck["scheme"] = {{"order", order}};
+    deck["initial"]["radial_profile"] = std::string(ORACLE_DATA_DIR) + "/guderley.json";
+    deck["time"]["t_end"] = 0.6;
+    json dumps = json::array();
+    std::vector<std::string> paths;
+    for (const json& d : deck["output"]["dumps"]) {
+      if (d["t"].get<double>() >= 0.6) continue;
+      paths.push_back((tmp / ("hydro_test_guderley_o" + std::to_string(order) + "_t" +
+                              d["t"].dump() + ".json")).string());
+      dumps.push_back({{"t", d["t"]}, {"path", paths.back()}});
+    }
+    deck["output"]["dumps"] = dumps;
+    const std::string name = "guderley_50_order" + std::to_string(order);
+    const auto deck_path = (tmp / (name + ".json")).string();
+    {
+      std::ofstream out(deck_path);
+      out << deck.dump();
+    }
+    for (const std::string& path : paths) std::filesystem::remove(path);
+    const json final_dump = run_hydro_deck(deck_path, name);
+    std::filesystem::remove(deck_path);
+    std::vector<json> states;
+    for (const std::string& path : paths) {
+      std::ifstream in(path);
+      REQUIRE(in);
+      states.push_back(json::parse(in));
+      std::filesystem::remove(path);
+    }
+    states.push_back(final_dump);
+    REQUIRE(states.size() == 6);
+
+    for (std::size_t k = 0; k < states.size(); ++k) {
+      const json& dump = states[k];
+      const double t = dump["t"].get<double>();
+      INFO("t = " << t);
+      CHECK(t == std::array<double, 6>{0.1, 0.2, 0.3, 0.4, 0.5, 0.6}[k]);
+      const auto& cells = dump["cells"];
+      const auto x = cells["centroid_x"].get<std::vector<double>>();
+      const auto y = cells["centroid_y"].get<std::vector<double>>();
+      const auto rho = cells["density"].get<std::vector<double>>();
+      const auto vz = cells["velocity_z"].get<std::vector<double>>();
+      REQUIRE(rho.size() == nr * nt);
+      // Each ray's shock: where the density first exceeds 3.5 going out.
+      double shock = 0.0, ray_min = 1e300, ray_max = 0.0, ring_spread = 0.0;
+      for (std::size_t j = 0; j < nt; ++j) {
+        std::size_t i = 0;
+        while (rho[j * nr + i] <= 3.5) ++i;
+        REQUIRE(i > 0);
+        const std::size_t a = j * nr + i - 1, b = j * nr + i;
+        const double ra = std::hypot(x[a], y[a]), rb = std::hypot(x[b], y[b]);
+        const double s = ra + (3.5 - rho[a]) / (rho[b] - rho[a]) * (rb - ra);
+        shock += s / nt;
+        ray_min = std::min(ray_min, s);
+        ray_max = std::max(ray_max, s);
+      }
+      for (std::size_t i = 0; i < nr; ++i) {
+        double lo = 1e300, hi = 0.0;
+        for (std::size_t j = 0; j < nt; ++j) {
+          lo = std::min(lo, rho[j * nr + i]);
+          hi = std::max(hi, rho[j * nr + i]);
+        }
+        ring_spread = std::max(ring_spread, hi - lo);
+      }
+      for (const double v : vz) CHECK_THAT(v, WithinAbs(0.0, 1e-12));
+      INFO("shock " << shock << " (exact " << shock_exact(t) << "), rays " << ray_max - ray_min
+                    << " apart, rings " << ring_spread);
+      CHECK_THAT(shock, WithinAbs(shock_exact(t), trajectory_tol[order - 1]));
+      CHECK(ray_max - ray_min < 1e-12);
+      CHECK(ring_spread < 1e-10);
+      if (k + 1 < states.size()) continue;
+
+      // t = 0.6: the shock, the L1 on r <= 1, the density behind the shock
+      // on r in [0.45, 1] (past the start-up rings) within 2% of exact.
+      CHECK_THAT(shock, WithinAbs(0.2607, 0.02));
+      CHECK_THAT(shock, WithinAbs(want_shock[order - 1], 5e-4));
+      const auto volume = cells["volume"].get<std::vector<double>>();
+      double behind = 0.0;
+      for (std::size_t c = 0; c < rho.size(); ++c) {
+        const double r = std::hypot(x[c], y[c]);
+        if (r > 1.0) continue;
+        const double exact = exact_at(at_06, rho_06, r);
+        l1[order - 1] += std::abs(rho[c] - exact) * volume[c] / lz;
+        if (r >= 0.45) behind = std::max(behind, std::abs(rho[c] / exact - 1.0));
+      }
+      INFO("L1 " << l1[order - 1] << ", behind the shock within " << behind);
+      CHECK_THAT(l1[order - 1], WithinRel(want_l1[order - 1], 0.01));
+      CHECK(behind < 0.02);
+    }
+  }
+  CHECK(l1[1] < l1[0]);
 }
 
 namespace {

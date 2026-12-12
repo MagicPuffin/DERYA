@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "dump.hpp"
 #include "eos.hpp"
 #include "mesh.hpp"
 #include "scheme.hpp"
@@ -207,6 +208,14 @@ HydroState initial_state(const io::Deck& deck) {
       st.velocity = {0.0, 0.0, 0.0};
       st.pressure = std::pow(st.density, deck.gamma);
     }
+    if (deck.radial_profile) {
+      const double r = std::hypot(centroid[0], centroid[1]);
+      const auto [density, u, pressure] = io::radial_profile_at(*deck.radial_profile, r);
+      st.density = density;
+      st.velocity = {0.0, 0.0, 0.0};
+      if (r > 0.0) st.velocity = {u * centroid[0] / r, u * centroid[1] / r, 0.0};
+      st.pressure = pressure;
+    }
     for (const io::Region& r : deck.regions) {
       if (inside(r, centroid)) st = r.state;
     }
@@ -233,6 +242,7 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
   double dt_prev = deck.dt_initial;
   double dt = 0.0;
   if (probing) write_probes(probes, r.state, eos, node_velocity, 0, r.t, 0.0);
+  std::size_t next_dump = 0;  // deck.dumps[next_dump] is the next to write
   while (r.t < deck.t_end) {
     if (r.steps >= deck.max_steps) {
       std::ostringstream msg;
@@ -244,11 +254,14 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
       dt = timestep::stable_dt(r.state, eos, node_velocity, dt_prev, deck.timestep);
       // The growth limit applies to the stable dt, not to a final step cut short.
       dt_prev = dt;
-      const bool last = dt >= deck.t_end - r.t;
-      if (last) dt = deck.t_end - r.t;
+      // The step lands exactly on the next dump's time, else on t_end.
+      const double target =
+          next_dump < deck.dumps.size() ? deck.dumps[next_dump].t : deck.t_end;
+      const bool last = dt >= target - r.t;
+      if (last) dt = target - r.t;
       node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
                                                deck.scheme, source, node_velocity);
-      r.t = last ? deck.t_end : r.t + dt;
+      r.t = last ? target : r.t + dt;
     } catch (const std::runtime_error& e) {
       std::ostringstream msg;
       msg << "run: step " << r.steps + 1 << " from t = " << r.t << " failed: " << e.what();
@@ -258,6 +271,11 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
     if (probing) write_probes(probes, r.state, eos, node_velocity, r.steps, r.t, dt);
     if (deck.log_every > 0 && r.steps % deck.log_every == 0) {
       log << "step " << r.steps << "  t = " << r.t << "  dt = " << dt << '\n';
+    }
+    if (next_dump < deck.dumps.size() && r.t == deck.dumps[next_dump].t) {
+      const io::DumpRequest& d = deck.dumps[next_dump++];
+      io::write_dump(d.path, r.state, eos, r.t, r.steps);
+      log << "wrote " << d.path << " at t = " << r.t << ", step " << r.steps << '\n';
     }
   }
   log << "done: " << r.steps << " steps, t = " << r.t << ", last dt = " << dt << '\n';

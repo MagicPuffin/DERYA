@@ -1086,22 +1086,96 @@ figure. Also changed: `src/app/driver.hpp` (its comment on `run`).
       and the figure regenerated
 - [x] The v0.3 gate's Kidder line marked met in `roadmap.md`
 
-## Task 24 — Guderley converging shock (cylindrical)
+## Task 24 — Guderley converging shock (cylindrical) — ✅ DONE except the 200 runs to t = 0.9 (running; cost decision open)
 Files: decks, deck/driver support for an initial radial profile from a
 table (e.g. `initial.radial_profile: "<oracle file>"`), oracle data,
-`scripts/convergence.py`, tests, `docs/vv_catalog.md`.
-- [ ] Setup per Task 16: start at t = 0 (Caramana-Whalen time) from the
-      exact profile sampled at cell radii, polar r in [0, 2], outflow at
-      r = 2, dumps at t = 0.6 and 0.9, compared on r <= 1. The oracle holds
-      the t = 0 profile (initial data) and the two comparison profiles
-- [ ] Tests: shock radius against the exact trajectory over the window,
-      density behind it within bounds, symmetry spread; the gate on the
-      cheap resolutions
-- [ ] Risk: the degenerate axis cells (Task 20), and the cold gas ahead
-      of the shock (needs `dt_initial`, as Noh)
-- [ ] Profile overlay: density, u, P scatter against r at t = 0.6 and
-      t = 0.9 over the exact profiles, and the shock radius against t over
-      r_s(t), both orders at the finest mesh
+`scripts/convergence.py`, tests, `docs/vv_catalog.md`. Also changed:
+`src/io/deck.{hpp,cpp}` (`initial.radial_profile`, `output.dumps`; files
+relative to the deck's directory), `src/app/{driver.hpp,driver.cpp,main.cpp}`,
+`scripts/gen_oracle_data.py`, the new `scripts/plot_guderley.py`,
+`docs/{decisions,deck_format,roadmap,backlog}.md`, `README.md`.
+- [x] Setup per Task 16, **with two corrections** (`decisions.md`, "v0.3
+      test problems", "Done in Task 24"): (1) ExactPack's Guderley takes t
+      in Caramana-Whalen time but returns u and P in Lazarus time (u =
+      -0.696 behind the shock is 5/6 of dr/dt_L, not of dr/dt), so a run
+      from its t = 0 profile reaches its t = 0.6 state at t = 0.79997; the
+      oracle is rescaled to Caramana-Whalen time (u / 0.750024322, P and
+      eps / its square), so the times as decided hold (collapse 0.750024,
+      shock 0.2607 at 0.6). (2) The outer boundary at **r = 3**, not 2: the
+      Task 16 estimate used the Lazarus velocities; in the run's time a
+      disturbance from r = 2 reaches r ~ 0.95 by t = 0.9, and changed the
+      L1 on r <= 1 at 0.9 by 10% at 50 (r = 3 against 4: 5e-11). Same cell
+      size, dr = 2/n: 75/150/300 x 20/40/80, still named 50/100/200. Start
+      at t = 0 from the oracle's t = 0 profile at the centroid radii
+      (`initial.radial_profile`), outflow at r = 3, one run to t = 0.9
+      dumping every 0.1 up to 0.7 (`output.dumps`, new: a step cut to land
+      on each, the dump bit for bit a run to its time), compared on r <= 1
+      at 0.6 and 0.9. Oracle `tests/oracle_data/guderley.json`: t = 0, 0.6,
+      0.9 every 0.001 on [0, 3] (from 0.001 at 0.9: r = 0 does not converge
+      in ExactPack after the reflection), the shocks as jumps
+- [x] Tests, written after the code (red before only in that the
+      functions did not exist, so the build failed; an expectation of the
+      profile test was wrong and fixed, not the code): `parse_deck: the
+      radial profile from a table` (relative paths, the t = 0 profile,
+      rejections), `radial_profile_at: linear between samples, one-sided at
+      jumps`, `initial_state: the radial profile at the cell centroids`,
+      `parse_deck: intermediate dumps`, `run: an intermediate dump is the
+      state of a run to its time` (bit for bit, both orders), and
+      `hydro_run: Guderley's converging shock to t = 0.6, 75x20` (~40 s,
+      both orders: the shock within 0.0065/0.0075 of r_s(t) at t = 0.1 to
+      0.6 and within 0.02 of 0.2607 at 0.6, L1, rings uniform, the density
+      behind the shock within 2% past the start-up rings). To 0.6 only: the
+      run to 0.9 takes minutes even at 50. Full ctest green (127). Existing
+      decks byte-identical to the previous build (Sod 200, Kidder 10,
+      Saltzman 50 at order 2, LeBlanc layer 225 at order 1)
+- [x] Results (`vv_catalog.md`, "Guderley"): L1 at 0.6, order 1 9.633e-2,
+      5.208e-2, 2.792e-2 (rate 0.90), order 2 8.511e-2, 4.968e-2, 2.573e-2
+      (0.95); at 0.9 (50, 100) order 1 0.1828, 0.1041, order 2 0.1209,
+      0.0615. Shock at 0.6, finest: 0.2617 (order 1), 0.2600 (order 2):
+      **the gate's shock bound is met**; order 2 below order 1 everywhere
+      measured. The 200 runs to 0.9 are **not done** (below)
+- [x] Risk: the axis cells work (no NaN, no tangling, the axis node
+      pinned); after the reflection, at order 2 only, the axis prisms vary
+      from the walls to the diagonal (8% in ring 0 at 50, mirror symmetric,
+      4e-5 of the compared volume: reported, not gated). The cold gas
+      needs no `dt_initial` (the shocked gas bounds dt). Found: the start-up
+      error of the sharp initial shock (two rings with a density deficit
+      for the whole run). Symmetry is measured per ring, not per radial
+      bin (bins mix the compressed rings)
+- [x] Profile overlay: density, u, P scatter on r <= 1 at t = 0.6 and 0.9
+      over the exact profiles, and the shock radius against t over r_s(t),
+      both orders, at **100** (`docs/figures/profiles_guderley_100.png`,
+      `scripts/plot_guderley.py`): the finest mesh with both orders at 0.9
+- [x] MM next to SP-V (the Task 23c decision): order 2 with MM, L1 at 0.6
+      1.285e-1 (50) and 7.875e-2 (100), above SP-V (8.511e-2, 4.968e-2)
+      and above order 1 (9.633e-2, 5.208e-2); at 0.9 at 50 0.1805 (SP-V
+      0.1209); rings not uniform (0.79 at 0.6 at 50, SP-V 1e-12). Not
+      better than SP-V, so by that decision MM is to be removed (one
+      revert of Task 23c's limiter code, its tests, the deck option and
+      `convergence.py --limiter mm`); **not done here**, a task of its own
+      (Task 24b, proposed)
+- [ ] **Open (Luca): the 200 runs to t = 0.9.** After the collapse dt is
+      set by the hot, compressed axis prisms, so the steps grow ~4x and the
+      cost ~16x per doubling: 100 took 22 min (order 1) and 118 min (order
+      2) of CPU, so 200 needs ~6 h and ~31 h. Both were started at the end
+      of Task 24 (`build/guderley_runs/`, decks `guderley_200_o{1,2}.json`
+      and dumps named as `convergence.py --keep-dumps`; `plot_guderley.py
+      --dumps build/guderley_runs` once both end). Options: (a) let them
+      finish and record the 0.9 row and the 200 figure (the gate's item 1,
+      every run reaches its final time, needs it); (b) the finest Guderley
+      mesh at 100 (the gate's shock bound is met at 200 already, from the
+      0.6 dumps); (c) wait for v0.3.5's speed-up (the axis prisms' dt is the
+      target, `roadmap.md`)
+
+## Task 24b — Remove the MM limiter (proposed)
+By the Task 23c decision (Luca, 2026-12-02): MM stayed opt-in until
+Guderley reported it next to SP-V, to be removed if it is not better
+there. Task 24: worse than SP-V and than order 1 at t = 0.6 (50, 100), and
+not symmetric. Revert Task 23c's MM code (`limiter.{hpp,cpp}`: `minmod`,
+`node_gradients`, `mm_gradients`; `scheme.cpp`'s MM branch; `"mm"` in
+`deck.cpp`; `--limiter mm` in `convergence.py`), its tests and the ctest
+cases, keeping the records of what it measured in `vv_catalog.md` and
+`decisions.md`. Check: SP-V and order-1 dumps byte-identical.
 
 ## Task 25 — v0.3 acceptance
 Files: `scripts/convergence.py` (or its successor `make_report.py`),

@@ -1,6 +1,7 @@
 // hydro_run <deck.json> [dump.json] [--probe cell_id]... [--probe-node node_id]...
 //           [--probe-out path]: runs a deck to its t_end and writes the final
-// state to the dump path (the argument, else the deck's output.path). Probed
+// state to the dump path (the argument, else the deck's output.path); the
+// deck's intermediate dumps (output.dumps) are written by the run. Probed
 // cells and nodes are traced as JSON lines (app::Probes) to --probe-out, else
 // to stderr.
 #include <exception>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convergence of Sod, Noh, Saltzman, LeBlanc, Sedov and Kidder: L1 density errors and rates.
+"""Convergence of Sod, Noh, Saltzman, LeBlanc, Sedov, Kidder and Guderley: L1 density errors and rates.
 
 Runs hydro_run on each deck family decks/convergence/<problem>_<n>.json
 (n cells along the flow) at each scheme order, and prints the L1 density
@@ -7,8 +7,9 @@ error against the exact solution, sum_c |rho_c - rho(x_c)| V_c / A (A the
 fixed y-z cross-section, so V_c / A is the cell's length; rho at the cell's
 centroid), with the observed rate between successive resolutions; for the
 radial problems (cylindrical Sedov, decks n x n x 1 on the quarter plane;
-Kidder's shell, n x 4n x 1 in r x theta) sum_c |rho_c - rho(r_c)| V_c /
-L_z, per unit length of slab. Checks
+Kidder's shell, n x 4n x 1 in r x theta; Guderley, 3n/2 x 2n/5 x 1 on r
+in [0, 3], so n cells on [0, 2], the sum over r_c <= 1 only) sum_c |rho_c - rho(r_c)| V_c / L_z,
+per unit length of slab. Checks
 the v0.2 gate (roadmap.md): the second-order error below the first-order
 one at every resolution, and the v0.3 gate's LeBlanc shock-position bound
 on leblanc_layer (the heavy gas at the contact refined, Task 19c); the
@@ -17,7 +18,10 @@ radius (the densest cell's) within 0.05 of 1, the symmetry spread
 reported, and Kidder's: the shell's inner and outer radii within 1% of
 0.45 and 0.5, max |P / rho^gamma - 1| <= 1e-2 at order 2 (order 1's
 reported), the order-2 rate above the order-1 rate (between the two
-finest meshes). Optionally plots error against resolution. Runs are independent
+finest meshes); and Guderley's converging-shock radius at t = 0.6 within
+0.02 of 0.2607, with order 2 below order 1 at t = 0.6 and at t = 0.9 (the
+shock trajectory over t = 0.1, ..., 0.7 reported, not gated). Optionally
+plots error against resolution. Runs are independent
 and go in parallel (--jobs). Run on demand, not from ctest; the ctest covers
 the cheaper families.
 
@@ -26,13 +30,15 @@ tests/oracle_data/ (sampled every 0.005, too coarse at 200 cells, and the
 Sod file marks no jumps): Sod and LeBlanc by an exact Riemann solver, planar
 Noh and the Saltzman piston in closed form. Sedov is the exception:
 ExactPack's profile in tests/oracle_data/sedov.json, every 0.001 with the
-shock as a jump. Kidder is a closed form, with no oracle file. The others agree with the oracle files
+shock as a jump; Guderley too, tests/oracle_data/guderley.json (ExactPack,
+rescaled to Caramana-Whalen time) at t = 0.6 and 0.9. Kidder is a closed
+form, with no oracle file. The others agree with the oracle files
 at their sample points (--check-oracles); for LeBlanc that compares this
 solver with ExactPack's, an independent evaluation.
 
 Usage:
   python3 scripts/convergence.py [--problems sod noh saltzman leblanc leblanc_layer sedov
-                                              kidder]
+                                              kidder guderley]
       [--sizes N ...] [--orders 1 2] [--limiter sp-v] [--jobs 8] [--plot convergence.png]
       [--markdown] [--hydro-run build/src/app/hydro_run] [--keep-dumps DIR]
       [--check-oracles]
@@ -118,11 +124,14 @@ def leblanc_exact(x, t=6.0, gamma=5.0 / 3.0):
                      right=(1e-3, 0.0, (gamma - 1.0) * 1e-10), x0=3.0)
 
 
-def oracle_profile(name, field="density"):
+def oracle_profile(name, field="density", t=None):
     """A radial profile from tests/oracle_data/<name>.json, linear between
     samples except across its "jumps", where a point takes the sample on its
-    own side (as the ctest's exact_at). Beyond the last sample, the last."""
+    own side (as the ctest's exact_at). Beyond the last sample, the last.
+    With t, the file's profile at time t (its "profiles", as guderley.json)."""
     oracle = json.loads((REPO / "tests" / "oracle_data" / f"{name}.json").read_text())
+    if t is not None:
+        oracle = next(p for p in oracle["profiles"] if p["t"] == t)
     xs, fs, jumps = oracle["x"], oracle[field], oracle.get("jumps", [])
 
     def profile(r):
@@ -178,17 +187,46 @@ def kidder_exact(r, t=KIDDER_TAU1):
     return kidder_density0(r / h) / (h * h)
 
 
+# Guderley (decisions.md, "v0.3 test problems"; Task 24): gamma = 1.4, a cold
+# gas at rest inside a converging shock at r = 1 at t = 0, reaching the axis
+# at GUDERLEY_TC; r_s(t) = (1 - t / t_c)^(1 / lambda) before that. Compared on
+# r <= 1 at t = 0.6 (the converging shock at 0.2607) and t = 0.9 (after the
+# reflection); the decks dump every 0.1 up to 0.7 for the shock's trajectory.
+GUDERLEY_GAMMA, GUDERLEY_TC, GUDERLEY_LAMBDA = 1.4, 0.750024322, 1.1971414301234187
+GUDERLEY_TIMES, GUDERLEY_WINDOW = (0.6, 0.9), 1.0
+GUDERLEY_TRAJECTORY = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7)
+# The shock: where a ray's density first crosses halfway between the gas
+# ahead (1) and just behind the shock (6, the strong-shock jump (g+1)/(g-1)).
+GUDERLEY_SHOCK_LEVEL = 3.5
+_GUDERLEY = {}
+
+
+def guderley_shock(t):
+    """The converging shock's radius at t < GUDERLEY_TC."""
+    return (1.0 - t / GUDERLEY_TC) ** (1.0 / GUDERLEY_LAMBDA)
+
+
+def guderley_exact(r, t=0.6):
+    """Guderley's density at radius r, time t in (0.6, 0.9), from
+    tests/oracle_data/guderley.json (sampled every 0.001, the shocks as
+    jumps)."""
+    if t not in _GUDERLEY:
+        _GUDERLEY[t] = oracle_profile("guderley", t=t)
+    return _GUDERLEY[t](r)
+
+
 EXACT = {"sod": sod_exact, "noh": noh_exact, "saltzman": saltzman_exact,
          "leblanc": leblanc_exact, "leblanc_layer": leblanc_exact, "sedov": sedov_exact,
-         "kidder": kidder_exact}
-RADIAL = {"sedov", "kidder"}
+         "kidder": kidder_exact, "guderley": guderley_exact}
+RADIAL = {"sedov", "kidder", "guderley"}
 # The rest: --sizes. leblanc_layer's n is the base mesh (cells 9/n away from
 # the layer [2.96, 3], which is refined x64).
 SIZES = {"leblanc": [225, 450, 900], "leblanc_layer": [225, 450, 900],
-         "sedov": [30, 60, 120], "kidder": [10, 20, 40]}
+         "sedov": [30, 60, 120], "kidder": [10, 20, 40], "guderley": [50, 100, 200]}
 # Not compared with an oracle file by --check-oracles: leblanc_layer's is
-# leblanc's, sedov's exact solution is its oracle file, kidder has none.
-ORACLE = {"leblanc_layer": "leblanc", "sedov": "sedov", "kidder": None}
+# leblanc's, sedov's and guderley's exact solutions are their oracle files,
+# kidder has none.
+ORACLE = {"leblanc_layer": "leblanc", "sedov": "sedov", "kidder": None, "guderley": "guderley"}
 
 # v0.3 gate (roadmap.md): LeBlanc's shock position within 0.1 of 7.975 at
 # the finest resolution, on the layered meshes (Task 19b/19c); reported for
@@ -202,6 +240,9 @@ SEDOV_SHOCK, SEDOV_SHOCK_TOL = 1.0, 0.05
 # h(tau_1) r = 0.45, 0.5; at order 2, the entropy P / rho^gamma within 1e-2
 # of 1 (order 1's is O(h), reported: roadmap.md, reworded after Task 23).
 KIDDER_RADIUS_TOL, KIDDER_ENTROPY_TOL = 0.01, 1e-2
+# Guderley at the finest resolution: the converging-shock radius at t = 0.6
+# within 0.02 of guderley_shock(0.6) = 0.2607.
+GUDERLEY_SHOCK_TOL = 0.02
 
 
 def check_oracles():
@@ -231,14 +272,44 @@ def cell_radii(dump):
     return [math.hypot(x, y) for x, y in zip(cells["centroid_x"], cells["centroid_y"])]
 
 
-def radial_l1_density_error(dump, exact):
+def radial_l1_density_error(dump, exact, window=math.inf):
     """sum_c |rho_c - rho(r_c)| V_c / L_z, r_c the radius of the centroid
     (node average) in x-y, L_z the slab's thickness (decisions.md, "Error
-    metric")."""
+    metric"); over the cells with r_c <= window."""
     cells = dump["cells"]
     lz = max(dump["nodes"]["z"]) - min(dump["nodes"]["z"])
     return sum(abs(r - exact(rc)) * v / lz for rc, v, r in
-               zip(cell_radii(dump), cells["volume"], cells["density"]))
+               zip(cell_radii(dump), cells["volume"], cells["density"]) if rc <= window)
+
+
+def ring_spread(dump, n_r):
+    """The largest spread (max - min) of cell density over a ring of a polar
+    mesh with n_r cells in r (cell i + n_r j, ring i): Guderley's symmetry
+    measure. Radial bins (symmetry_spread) do not work on it: the rings
+    compress by up to 75 in density, so a bin of the initial cell width holds
+    several rings, across the shock."""
+    rho = dump["cells"]["density"]
+    rings = len(rho) // n_r
+    return max(max(rho[j * n_r + i] for j in range(rings)) -
+               min(rho[j * n_r + i] for j in range(rings)) for i in range(n_r))
+
+
+def ray_shock_radii(dump, n_r, level):
+    """Per ray j of a polar mesh with n_r cells in r (cell i + n_r j): the
+    radius where the density first exceeds level going out from the axis,
+    linear between the two cells' centroid radii (the first cell's radius if
+    it already does)."""
+    radii, rho = cell_radii(dump), dump["cells"]["density"]
+    shocks = []
+    for j in range(len(rho) // n_r):
+        ray = [(radii[j * n_r + i], rho[j * n_r + i]) for i in range(n_r)]
+        k = next(i for i, (_, d) in enumerate(ray) if d > level)
+        if k == 0:
+            shocks.append(ray[0][0])
+            continue
+        (r0, d0), (r1, d1) = ray[k - 1], ray[k]
+        shocks.append(r0 + (level - d0) / (d1 - d0) * (r1 - r0))
+    return shocks
 
 
 def densest_radius(dump):
@@ -293,6 +364,13 @@ def run_one(hydro_run, problem, n, order, work, limiter="sp-v"):
         deck["scheme"]["limiter"] = limiter
     deck_path = work / f"{problem}_{n}_o{order}.json"
     dump_path = work / f"{problem}_{n}_o{order}_dump.json"
+    # The deck moves to work: its input files by absolute path, its
+    # intermediate dumps into work (<problem>_<n>_o<order>_t<t>_dump.json).
+    initial = deck["initial"]
+    if "radial_profile" in initial:
+        initial["radial_profile"] = str((DECKS / initial["radial_profile"]).resolve())
+    for d in deck.get("output", {}).get("dumps", []):
+        d["path"] = str(work / f"{problem}_{n}_o{order}_t{d['t']}_dump.json")
     deck_path.write_text(json.dumps(deck))
     start = time.time()
     proc = subprocess.run([str(hydro_run), str(deck_path), str(dump_path)],
@@ -312,6 +390,24 @@ def run_one(hydro_run, problem, n, order, work, limiter="sp-v"):
     if problem == "kidder":
         result["radii"] = shell_radii(dump, n)
         result["entropy"] = entropy_error(dump, KIDDER_GAMMA)
+    if problem == "guderley":
+        # The final dump is t = 0.9; the rest are the intermediate dumps.
+        dumps = {d["t"]: json.loads(pathlib.Path(d["path"]).read_text())
+                 for d in deck["output"]["dumps"]}
+        dumps[deck["time"]["t_end"]] = dump
+        l1s = [radial_l1_density_error(dumps[t], lambda r, t=t: guderley_exact(r, t),
+                                       GUDERLEY_WINDOW) for t in GUDERLEY_TIMES]
+        result["l1"], result["l1_late"] = l1s
+        n_r = deck["mesh"]["cells"][0]
+        shocks = {t: ray_shock_radii(dumps[t], n_r, GUDERLEY_SHOCK_LEVEL)
+                  for t in GUDERLEY_TRAJECTORY}
+        result["shock"] = sum(shocks[0.6]) / len(shocks[0.6])
+        result["shock_spread"] = max(shocks[0.6]) - min(shocks[0.6])
+        result["trajectory"] = max(abs(sum(s) / len(s) - guderley_shock(t))
+                                   for t, s in shocks.items())
+        late = dumps[deck["time"]["t_end"]]
+        result["peak"] = max(late["cells"]["density"])
+        result["spread"] = ring_spread(late, n_r)
     return result
 
 
@@ -366,7 +462,7 @@ def main():
                         default=list(EXACT))
     parser.add_argument("--sizes", type=int, nargs="+", default=None,
                         help="cells along the flow (default 50 100 200, LeBlanc 225 450 900, "
-                             "Sedov 30 60 120, Kidder 10 20 40 in r)")
+                             "Sedov 30 60 120, Kidder 10 20 40 in r; Guderley 50 100 200 in r)")
     parser.add_argument("--orders", type=int, nargs="+", choices=[1, 2], default=[1, 2])
     parser.add_argument("--limiter", choices=["sp-v", "mm", "none"], default="sp-v",
                         help="order 2's limiter (default sp-v, the gate's)")
@@ -427,6 +523,11 @@ def main():
                 if "radii" in r:
                     extra += (f", radii {r['radii'][0]:.5f} {r['radii'][1]:.5f}, "
                               f"entropy {r['entropy']:.2e}")
+                if "l1_late" in r:
+                    extra = (f", L1 at 0.9 {r['l1_late']:.3e}, shock at 0.6 {r['shock']:.4f} "
+                             f"(rays {r['shock_spread']:.1e} apart, trajectory within "
+                             f"{r['trajectory']:.4f}), peak rho at 0.9 {r['peak']:.2f}, "
+                             f"spread {r['spread']:.2f}")
                 cols.append((f"{r['l1']:.3e}", rate,
                              f"{r['steps']} steps {r['time']:.1f} s{extra}"))
             if args.markdown:
@@ -436,10 +537,11 @@ def main():
                     f"order {o}: {c[0]} ({c[1] or '-'}), {c[2]}"
                     for o, c in zip(args.orders, cols)))
             if 1 in args.orders and 2 in args.orders:
-                e1, e2 = (results[(problem, n, o)].get("l1") for o in (1, 2))
-                if e1 is None or e2 is None or not e2 < e1:
-                    gate_ok = False
-                    print(f"  gate: {problem} at {n}: order 2 not below order 1")
+                for key in ("l1", "l1_late") if problem == "guderley" else ("l1",):
+                    e1, e2 = (results[(problem, n, o)].get(key) for o in (1, 2))
+                    if e1 is None or e2 is None or not e2 < e1:
+                        gate_ok = False
+                        print(f"  gate: {problem} at {n}: order 2 not below order 1 ({key})")
         if problem.startswith("leblanc"):
             finest = sizes[problem][-1]
             for o in args.orders:
@@ -488,9 +590,17 @@ def main():
                     gate_ok = False
                     print(f"  gate: kidder {coarse} -> {fine}: order-2 rate {rates[1]} not above "
                           f"the order-1 rate {rates[0]}")
+        if problem == "guderley":
+            finest = sizes[problem][-1]
+            for o in args.orders:
+                shock = results[(problem, finest, o)].get("shock")
+                if shock is None or abs(shock - guderley_shock(0.6)) > GUDERLEY_SHOCK_TOL:
+                    gate_ok = False
+                    print(f"  gate: guderley at {finest}, order {o}: shock at 0.6 at {shock}, "
+                          f"not within {GUDERLEY_SHOCK_TOL} of {guderley_shock(0.6):.4f}")
     if 1 in args.orders and 2 in args.orders:
-        print("gate (order 2 below order 1 everywhere, LeBlanc layer and Sedov shock bounds, "
-              "Kidder radii, order-2 entropy and rates):",
+        print("gate (order 2 below order 1 everywhere, LeBlanc layer, Sedov and Guderley shock "
+              "bounds, Kidder radii, order-2 entropy and rates):",
               "PASS" if gate_ok else "FAIL")
     if args.plot:
         plot(results, args.problems, sizes, args.orders, args.plot)

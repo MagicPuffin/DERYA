@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <sstream>
@@ -282,9 +283,81 @@ void parse_energy_spike(const json& j, Deck& deck) {
   deck.energy_spike = spike;
 }
 
-void parse_initial(const json& j, Deck& deck) {
+// The numbers of key in a profile: count of them, any number when count = 0.
+std::vector<double> profile_samples(const json& profile, const std::string& path,
+                                    const char* key, std::size_t count) {
+  const json& v = required(profile, path, key);
+  if (!v.is_array() || (count > 0 && v.size() != count)) {
+    fail(path + "." + key, count > 0 ? "expected an array as long as \"x\""
+                                     : "expected an array");
+  }
+  std::vector<double> out;
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    out.push_back(number(v[i], path + "." + key + "[" + std::to_string(i) + "]"));
+  }
+  return out;
+}
+
+void parse_radial_profile(const json& j, Deck& deck, const std::string& base_dir) {
+  const std::string path = "initial.radial_profile";
+  std::filesystem::path file = string(j, path);
+  if (file.is_relative() && !base_dir.empty()) file = std::filesystem::path(base_dir) / file;
+  std::ifstream in(file);
+  if (!in) fail(path, "cannot open " + file.string());
+  json table;
+  try {
+    table = json::parse(in);
+  } catch (const json::parse_error& e) {
+    fail(path, file.string() + ": invalid JSON: " + e.what());
+  }
+  const std::string where = path + " (" + file.string() + ")";
+  if (!table.is_object() || !table.contains("profiles") || !table.at("profiles").is_array()) {
+    fail(where, "expected an object with a \"profiles\" array");
+  }
+  if (table.contains("gamma") && number(table.at("gamma"), where + ".gamma") != deck.gamma) {
+    fail(where + ".gamma", "differs from eos.gamma");
+  }
+  const json* initial = nullptr;
+  for (const json& profile : table.at("profiles")) {
+    if (profile.is_object() && profile.contains("t") && profile.at("t").is_number() &&
+        profile.at("t").get<double>() == 0.0) {
+      initial = &profile;
+    }
+  }
+  if (initial == nullptr) fail(where, "has no profile at t = 0");
+  const std::string p_path = where + ".profiles[t = 0]";
+  RadialProfile rp;
+  rp.path = file.string();
+  rp.r = profile_samples(*initial, p_path, "x", 0);
+  if (rp.r.size() < 2) fail(p_path + ".x", "needs at least 2 samples");
+  for (std::size_t i = 1; i < rp.r.size(); ++i) {
+    if (!(rp.r[i] > rp.r[i - 1])) fail(p_path + ".x", "must be increasing");
+  }
+  if (!(rp.r.front() >= 0.0)) fail(p_path + ".x", "radii must be >= 0");
+  rp.density = profile_samples(*initial, p_path, "density", rp.r.size());
+  rp.velocity = profile_samples(*initial, p_path, "velocity", rp.r.size());
+  rp.pressure = profile_samples(*initial, p_path, "pressure", rp.r.size());
+  for (std::size_t i = 0; i < rp.r.size(); ++i) {
+    if (!(rp.density[i] > 0.0)) fail(p_path + ".density", "must be > 0");
+    if (!(rp.pressure[i] >= 0.0)) fail(p_path + ".pressure", "must be >= 0");
+  }
+  if (initial->contains("jumps")) rp.jumps = profile_samples(*initial, p_path, "jumps", 0);
+  deck.radial_profile = std::move(rp);
+}
+
+void parse_initial(const json& j, Deck& deck, const std::string& base_dir) {
   const std::string path = "initial";
-  object(j, path, {"background", "regions", "taylor_green", "energy_spike", "kidder"});
+  object(j, path,
+         {"background", "regions", "taylor_green", "energy_spike", "kidder", "radial_profile"});
+  if (j.contains("radial_profile")) {
+    if (j.contains("background") || j.contains("regions") || j.contains("energy_spike") ||
+        j.contains("taylor_green") || j.contains("kidder")) {
+      fail(path + ".radial_profile",
+           "excludes background, regions, energy_spike, taylor_green and kidder");
+    }
+    parse_radial_profile(j.at("radial_profile"), deck, base_dir);
+    return;
+  }
   if (j.contains("kidder")) {
     if (j.contains("background") || j.contains("regions") || j.contains("energy_spike") ||
         j.contains("taylor_green")) {
@@ -370,8 +443,24 @@ void parse_source(const json& j, Deck& deck) {
 
 void parse_output(const json& j, Deck& deck) {
   const std::string path = "output";
-  object(j, path, {"path", "log_every"});
+  object(j, path, {"path", "log_every", "dumps"});
   if (j.contains("path")) deck.output = string(j.at("path"), path + ".path");
+  if (j.contains("dumps")) {
+    const json& dumps = j.at("dumps");
+    if (!dumps.is_array()) fail(path + ".dumps", "expected an array");
+    for (std::size_t i = 0; i < dumps.size(); ++i) {
+      const std::string d_path = path + ".dumps[" + std::to_string(i) + "]";
+      object(dumps[i], d_path, {"t", "path"});
+      DumpRequest d;
+      d.t = number(required(dumps[i], d_path, "t"), d_path + ".t");
+      d.path = string(required(dumps[i], d_path, "path"), d_path + ".path");
+      if (!(d.t > 0.0 && d.t < deck.t_end)) fail(d_path + ".t", "must be inside (0, time.t_end)");
+      if (!deck.dumps.empty() && !(d.t > deck.dumps.back().t)) {
+        fail(d_path + ".t", "must exceed the previous dump's t");
+      }
+      deck.dumps.push_back(d);
+    }
+  }
   if (j.contains("log_every")) {
     deck.log_every = integer(j.at("log_every"), path + ".log_every");
     if (deck.log_every < 0) fail(path + ".log_every", "must be >= 0");
@@ -380,7 +469,30 @@ void parse_output(const json& j, Deck& deck) {
 
 }  // namespace
 
-Deck parse_deck(const std::string& json_text) {
+std::array<double, 3> radial_profile_at(const RadialProfile& profile, double r) {
+  const std::vector<double>& xs = profile.r;
+  if (!(r >= xs.front() && r <= xs.back())) {
+    std::ostringstream msg;
+    msg << "radial profile " << profile.path << ": r = " << r << " is outside its samples ["
+        << xs.front() << ", " << xs.back() << "]";
+    throw std::runtime_error(msg.str());
+  }
+  // xs[i - 1] < r <= xs[i], or i = 1 at r = xs[0].
+  const auto i = static_cast<std::size_t>(
+      std::max<std::ptrdiff_t>(std::lower_bound(xs.begin(), xs.end(), r) - xs.begin(), 1));
+  const auto sample = [&](std::size_t k) {
+    return std::array<double, 3>{profile.density[k], profile.velocity[k], profile.pressure[k]};
+  };
+  for (const double jump : profile.jumps) {
+    if (xs[i - 1] < jump && jump <= xs[i]) return sample(r < jump ? i - 1 : i);
+  }
+  const double w = (r - xs[i - 1]) / (xs[i] - xs[i - 1]);
+  const auto lo = sample(i - 1), hi = sample(i);
+  return {(1.0 - w) * lo[0] + w * hi[0], (1.0 - w) * lo[1] + w * hi[1],
+          (1.0 - w) * lo[2] + w * hi[2]};
+}
+
+Deck parse_deck(const std::string& json_text, const std::string& base_dir) {
   json j;
   try {
     j = json::parse(json_text);
@@ -393,7 +505,7 @@ Deck parse_deck(const std::string& json_text) {
   deck.mesh = parse_mesh(required(j, "deck", "mesh"), deck.perturbation);
   deck.gamma = parse_eos(required(j, "deck", "eos"));
   deck.boundaries = parse_boundaries(required(j, "deck", "boundaries"), deck.gamma);
-  parse_initial(required(j, "deck", "initial"), deck);
+  parse_initial(required(j, "deck", "initial"), deck, base_dir);
   if (j.contains("source")) parse_source(j.at("source"), deck);
   parse_time(required(j, "deck", "time"), deck);
   if (j.contains("scheme")) parse_scheme(j.at("scheme"), deck);
@@ -407,7 +519,7 @@ Deck read_deck(const std::string& path) {
   if (!in) throw std::runtime_error("deck: cannot open " + path);
   std::ostringstream text;
   text << in.rdbuf();
-  return parse_deck(text.str());
+  return parse_deck(text.str(), std::filesystem::path(path).parent_path().string());
 }
 
 std::vector<std::string> thin_slab_warnings(const mesh::StructuredMeshSpec& spec) {

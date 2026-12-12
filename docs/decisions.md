@@ -196,7 +196,9 @@ stop and report rather than deciding to override it.
     runs that version was better or level (Noh 200 L1 4.61e-3 from 7.91e-3,
     Sedov 30 7.68e-2 from 1.043e-1, Sod 200 level), and Kidder was the same
     as with Pressure only, so nothing was lost. Outflow is left out too:
-    no run measures it yet (Guderley will). Only Kidder has a Pressure
+    no run measures it yet (Guderley, Task 24, does not either: its
+    outflow at r = 3 is too far out to reach the compared window). Only
+    Kidder has a Pressure
     boundary, so every other dump is byte-identical to Task 23's (checked:
     Sod, Noh, LeBlanc layer 225, Sedov 30 at order 2). Kidder's inner
     ring stays limited (chi_V ~0.12): the first-order V_p there has
@@ -252,7 +254,11 @@ stop and report rather than deciding to override it.
     xi xi part. Kidder's V = (h'/h) r has gradient (h'/h) I, so MM drops
     the hoop strain in every cell and makes entropy everywhere at rate ~1
     (0.012 mid-shell at 40). Every SP-V dump is byte-identical (checked:
-    Kidder 10, Sod 200, Noh 100 at order 2).
+    Kidder 10, Sod 200, Noh 100 at order 2). On Guderley (Task 24), the
+    radial shocked flow it was built for, it is worse than SP-V and than
+    order 1 at t = 0.6 (L1 7.9e-2 at 100, SP-V 5.0e-2, order 1 5.2e-2) and
+    breaks the rings' symmetry; by Luca's 2026-12-02 rule its removal is
+    proposed as Task 24b (`backlog.md`).
   - *Time integration: predictor-corrector* (thesis Sec. 2.6.1, Eqs.
     2.42-2.49, alpha = 1): an Euler predictor to state (1), then the
     corrector averages the predictor's and its own fluxes and nodal
@@ -419,6 +425,49 @@ stop and report rather than deciding to override it.
     cos and sin of theta are exact at multiples of 90 degrees and mirror
     images about 45 within a quadrant, so the planes are exact and the
     mesh is symmetric about the diagonal bit for bit when the nodes are.
+    *Done in Task 24, with two corrections to the setup above:*
+    (1) **Time units.** ExactPack's `Guderley` takes t in Caramana-Whalen
+    time, t = 0.750024322 (t_L + 1), but returns u and P in Lazarus time
+    t_L (`ramsey.state`; checked: u = -0.696 just behind the shock at t =
+    0 is 2/(gamma + 1) of the shock speed dr/dt_L = -1/lambda = -0.835,
+    while dr/dt = -1.114). A run started from its t = 0 profile would
+    reach its t = 0.6 profile only at t = 0.79997. The oracle
+    (`tests/oracle_data/guderley.json`) is rescaled to Caramana-Whalen
+    time instead: u and the sound speed / 0.750024322, P and eps / its
+    square, rho unchanged (rho 6, u -0.928, P 1.034 just behind the shock
+    at t = 0). The run's clock is then t, and the times above (collapse at
+    0.750024, r_s(0.6) = 0.2607, the gate's) hold as written. (2)
+    **Domain r in [0, 3]**, not [0, 2]. The estimate above used
+    ExactPack's Lazarus velocities: in the run's time a disturbance from r
+    = 2 moves in at u - c ~ -1.1 to -1.2 and reaches r ~ 0.95 by t = 0.9.
+    Measured at 50 cells on [0, 2], order 1: outer boundary at r = 2
+    against r = 3, the density on r <= 1 differs by 3e-5 at t = 0.6 but up
+    to 5e-3 near r = 0.9 at t = 0.9, and the L1 at 0.9 by 10% (0.2010
+    against 0.1828); r = 3 against r = 4, 5e-11 at both times. The cell
+    size is the decided one, dr = 2/n: 75/150/300 x 20/40/80 cells, the
+    family still named 50/100/200 (cells on [0, 2]); slab thickness dr.
+    The initial state: `initial.radial_profile` names the oracle file,
+    whose t = 0 profile (every 0.001 on [0, 3], the shock at r = 1 a jump)
+    is sampled at each centroid's radius, rho, P and V = u (x, y) / r (as
+    Kidder: a point value). The comparison profiles are the same file's t =
+    0.6 and 0.9, every 0.001 (from r = 0.001 at 0.9, where r = 0 is the
+    similarity variable's x = infinity and ExactPack's integration does not
+    converge). One run per mesh and order to t = 0.9, dumping every 0.1
+    up to 0.7 (`output.dumps`, a step cut to land on each: a dump is bit for
+    bit the state of a run to its time) for the trajectory. No `dt_initial`
+    is needed: the shocked gas bounds the first dt. Shock radius: per ray
+    (cells i + n_r j of one j), where the density first exceeds 3.5 going
+    out from the axis (halfway between the 1 ahead and the strong-shock 6
+    behind), linear between centroid radii; the mean over the rays.
+    Symmetry: the spread of density over a **ring** (fixed i), not over
+    radial bins: the Lagrangian rings compress by up to 75 in density, so
+    a bin of the initial cell width holds several rings across the shock
+    (bins gave a "spread" of 4.9 at t = 0.6 on rings uniform to 1e-12).
+    Found: the two rings that start next to the shock keep a density
+    deficit (start-up error, as Noh's wall heating); after the reflection,
+    at order 2 only, the axis prisms vary smoothly from the walls to the
+    diagonal (8% in ring 0 at 50, 4e-5 of the compared volume), mirror
+    symmetric to 2e-12 (`vv_catalog.md`, "Guderley").
   - *Meshes and walls:* Cartesian for LeBlanc and Sedov, polar for Kidder
     and Guderley. The polar mapping takes the structured box's x range as
     r and its y range as theta in **degrees** (0 and 90 are exact in a

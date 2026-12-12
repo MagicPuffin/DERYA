@@ -1,0 +1,30 @@
+{
+  "mesh": {"cells": [300, 80, 1], "min": [0.0, 0.0, 0.0], "max": [3.0, 90.0, 0.01],
+           "mapping": "polar"},
+  "eos": {"type": "ideal_gas", "gamma": 1.4},
+  "boundaries": {
+    "x_min": "symmetry",
+    "x_max": "outflow",
+    "y_min": "symmetry",
+    "y_max": "symmetry",
+    "z_min": "symmetry",
+    "z_max": "symmetry"
+  },
+  "initial": {"radial_profile": "../../tests/oracle_data/guderley.json"},
+  "time": {
+    "t_end": 0.9
+  },
+  "output": {
+    "path": "guderley_200_final.json",
+    "dumps": [
+      {"t": 0.1, "path": "guderley_200_t0.1.json"},
+      {"t": 0.2, "path": "guderley_200_t0.2.json"},
+      {"t": 0.3, "path": "guderley_200_t0.3.json"},
+      {"t": 0.4, "path": "guderley_200_t0.4.json"},
+      {"t": 0.5, "path": "guderley_200_t0.5.json"},
+      {"t": 0.6, "path": "guderley_200_t0.6.json"},
+      {"t": 0.7, "path": "guderley_200_t0.7.json"}
+    ],
+    "log_every": 0
+  }
+}
