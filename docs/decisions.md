@@ -257,8 +257,11 @@ stop and report rather than deciding to override it.
     Kidder 10, Sod 200, Noh 100 at order 2). On Guderley (Task 24), the
     radial shocked flow it was built for, it is worse than SP-V and than
     order 1 at t = 0.6 (L1 7.9e-2 at 100, SP-V 5.0e-2, order 1 5.2e-2) and
-    breaks the rings' symmetry; by Luca's 2026-12-02 rule its removal is
-    proposed as Task 24b (`backlog.md`).
+    breaks the rings' symmetry; by Luca's 2026-12-02 rule it was removed
+    in Task 24b (the code, its tests, `"mm"` in decks and `convergence.py
+    --limiter mm`; every SP-V, unlimited and order-1 dump byte-identical).
+    This entry and `vv_catalog.md` keep what it measured; the code is at
+    commit d02a4ab (Task 23c).
   - *Time integration: predictor-corrector* (thesis Sec. 2.6.1, Eqs.
     2.42-2.49, alpha = 1): an Euler predictor to state (1), then the
     corrector averages the predictor's and its own fluxes and nodal

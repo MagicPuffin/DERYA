@@ -19,8 +19,8 @@ and the **Kamm-Timmes Sedov solver** (their method, LA-UR-07-2849). Generate via
 |---|---|---|
 | Saltzman piston | mesh-misalignment robustness | High — v0.2: 3 resolutions, both orders (table below) |
 | Taylor-Green vortex (Dobrev et al.; Georges' thesis Sec. 3.2) | smooth convergence order, distorted cells; needs an energy source | Done (v0.2, Task 14) — order 2 unlimited: L1 pressure 5.98e-4 at 160×160, order 1.95 (thesis 1.94), within 25% of the thesis's Table 3.1(b); ctest 10-40, full table `scripts/taylor_green_convergence.py` |
-| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. **Gate met** (Task 23d): with the pressure boundaries' nodal values as SP-V's controls, the first-order V_p and the previous step's (Tasks 23b, 23d), order 2's entropy is 0.0050 at 40 (bound 1e-2), radii within 0.02%, rate 1.84, symmetric to round-off. The thesis's MM limiter (Task 23c, opt-in) fails (0.033, less accurate than SP-V) (section below) |
-| **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry. Cylindrical, v0.3 (Task 24): from ExactPack's profile (rescaled to Caramana-Whalen time) on a polar quarter disc to r = 3; finest mesh 100 (Luca, 2026-12-12: 200 to t = 0.9 would take ~31 h of CPU), the shock within 0.004 of r_s(t) at 100 and 0.003 of the gate's 0.2607 at t = 0.6, order 2 below order 1 at 50 and 100; the MM limiter worse than SP-V and order 1 (section below) |
+| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. **Gate met** (Task 23d): with the pressure boundaries' nodal values as SP-V's controls, the first-order V_p and the previous step's (Tasks 23b, 23d), order 2's entropy is 0.0050 at 40 (bound 1e-2), radii within 0.02%, rate 1.84, symmetric to round-off. The thesis's MM limiter (Task 23c, removed in Task 24b) failed (0.033, less accurate than SP-V) (section below) |
+| **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry. Cylindrical, v0.3 (Task 24): from ExactPack's profile (rescaled to Caramana-Whalen time) on a polar quarter disc to r = 3; finest mesh 100 (Luca, 2026-12-12: 200 to t = 0.9 would take ~31 h of CPU), the shock within 0.004 of r_s(t) at 100 and 0.003 of the gate's 0.2607 at t = 0.6, order 2 below order 1 at 50 and 100; the MM limiter worse than SP-V and order 1, so removed (Task 24b; section below) |
 | LeBlanc | severe density/pressure jump, Riemann robustness | v0.3 (Tasks 19-19c): gate met on the layered meshes (shock +0.013 at order 2, 900 base); the uniform meshes are reported (shock 0.3-0.4 ahead, start-up entropy) |
 | Coggeshall (pure-hydro subset) | adiabatic self-similar compression | Low — Kidder covers similar ground |
 | Gresho vortex | low-Mach vorticity preservation | Low for v1.0 |
@@ -334,7 +334,7 @@ largest max - min of density over one ring of cells.
 `convergence.py --problems kidder` (order 2 with SP-V, its boundary
 values (Task 23b) and the previous step's V_p among them (Task 23d)),
 order 2 unlimited and with the MM limiter (`--limiter none`, `--limiter
-mm`, not gated); the earlier SP-V rows for comparison (Task 23b: the
+mm`, not gated; MM removed in Task 24b, its rows kept as measured); the earlier SP-V rows for comparison (Task 23b: the
 first-order boundary values only; Task 23: none):
 
 | n | scheme | L1 | rate | inner | outer | entropy | ring spread | steps |
@@ -513,8 +513,8 @@ at 0.9 at 50 1.805e-01 (SP-V 1.209e-01, order 1 1.828e-01), peak 67.7
 (SP-V 73.6). The shock at 0.6 is 0.2562 and 0.2608, the trajectory within
 0.0062 and 0.0037, but the rings are not uniform (spread 0.79 and 0.45 at
 0.6, 14.6 at 0.9 at 50; SP-V 1e-12 before the collapse). MM is not better
-than SP-V here either: by the decision it is to be removed (`backlog.md`,
-Task 24). CPU: 8.1 min at 50 to 0.9, 4.9 min at 100 to 0.6.
+than SP-V here either: by the decision it was removed (Task 24b; these
+numbers are from the Task 24 build). CPU: 8.1 min at 50 to 0.9, 4.9 min at 100 to 0.6.
 
 The outer boundary was planned at r = 2. In the run's time a disturbance
 from there reaches r ~ 0.95 by t = 0.9 (the plan's estimate used

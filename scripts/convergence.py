@@ -466,7 +466,7 @@ def main():
                         help="cells along the flow (default 50 100 200, LeBlanc 225 450 900, "
                              "Sedov 30 60 120, Kidder 10 20 40 in r; Guderley 50 100 on [0, 2])")
     parser.add_argument("--orders", type=int, nargs="+", choices=[1, 2], default=[1, 2])
-    parser.add_argument("--limiter", choices=["sp-v", "mm", "none"], default="sp-v",
+    parser.add_argument("--limiter", choices=["sp-v", "none"], default="sp-v",
                         help="order 2's limiter (default sp-v, the gate's)")
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--hydro-run", type=pathlib.Path,

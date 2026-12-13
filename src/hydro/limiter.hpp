@@ -2,7 +2,6 @@
 
 #include <vector>
 
-#include "gradients.hpp"
 #include "hydro.hpp"
 
 namespace hydro::lagrangian {
@@ -81,53 +80,5 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Vec3>& node_velocity,
                                       const bc::BoundarySet& bcs,
                                       const std::vector<Vec3>& previous_velocity = {});
-
-// MM limiter (Georges' thesis, Sec. 2.4, Eqs. 2.32-2.39), the alternative to
-// SP-V for 1D and radial flows (Limiter::MM in scheme.hpp). It does not scale
-// the cell gradients: it rebuilds them from gradients at the nodes, projected
-// on one direction per cell and passed through minmod. See decisions.md,
-// "Limiter: MM".
-
-// minmod of thesis Eq. 2.39: 0 if two values differ in sign (or one is 0),
-// else the value of smallest magnitude. 0 for no values.
-double minmod(const std::vector<double>& values);
-
-// Green-formula gradients on the dual cell of each node p (thesis Eqs.
-// 2.32-2.33), one per mesh node:
-//   (grad phi)_p = 1/v_p [ -sum_c phi_c n_cp + sum_f S_pf phi_cfp n_pf ],
-// the first sum over the cells c at p (n_cp = sum of c's S_pf n_pf at p), the
-// second over the domain-boundary faces f at p with their nodal values: P_cfp
-// for P, V_p for V (the thesis's "nodal fluxes" in place of ghost cells;
-// every face kind, walls included). Our choice for v_p (the thesis's Eq. 2.35
-// splits tetrahedra): the corner volumes (x_p - x_c) . n_cp / 3, which sum to
-// V_c over a cell's corners and are V_c / 8 on a parallelepiped, where the
-// formula is then exact for linear fields. velocity[p][i][j] = dV_i/dx_j.
-struct NodeGradients {
-  std::vector<Vec3> pressure;
-  std::vector<Mat3> velocity;
-};
-NodeGradients node_gradients(const mesh::Mesh& m,
-                             const std::vector<CellFaceVectors>& faces,
-                             const std::vector<double>& pressure,
-                             const std::vector<double>& vel_x,
-                             const std::vector<double>& vel_y,
-                             const std::vector<double>& vel_z,
-                             const std::vector<CornerValues>& nodal_pressure,
-                             const std::vector<Vec3>& node_velocity);
-
-// The MM-limited cell gradients (thesis Eqs. 2.36-2.38), to be used with
-// factors chi = 1: with xi_c the direction of the cell's Green pressure
-// gradient (cell.pressure, cell_gradients), or e_r = x_c / |x_c| where that
-// is zero (e_x at the origin),
-//   (grad P)_c = minmod_p((grad P)_p . xi_c) xi_c,
-//   (grad V)_c = minmod_p(xi_c . (grad V)_p xi_c) xi_c (x) xi_c,
-// over c's nodes p, the nodal gradients from node_gradients.
-CellGradients mm_gradients(const mesh::Mesh& m, const std::vector<CellFaceVectors>& faces,
-                           const std::vector<double>& pressure,
-                           const std::vector<double>& vel_x,
-                           const std::vector<double>& vel_y,
-                           const std::vector<double>& vel_z, const CellGradients& cell,
-                           const std::vector<CornerValues>& nodal_pressure,
-                           const std::vector<Vec3>& node_velocity);
 
 }  // namespace hydro::lagrangian

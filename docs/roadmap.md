@@ -70,7 +70,7 @@ problems") at 3 resolutions, both orders (SP-V), through
      values fixed the outer ring and the symmetry, not the inner ring,
      where the first-order V_p lies on the wrong side of V_c
      (`vv_catalog.md`, "Kidder"). Unlimited order 2 meets every bound.
-     The MM limiter (thesis Sec. 2.4, Task 23c) fails too: entropy 0.033
+     The MM limiter (thesis Sec. 2.4, Task 23c; removed in Task 24b) fails too: entropy 0.033
      at 40, L1 rate 0.89, worse than SP-V (it drops the hoop strain, and
      the same boundary V_p zeroes its minmod in the inner ring). Next step
      open (Luca's decision, `backlog.md`, Task 23c). Decided 2026-12-02:

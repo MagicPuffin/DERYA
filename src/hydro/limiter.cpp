@@ -11,7 +11,6 @@ using mesh::Index;
 using mesh::kFacesPerCell;
 using mesh::kHexFaceNodes;
 using mesh::kNodesPerCell;
-using mesh::kNodesPerFace;
 
 double barth_jespersen(const std::vector<double>& controls,
                        const std::vector<double>& extrapolated, double reference) {
@@ -216,100 +215,6 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Vec3>& previous_velocity) {
   return limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
                         &node_velocity, &bcs, previous_velocity);
-}
-
-double minmod(const std::vector<double>& values) {
-  if (values.empty()) return 0.0;
-  double result = values.front();
-  for (const double a : values) {
-    if (a == 0.0 || (a > 0.0) != (result > 0.0)) return 0.0;
-    if (std::abs(a) < std::abs(result)) result = a;
-  }
-  return result;
-}
-
-NodeGradients node_gradients(const mesh::Mesh& m,
-                             const std::vector<CellFaceVectors>& faces,
-                             const std::vector<double>& pressure,
-                             const std::vector<double>& vel_x,
-                             const std::vector<double>& vel_y,
-                             const std::vector<double>& vel_z,
-                             const std::vector<CornerValues>& nodal_pressure,
-                             const std::vector<Vec3>& node_velocity) {
-  const auto xc = cell_centers(m);
-  NodeGradients g;
-  g.pressure.assign(m.num_nodes(), Vec3{});
-  g.velocity.assign(m.num_nodes(), Mat3{});
-  std::vector<double> volume(m.num_nodes(), 0.0);
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    const Vec3 Vc = {vel_x[c], vel_y[c], vel_z[c]};
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      const bool boundary = m.face_boundary[m.cell_faces[c][l]] != mesh::kInteriorFace;
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        const Index p = m.cell_nodes[c][kHexFaceNodes[l][n]];
-        const Vec3& Sn = faces[c][l][n];
-        const Vec3 r = {m.node_x[p] - xc[c][0], m.node_y[p] - xc[c][1],
-                        m.node_z[p] - xc[c][2]};
-        volume[p] += dot(r, Sn) / 3.0;
-        // -phi_c S n, plus phi_cfp S n on a boundary face.
-        double P = -pressure[c];
-        Vec3 V = {-Vc[0], -Vc[1], -Vc[2]};
-        if (boundary) {
-          P += nodal_pressure[c][l][n];
-          for (int i = 0; i < 3; ++i) V[i] += node_velocity[p][i];
-        }
-        for (int j = 0; j < 3; ++j) {
-          g.pressure[p][j] += P * Sn[j];
-          for (int i = 0; i < 3; ++i) g.velocity[p][i][j] += V[i] * Sn[j];
-        }
-      }
-    }
-  }
-  for (Index p = 0; p < m.num_nodes(); ++p) {
-    const double inv_volume = 1.0 / volume[p];
-    for (int j = 0; j < 3; ++j) {
-      g.pressure[p][j] *= inv_volume;
-      for (int i = 0; i < 3; ++i) g.velocity[p][i][j] *= inv_volume;
-    }
-  }
-  return g;
-}
-
-CellGradients mm_gradients(const mesh::Mesh& m, const std::vector<CellFaceVectors>& faces,
-                           const std::vector<double>& pressure,
-                           const std::vector<double>& vel_x,
-                           const std::vector<double>& vel_y,
-                           const std::vector<double>& vel_z, const CellGradients& cell,
-                           const std::vector<CornerValues>& nodal_pressure,
-                           const std::vector<Vec3>& node_velocity) {
-  const auto xc = cell_centers(m);
-  const NodeGradients nodal =
-      node_gradients(m, faces, pressure, vel_x, vel_y, vel_z, nodal_pressure, node_velocity);
-  CellGradients g;
-  g.pressure.assign(m.num_cells(), Vec3{});
-  g.velocity.assign(m.num_cells(), Mat3{});
-  std::vector<double> dp(kNodesPerCell), dv(kNodesPerCell);
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    Vec3 xi = unit(cell.pressure[c]);
-    if (xi == Vec3{}) xi = unit(xc[c]);
-    if (xi == Vec3{}) xi = {1.0, 0.0, 0.0};
-    for (int k = 0; k < kNodesPerCell; ++k) {
-      const Index p = m.cell_nodes[c][k];
-      dp[k] = dot(nodal.pressure[p], xi);
-      const Mat3& G = nodal.velocity[p];
-      dv[k] = 0.0;
-      for (int i = 0; i < 3; ++i) {
-        for (int j = 0; j < 3; ++j) dv[k] += xi[i] * G[i][j] * xi[j];
-      }
-    }
-    const double sp = minmod(dp);
-    const double sv = minmod(dv);
-    for (int i = 0; i < 3; ++i) {
-      g.pressure[c][i] = sp * xi[i];
-      for (int j = 0; j < 3; ++j) g.velocity[c][i][j] = sv * xi[i] * xi[j];
-    }
-  }
-  return g;
 }
 
 }  // namespace hydro::lagrangian

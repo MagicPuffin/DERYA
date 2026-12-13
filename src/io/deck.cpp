@@ -425,12 +425,10 @@ void parse_scheme(const json& j, Deck& deck) {
     const std::string limiter = string(j.at("limiter"), path + ".limiter");
     if (limiter == "sp-v") {
       deck.scheme.limiter = lagrangian::Limiter::SpV;
-    } else if (limiter == "mm") {
-      deck.scheme.limiter = lagrangian::Limiter::MM;
     } else if (limiter == "none") {
       deck.scheme.limiter = lagrangian::Limiter::None;
     } else {
-      fail(path + ".limiter", "expected \"sp-v\", \"mm\" or \"none\"");
+      fail(path + ".limiter", "expected \"sp-v\" or \"none\"");
     }
   }
 }

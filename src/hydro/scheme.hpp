@@ -15,11 +15,9 @@ namespace hydro::lagrangian {
 // choice between it and the first-order step. See decisions.md,
 // "Second-order extension".
 
-// Slope limiter of the second-order reconstruction: SP-V (limiter.hpp), MM
-// (thesis Sec. 2.4, limiter.hpp: gradients rebuilt from nodal ones, for 1D
-// and radial flows), or none (unlimited gradients, for convergence tests on
-// smooth flows).
-enum class Limiter { SpV, MM, None };
+// Slope limiter of the second-order reconstruction: SP-V (limiter.hpp), or
+// none (unlimited gradients, for convergence tests on smooth flows).
+enum class Limiter { SpV, None };
 
 struct Scheme {
   int order = 1;  // 1: lagrangian_step; 2: predictor_corrector_step

@@ -489,8 +489,6 @@ TEST_CASE("parse_deck: the scheme block", "[io]") {
   CHECK(e.scheme.limiter == Limiter::None);
   j["scheme"] = {{"order", 2}, {"limiter", "sp-v"}};
   CHECK(parse_deck(j.dump()).scheme.limiter == Limiter::SpV);
-  j["scheme"] = {{"order", 2}, {"limiter", "mm"}};
-  CHECK(parse_deck(j.dump()).scheme.limiter == Limiter::MM);
   j["scheme"] = json::object();
   CHECK(parse_deck(j.dump()).scheme.order == 1);
 
@@ -499,6 +497,8 @@ TEST_CASE("parse_deck: the scheme block", "[io]") {
   j["scheme"] = {{"order", 2.0}};
   check_rejected(j, "scheme.order: expected an integer");
   j["scheme"] = {{"limiter", "minmod"}};
+  check_rejected(j, "scheme.limiter");
+  j["scheme"] = {{"limiter", "mm"}};  // removed in Task 24b
   check_rejected(j, "scheme.limiter");
   j["scheme"] = {{"oder", 2}};
   check_rejected(j, "scheme.oder: unknown key");
@@ -1605,11 +1605,10 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
   // 40 cells, gamma = 2, rho 1 to 2 (thesis Eq. 3.10), P = rho^2, at rest,
   // Kidder's pressure law on both surfaces, walls on the planes; compressed
   // to tau_1 = sqrt(3)/2 t_foc, h = 1/2 (decisions.md, "v0.3 test
-  // problems"). Order 1, order 2 with SP-V, unlimited and MM (about 1, 5, 4
-  // and 7 s). Measured, L1 / inner and outer radius / max |P / rho^2 - 1|:
+  // problems"). Order 1, order 2 with SP-V and order 2 unlimited (about 1, 5
+  // and 4 s). Measured, L1 / inner and outer radius / max |P / rho^2 - 1|:
   // order 1 6.780e-3 / 0.43938 / 0.49651 / 0.360; SP-V 2.836e-3 / 0.44907 /
-  // 0.49913 / 0.0195; unlimited 2.835e-3 / 0.44928 / 0.49923 / 0.017; MM
-  // 6.284e-3 / 0.44916 / 0.50063 / 0.132.
+  // 0.49913 / 0.0195; unlimited 2.835e-3 / 0.44928 / 0.49923 / 0.017.
   // Order 1 makes entropy in every cell, falling at rate 1 (0.09 at 40). SP-V
   // with the boundary values (Task 23b) keeps the shell isentropic and
   // symmetric except in the inner ring, where the first-order V_p of the
@@ -1619,10 +1618,8 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
   // gate's 1e-2; vv_catalog.md, "Kidder"). Before Task 23d, 3.408e-3 / 0.1125
   // (0.032 at 40); before Task 23b, SP-V was above order 1 here (1.082e-2,
   // entropy 0.434, mirror 1.5e-3). The MM
-  // limiter (Task 23c) is no better: its velocity gradient keeps only the
-  // xi xi part, dropping the hoop strain, so it makes entropy in every ring
-  // (rate ~1), and the inner ring's boundary nodes zero its minmod as they
-  // did SP-V's factor (vv_catalog.md, "Kidder").
+  // limiter (Task 23c, removed in Task 24b) was no better: 6.284e-3 /
+  // 0.44916 / 0.50063 / 0.132 (vv_catalog.md, "Kidder").
   const hydro::io::Kidder shell{1.0, 2.0, 0.9, 1.0};
   const double gamma = 2.0;
   const double t_focus = hydro::app::kidder_focus_time(shell, gamma);
@@ -1640,11 +1637,10 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
     double l1, inner, outer, entropy, mirror;
     double eta_min;  // a floor on P / rho^2: order 1 only makes entropy
   };
-  const std::array<Case, 4> cases = {{
+  const std::array<Case, 3> cases = {{
       {{{"order", 1}}, 6.780e-3, 0.43938, 0.49651, 0.360, 1e-11, 1.0 - 1e-12},
       {{{"order", 2}}, 2.836e-3, 0.44907, 0.49913, 0.0195, 1e-11, 0.98},
       {{{"order", 2}, {"limiter", "none"}}, 2.835e-3, 0.44928, 0.49923, 0.017, 1e-11, 0.98},
-      {{{"order", 2}, {"limiter", "mm"}}, 6.284e-3, 0.44916, 0.50063, 0.132, 1e-11, 0.98},
   }};
   const std::size_t nr = 10, nt = 40;
   const double lz = 0.01;
@@ -1654,7 +1650,7 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
     for (const double mc : s0.mass) m += mc;
     return m;
   }();
-  std::array<double, 4> l1{};
+  std::array<double, 3> l1{};
   for (std::size_t k = 0; k < cases.size(); ++k) {
     const Case& want = cases[k];
     INFO("scheme " << want.scheme.dump());
@@ -1727,7 +1723,6 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
   // SP-V at the unlimited level (6e-4 apart, the limiter barely acts).
   CHECK(l1[2] <= l1[1]);
   CHECK_THAT(l1[1], WithinRel(l1[2], 2e-3));
-  CHECK(l1[3] > l1[1]);  // MM above SP-V
 }
 
 TEST_CASE("hydro_run: Guderley's converging shock to t = 0.6, 75x20", "[app][integration]") {

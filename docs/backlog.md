@@ -1153,7 +1153,7 @@ relative to the deck's directory), `src/app/{driver.hpp,driver.cpp,main.cpp}`,
       better than SP-V, so by that decision MM is to be removed (one
       revert of Task 23c's limiter code, its tests, the deck option and
       `convergence.py --limiter mm`); **not done here**, a task of its own
-      (Task 24b, proposed)
+      (Task 24b, done)
 - [x] **Decided (Luca, 2026-12-12): the finest Guderley mesh is 100**,
       option (b) below; the 200 runs were stopped after ~2 h each, their
       t = 0.6 results kept in `vv_catalog.md`; `convergence.py`'s family
@@ -1169,15 +1169,34 @@ relative to the deck's directory), `src/app/{driver.hpp,driver.cpp,main.cpp}`,
       0.6 dumps); (c) wait for v0.3.5's speed-up (the axis prisms' dt is the
       target, `roadmap.md`)
 
-## Task 24b — Remove the MM limiter (proposed)
+## Task 24b — Remove the MM limiter — ✅ DONE
 By the Task 23c decision (Luca, 2026-12-02): MM stayed opt-in until
 Guderley reported it next to SP-V, to be removed if it is not better
 there. Task 24: worse than SP-V and than order 1 at t = 0.6 (50, 100), and
-not symmetric. Revert Task 23c's MM code (`limiter.{hpp,cpp}`: `minmod`,
-`node_gradients`, `mm_gradients`; `scheme.cpp`'s MM branch; `"mm"` in
-`deck.cpp`; `--limiter mm` in `convergence.py`), its tests and the ctest
-cases, keeping the records of what it measured in `vv_catalog.md` and
-`decisions.md`. Check: SP-V and order-1 dumps byte-identical.
+not symmetric. Files: `src/hydro/{limiter.hpp,limiter.cpp,scheme.hpp,
+scheme.cpp}`, `src/io/deck.cpp`, `scripts/convergence.py`,
+`tests/unit/{test_limiter,test_driver}.cpp`, `docs/{deck_format,decisions,
+vv_catalog,roadmap,backlog}.md`, `README.md`.
+- [x] Reverted Task 23c's MM code: `minmod`, `NodeGradients`,
+      `node_gradients`, `mm_gradients` (`limiter.{hpp,cpp}`, and the
+      includes they needed), `Limiter::MM` and `scheme.cpp`'s branch,
+      `"mm"` in `deck.cpp` (the message back to `expected "sp-v" or
+      "none"`), `"mm"` in `convergence.py --limiter` (the option stays,
+      `sp-v` or `none`). `test_limiter.cpp` back to its pre-23c form
+      (the three MM tests and their helpers); the Kidder ctest's MM case
+      and its `MM above SP-V` check removed, its numbers kept in the
+      comment
+- [x] Test: `parse_deck: the scheme block` now rejects `"mm"` (it
+      parsed before; the check was written after the code, not run red).
+      Full ctest green (124: 127 less the three MM unit tests)
+- [x] Dumps byte-identical to the Task 24 build (`cmp`, 14 runs): Sod
+      (default deck) at orders 1 and 2, Sod 200 and Noh 200 at order 2,
+      Noh 200 order 1, Kidder 10 at order 1, SP-V and unlimited, Sedov 30
+      and Saltzman 50 at order 2, LeBlanc layer 225 order 1, Guderley 50
+      to t = 0.3 at both orders, Taylor-Green unlimited at order 2
+- [x] Records kept: `vv_catalog.md` (Kidder's MM rows, Guderley's "MM
+      next to SP-V") and `decisions.md` ("Limiter: MM") say it was
+      removed and keep what it measured; the code is at commit d02a4ab
 
 ## Task 25 — v0.3 acceptance
 Files: `scripts/convergence.py` (or its successor `make_report.py`),

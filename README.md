@@ -60,7 +60,7 @@ Taylor-Green vortex converges at order ~2
   [docs/deck_format.md](docs/deck_format.md)
 - Second-order scheme, selected with `"scheme": {"order": 2}` in a deck
   (experimental, first order stays the default): Green-formula gradients,
-  the SP-V limiter (or the thesis's MM limiter, or none) and a predictor-corrector step, ~4.5x the cost
+  the SP-V limiter (or none) and a predictor-corrector step, ~4.5x the cost
   of first order. Sod on the same slab: L1 density error 0.0072 (first
   order: 0.0195), flow still exactly 1D. Noh and Saltzman run at second
   order too, with smaller errors than first order
@@ -91,8 +91,8 @@ Taylor-Green vortex converges at order ~2
   it (Task 23d): order 2's entropy error (max |P / rho^gamma - 1|) is 0.005
   at 40, within 1e-2, with SP-V taking the pressure boundaries' nodal
   values as controls (Task 23b), and among them the previous step's
-  boundary velocity (Task 23d). The thesis's MM limiter (Task 23c, opt-in)
-  does not pass (entropy 0.033 at 40, and less accurate than SP-V; see
+  boundary velocity (Task 23d). The thesis's MM limiter (Task 23c, removed
+  in Task 24b) did not pass (entropy 0.033 at 40, and less accurate than SP-V; see
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - Guderley's converging shock (`decks/convergence/guderley_*.json`, v0.3,
   `initial.radial_profile` from ExactPack's profile rescaled to
