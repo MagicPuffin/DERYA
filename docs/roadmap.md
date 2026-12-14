@@ -14,8 +14,8 @@
    it should? This is the actual point of the project; schedule it, don't
    let it happen "incidentally."
 5. Checkpoint/restart exercised at least once for a real reason.
-6. One command regenerates every V&V plot/table (`scripts/make_report.py` —
-   not yet started, build incrementally as tests land).
+6. One command regenerates every V&V plot/table (`scripts/make_report.py`,
+   since Task 25: v0.2, Taylor-Green and v0.3; extend it as tests land).
 
 **v1.0 explicitly excludes:** multi-material/ALE remap, radiation,
 drive coupling, burn physics, any formal documentation/review process.
@@ -25,7 +25,7 @@ drive coupling, burn physics, any formal documentation/review process.
 |---|---|---|
 | v0.1 | First-order Lagrangian hydro (3D-native mesh, run as thin-slab/"2D" test setups), no AMR, no p4est | Sod/Noh/Saltzman pass at 1 resolution |
 | v0.2 | + second-order (MUSCL/SP-V, paper Sec. 2.3) | Sod/Noh/Saltzman at 3 resolutions, second-order errors below first-order ones, rates documented; order ~2 on one smooth problem |
-| v0.3 | + Sedov, Kidder, Guderley, LeBlanc (cylindrical, thin slab) | all pass, convergence documented; "pass" per problem below (proposed in Task 16, not yet agreed) |
+| v0.3 | + Sedov, Kidder, Guderley, LeBlanc (cylindrical, thin slab) | all pass, convergence documented; "pass" per problem below (proposed in Task 16, not yet agreed). **Met** (Task 25) |
 | v0.3.5 | Performance on one machine: serial hot spots, OpenMP threads (no MPI, no p4est) | dumps bit-identical to before, for any thread count; speedup measured (below) |
 | v0.4 | + p4est, Lagrange-AMR, Euler-AMR, thin-slab; MPI through p4est/libsc | paper's Sod-AMR/triple-point-AMR parity; MPI runs match one rank (below) |
 | v0.5 | + genuinely 3D problems, cylindrical geometry | DoD item 2 |
@@ -34,8 +34,13 @@ drive coupling, burn physics, any formal documentation/review process.
 ## v0.3 gate (proposed in Task 16, awaiting Luca's agreement)
 LeBlanc, Sedov, Kidder and Guderley (setups in `decisions.md`, "v0.3 test
 problems") at 3 resolutions, both orders (SP-V), through
-`scripts/convergence.py`:
-1. Every run reaches its final time.
+`scripts/convergence.py` (`make_report.py --expensive` runs it with the
+figures). **Guderley's 3 resolutions** (worded in Task 25, after Luca's
+2026-12-12 decision that its finest mesh is 100): 50, 100 and 200 at t =
+0.6, of which 200 runs to t = 0.6 only; 50 and 100 at t = 0.9, so two
+there. Items 2 and 3 apply at each time to the meshes that reach it; the
+shock bound (item 4) is at 100.
+1. Every run reaches its final time (Guderley 200's is t = 0.6).
 2. The L1 density error falls with resolution at both orders, and the
    rates are documented. Rates <= 1 are expected on the three shocked
    problems; Kidder is smooth.

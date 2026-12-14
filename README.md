@@ -20,7 +20,12 @@ solutions at one resolution. **v0.2 done** (second-order extension, paper
 Sec. 2.3, selectable per deck): Sod, Noh and Saltzman at 3 resolutions have
 second-order errors below first-order ones at every resolution, and the
 Taylor-Green vortex converges at order ~2
-([docs/vv_catalog.md](docs/vv_catalog.md)).
+([docs/vv_catalog.md](docs/vv_catalog.md)). **v0.3's gate is met**
+(Task 25): LeBlanc, cylindrical Sedov, Kidder and Guderley converge at both
+orders, second order below first at every resolution, every per-problem
+bound met. The gate's wording is still marked proposed in
+[docs/roadmap.md](docs/roadmap.md) until Luca agrees it. Next: v0.3.5,
+performance on one machine.
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)
@@ -66,10 +71,14 @@ Taylor-Green vortex converges at order ~2
   order too, with smaller errors than first order
 - `scripts/convergence.py`: runs Sod, Noh and Saltzman at 50/100/200 cells,
   LeBlanc at 225/450/900, Sedov at 30/60/120, Kidder at 10/20/40 and
-  Guderley at 50/100
-  (`decks/convergence/`) at both orders,
-  tabulates L1 density errors and rates, checks the v0.2 gate (and
-  LeBlanc's shock position) and plots error against resolution
+  Guderley at 50/100 (and 200 to t = 0.6) (`decks/convergence/`) at both
+  orders, tabulates L1 density errors and rates, checks the v0.2 and v0.3
+  gates and plots error against resolution
+- `scripts/make_report.py`: every V&V table and figure in one command
+  (v0.2, Taylor-Green, v0.3), the expensive runs behind `--expensive`
+  (~2.5 h on 2 cores; ~20 min without). Tables go to
+  `build/report/report.md`, figures to `docs/figures/`, and the dumps are
+  kept and reused while their decks are unchanged
 - LeBlanc shock tube (`decks/leblanc.json`, v0.3): runs at both orders
   through the 1e9 pressure ratio. On a uniform mesh the shock lands
   0.3-0.4 ahead of the exact one at 900 cells: start-up entropy in the few

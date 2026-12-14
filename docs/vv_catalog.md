@@ -62,7 +62,8 @@ first-order run there).
 ### Profiles at 200 cells
 The computed cells over the exact solution, both orders, from
 `scripts/plot_comparison.py` on the 200-cell decks
-(`decks/convergence/*_200.json` with `scheme.order` set to 1 and 2). Each
+(`decks/convergence/*_200.json` with `scheme.order` set to 1 and 2;
+regenerated with every other figure by `scripts/make_report.py`). Each
 slab cell is one point, so a 2D spread shows as a band.
 
 ![Sod profiles](figures/profiles_sod_200.png)
@@ -84,6 +85,87 @@ Saltzman: the band is the 20 rows of the skewed mesh. Just behind the
 shock some rows overshoot in pressure, up to 1.77 at order 1 and 1.56 at
 order 2 (exact 4/3); behind that, both orders keep a spread of about ±5%
 in x-velocity and a few percent in rho between rows.
+
+### Taylor-Green (Task 14; figure Task 25)
+Order 2 unlimited, pressure errors of Georges' thesis Eq. 3.7 at t = 0.5
+and the observed orders, next to the thesis's Table 3.1(b); from
+`make_report.py --expensive` (80 and 160 only with `--expensive`), or
+`scripts/taylor_green_convergence.py --sizes 10 20 40 80 160`:
+
+| Mesh | E_L1 | O_L1 | E_L2 | O_L2 | E_Linf | O_Linf | thesis E_L1 | thesis E_L2 | thesis E_Linf |
+|---|---|---|---|---|---|---|---|---|---|
+| 10x10 | 2.809e-02 |  | 3.978e-02 |  | 1.001e-01 |  | 3.72e-02 | 4.96e-02 | 1.17e-01 |
+| 20x20 | 2.025e-02 | 0.47 | 2.280e-02 | 0.80 | 4.183e-02 | 1.26 | 2.11e-02 | 2.37e-02 | 4.64e-02 |
+| 40x40 | 8.083e-03 | 1.33 | 9.435e-03 | 1.27 | 2.141e-02 | 0.97 | 8.29e-03 | 9.61e-03 | 1.99e-02 |
+| 80x80 | 2.310e-03 | 1.81 | 2.762e-03 | 1.77 | 7.874e-03 | 1.44 | 2.39e-03 | 2.83e-03 | 7.46e-03 |
+| 160x160 | 5.977e-04 | 1.95 | 7.227e-04 | 1.93 | 2.267e-03 | 1.80 | 6.21e-04 | 7.45e-04 | 2.19e-03 |
+
+![Taylor-Green at 160 x 160: mesh, pressure and velocity](figures/profiles_taylor_green_160.png)
+
+At 160 x 160 (`scripts/plot_taylor_green.py --size 160`): the order-2 mesh
+at t = 0.5, each cell coloured by p - p exact (within 2.3e-3, largest in
+the corner cells, squeezed by exp(-pi t)); and the cells within half a
+cell of y = 1/2, whose exact p and v are flat in y there, against x.
+Order 2 lies on the exact profiles; order 1 (L1 pressure 1.49e-2, 25x
+order 2's) sits above the pressure minimum and short of |v| = 1 near the
+walls, its dissipation. The cells are not one row: the vortex carries the
+mesh round.
+
+## v0.3 convergence (Task 25)
+All four v0.3 families at both orders (order 2 with SP-V), from one
+command: `python3 scripts/make_report.py --expensive` (it runs
+`convergence.py`'s families, writes the tables to `build/report/report.md`
+and redraws every figure in `docs/figures/`; ~2.5 h on this 2-core
+machine, the order-2 runs of Guderley 100 and Sedov 120 being ~2 h and
+~1.5 h of CPU each). n is each family's resolution: cells along x
+(LeBlanc; the layered meshes' base n), per side (Sedov), in r (Kidder, n x
+4n) or on r in [0, 2] (Guderley, 3n/2 x 2n/5 on [0, 3]). Every number
+equals the one its task recorded (sections below), so nothing has moved
+since Tasks 19c-24b.
+
+| Problem | n | Order 1 L1 | rate | Order 2 L1 | rate |
+|---|---|---|---|---|---|
+| LeBlanc, uniform (reported) | 225 | 8.864e-02 |  | 4.125e-02 |  |
+| LeBlanc, uniform (reported) | 450 | 6.727e-02 | 0.40 | 3.177e-02 | 0.38 |
+| LeBlanc, uniform (reported) | 900 | 4.527e-02 | 0.57 | 1.871e-02 | 0.76 |
+| LeBlanc, refined layer | 225 | 7.234e-02 |  | 1.270e-02 |  |
+| LeBlanc, refined layer | 450 | 4.437e-02 | 0.71 | 5.728e-03 | 1.15 |
+| LeBlanc, refined layer | 900 | 2.659e-02 | 0.74 | 2.115e-03 | 1.44 |
+| Sedov | 30 | 1.664e-01 |  | 1.043e-01 |  |
+| Sedov | 60 | 1.139e-01 | 0.55 | 4.842e-02 | 1.11 |
+| Sedov | 120 | 5.227e-02 | 1.12 | 1.896e-02 | 1.35 |
+| Kidder | 10 | 6.780e-03 |  | 2.836e-03 |  |
+| Kidder | 20 | 3.842e-03 | 0.82 | 8.276e-04 | 1.78 |
+| Kidder | 40 | 2.090e-03 | 0.88 | 2.315e-04 | 1.84 |
+| Guderley, t = 0.6 | 50 | 9.633e-02 |  | 8.511e-02 |  |
+| Guderley, t = 0.6 | 100 | 5.208e-02 | 0.89 | 4.968e-02 | 0.78 |
+| Guderley, t = 0.6 | 200 | 2.792e-02 | 0.90 | 2.573e-02 | 0.95 |
+| Guderley, t = 0.9 | 50 | 1.828e-01 |  | 1.209e-01 |  |
+| Guderley, t = 0.9 | 100 | 1.041e-01 | 0.81 | 6.155e-02 | 0.97 |
+
+![L1 density error against resolution, v0.3](figures/convergence_v0.3.png)
+
+**The v0.3 gate (`roadmap.md`) passes**, checked by the script on these
+runs:
+1. Every run reaches its final time (Guderley 200's is t = 0.6, as worded
+   in Task 25: 200 to t = 0.9 would take ~31 h of CPU at order 2).
+2. The error falls with resolution at both orders in every family, at
+   both of Guderley's times. Rates on the gated shocked problems: order 1
+   0.55-1.12, order 2 0.78-1.44, above 1 where the start-up error is gone
+   (LeBlanc's layer, Sedov) and the error is the waves' widths; Kidder,
+   smooth, 0.88 and 1.84 (finest pair).
+3. Order 2 below order 1 at every resolution, by 1.05-12.6x: least on
+   Guderley at t = 0.6 (1.05-1.13x; 1.5-1.7x at 0.9), most on LeBlanc's
+   layer (5.7-12.6x); Sedov 1.6-2.8x, Kidder 2.4-9.0x.
+4. At the finest resolution, both orders: LeBlanc's layered shock at 8.006
+   and 7.988 (within 0.1 of 7.975); Sedov's at 0.992 and 0.999 (within
+   0.05 of 1); Kidder's radii within 0.6% and 0.02%, order 2's entropy
+   0.0050 (<= 1e-2), its rate 1.84 above 0.88; Guderley's shock at t =
+   0.6 at 0.2623 and 0.2584 at 100 (within 0.02 of 0.2607; 0.2617 and
+   0.2600 at 200).
+
+Reported, not gated: the uniform LeBlanc meshes' shock (8.383 and 8.311
+at 900, Task 19b) and Kidder's order-1 entropy (0.090 at 40, O(h)).
 
 ## LeBlanc (Task 19)
 Planar shock tube, gamma = 5/3, (rho, eps) = (1, 0.1) for x < 3 and
@@ -489,14 +571,19 @@ Both orders (order 2 with SP-V); n is the cell count on [0, 2] (the mesh
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 50 | 9.633e-02 | | 1.828e-01 | | 0.2617 | 0.0064 | 3519 | 8.511e-02 | | 1.209e-01 | | 0.2556 | 0.0075 | 3930 |
 | 100 | 5.208e-02 | 0.89 | 1.041e-01 | 0.81 | 0.2623 | 0.0035 | 14061 | 4.968e-02 | 0.78 | 6.155e-02 | 0.97 | 0.2584 | 0.0032 | 15044 |
-| 200 | 2.792e-02 | 0.90 | not run | | 0.2617 | 0.0015 | (767 to 0.6) | 2.573e-02 | 0.95 | not run | | 0.2600 | 0.0018 | (1155 to 0.6) |
+| 200 | 2.792e-02 | 0.90 | not run | | 0.2617 | 0.0015 | 767 (to 0.6) | 2.573e-02 | 0.95 | not run | | 0.2600 | 0.0018 | 1155 (to 0.6) |
+
+(The trajectory column is over t = 0.1-0.6; `convergence.py` and
+`make_report.py` report it over 0.1-0.7, where order 1 is furthest off:
+0.0080 and 0.0043 at 50 and 100, order 2 unchanged. Not gated.)
 
 **The finest Guderley mesh is 100** (Luca, 2026-12-12): the 200 runs to
 t = 0.9 would take ~6 h (order 1) and ~31 h (order 2) of CPU (below), and
 were stopped after ~2 h each. Their t = 0.6 states (dumps on the way to
 0.9, bit for bit a run to 0.6) are kept as the 200 row, for the rates at
-0.6; the family in `convergence.py` is 50 and 100, so Guderley has two
-resolutions at t = 0.9, not the gate's three (Task 25 to word). At t = 0.6
+0.6. Since Task 25 the family in `convergence.py` is 50, 100 and 200, 200
+run to t = 0.6 only (~8 and ~46 min of CPU), and the gate reads three
+resolutions at t = 0.6 and two at t = 0.9 (`roadmap.md`). At t = 0.6
 the shock is within 0.002 of exact at every mesh at order 1 and within
 0.006 at order 2; the gate asks 0.02 at the finest, met at 100 (0.2623
 and 0.2584) and at 200 too (0.2617, 0.2600). Order 2 is below order 1 at every resolution, at both times
@@ -553,9 +640,8 @@ at order 2 ~31 h, against the ~15 min budget (Sedov 120 at order 2 was
 
 ![Guderley profiles at t = 0.6 and 0.9, and the shock trajectory](figures/profiles_guderley_100.png)
 
-At 150 x 40 (`scripts/plot_guderley.py --dumps DIR`, DIR from
-`convergence.py --keep-dumps`), the finest mesh;
-the finest mesh. Both orders sit on the exact profiles
+At 150 x 40, the finest mesh to t = 0.9 (`scripts/plot_guderley.py
+--dumps DIR`, DIR from `convergence.py --keep-dumps`). Both orders sit on the exact profiles
 except at the shocks and the start-up rings (r ~ 0.42 at 0.6, ~ 0.14 at
 0.9); order 2 is closer behind the reflected shock (peak 75.5 against
 70.7, exact 77.5) and in the axis pressure. No published 2D figure of

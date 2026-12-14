@@ -19,11 +19,14 @@ reported, and Kidder's: the shell's inner and outer radii within 1% of
 0.45 and 0.5, max |P / rho^gamma - 1| <= 1e-2 at order 2 (order 1's
 reported), the order-2 rate above the order-1 rate (between the two
 finest meshes); and Guderley's converging-shock radius at t = 0.6 within
-0.02 of 0.2607, with order 2 below order 1 at t = 0.6 and at t = 0.9 (the
-shock trajectory over t = 0.1, ..., 0.7 reported, not gated). Optionally
-plots error against resolution. Runs are independent
-and go in parallel (--jobs). Run on demand, not from ctest; the ctest covers
-the cheaper families.
+0.02 of 0.2607 at 100, with order 2 below order 1 at t = 0.6 and at t = 0.9
+(the shock trajectory over t = 0.1, ..., 0.7 reported, not gated; the 200
+mesh runs to t = 0.6 only). Every family's error must fall with resolution
+at both orders (the v0.3 gate's item 2). Optionally plots error against
+resolution. Runs are independent and go in parallel (--jobs). With
+--keep-dumps DIR --reuse, a run whose deck and dump are already in DIR is
+read, not run again (scripts/make_report.py builds on this). Run on demand,
+not from ctest; the ctest covers the cheaper families.
 
 The exact solutions are evaluated here, not interpolated from
 tests/oracle_data/ (sampled every 0.005, too coarse at 200 cells, and the
@@ -40,7 +43,7 @@ Usage:
   python3 scripts/convergence.py [--problems sod noh saltzman leblanc leblanc_layer sedov
                                               kidder guderley]
       [--sizes N ...] [--orders 1 2] [--limiter sp-v] [--jobs 8] [--plot convergence.png]
-      [--markdown] [--hydro-run build/src/app/hydro_run] [--keep-dumps DIR]
+      [--markdown] [--hydro-run build/src/app/hydro_run] [--keep-dumps DIR [--reuse]]
       [--check-oracles]
 """
 import argparse
@@ -222,7 +225,7 @@ RADIAL = {"sedov", "kidder", "guderley"}
 # The rest: --sizes. leblanc_layer's n is the base mesh (cells 9/n away from
 # the layer [2.96, 3], which is refined x64).
 SIZES = {"leblanc": [225, 450, 900], "leblanc_layer": [225, 450, 900],
-         "sedov": [30, 60, 120], "kidder": [10, 20, 40], "guderley": [50, 100]}
+         "sedov": [30, 60, 120], "kidder": [10, 20, 40], "guderley": [50, 100, 200]}
 # Not compared with an oracle file by --check-oracles: leblanc_layer's is
 # leblanc's, sedov's and guderley's exact solutions are their oracle files,
 # kidder has none.
@@ -241,10 +244,11 @@ SEDOV_SHOCK, SEDOV_SHOCK_TOL = 1.0, 0.05
 # of 1 (order 1's is O(h), reported: roadmap.md, reworded after Task 23).
 KIDDER_RADIUS_TOL, KIDDER_ENTROPY_TOL = 0.01, 1e-2
 # Guderley at the finest resolution, 100 (Luca, 2026-12-12: 200 to t = 0.9
-# would take ~6 h and ~31 h of CPU; guderley_200 runs with --sizes 200): the
-# converging-shock radius at t = 0.6 within 0.02 of guderley_shock(0.6) =
-# 0.2607.
+# would take ~6 h and ~31 h of CPU, so 200 runs to t = 0.6 only, for the
+# rates there; Task 25): the converging-shock radius at t = 0.6 within 0.02
+# of guderley_shock(0.6) = 0.2607.
 GUDERLEY_SHOCK_TOL = 0.02
+GUDERLEY_SHORT = {200}
 
 
 def check_oracles():
@@ -359,8 +363,13 @@ def shock_position(dump, level=2.5e-3):
     return x0 + (r0 - level) / (r0 - r1) * (x1 - x0)
 
 
-def run_one(hydro_run, problem, n, order, work, limiter="sp-v"):
+def run_one(hydro_run, problem, n, order, work, limiter="sp-v", reuse=False):
+    work = pathlib.Path(work).resolve()  # the deck's dump paths, the same from any cwd
     deck = json.loads((DECKS / f"{problem}_{n}.json").read_text())
+    if problem == "guderley" and n in GUDERLEY_SHORT:
+        deck["time"]["t_end"] = GUDERLEY_TIMES[0]
+        deck["output"]["dumps"] = [d for d in deck["output"]["dumps"]
+                                   if d["t"] < GUDERLEY_TIMES[0]]
     deck.setdefault("scheme", {})["order"] = order
     if order == 2:
         deck["scheme"]["limiter"] = limiter
@@ -373,13 +382,19 @@ def run_one(hydro_run, problem, n, order, work, limiter="sp-v"):
         initial["radial_profile"] = str((DECKS / initial["radial_profile"]).resolve())
     for d in deck.get("output", {}).get("dumps", []):
         d["path"] = str(work / f"{problem}_{n}_o{order}_t{d['t']}_dump.json")
-    deck_path.write_text(json.dumps(deck))
-    start = time.time()
-    proc = subprocess.run([str(hydro_run), str(deck_path), str(dump_path)],
-                          capture_output=True, text=True)
-    elapsed = time.time() - start
-    if proc.returncode != 0:
-        return {"error": proc.stderr.strip() or proc.stdout.strip(), "time": elapsed}
+    text = json.dumps(deck)
+    if (reuse and dump_path.exists() and deck_path.exists()
+            and deck_path.read_text() == text):
+        elapsed = None  # the dump of an earlier run of this very deck
+    else:
+        dump_path.unlink(missing_ok=True)
+        deck_path.write_text(text)
+        start = time.time()
+        proc = subprocess.run([str(hydro_run), str(deck_path), str(dump_path)],
+                              capture_output=True, text=True)
+        elapsed = time.time() - start
+        if proc.returncode != 0:
+            return {"error": proc.stderr.strip() or proc.stdout.strip(), "time": elapsed}
     dump = json.loads(dump_path.read_text())
     l1 = radial_l1_density_error if problem in RADIAL else l1_density_error
     result = {"l1": l1(dump, EXACT[problem]), "steps": dump["steps"], "time": elapsed}
@@ -393,24 +408,212 @@ def run_one(hydro_run, problem, n, order, work, limiter="sp-v"):
         result["radii"] = shell_radii(dump, n)
         result["entropy"] = entropy_error(dump, KIDDER_GAMMA)
     if problem == "guderley":
-        # The final dump is t = 0.9; the rest are the intermediate dumps.
+        # The final dump is t = 0.9 (0.6 on GUDERLEY_SHORT meshes); the rest
+        # are the intermediate dumps.
         dumps = {d["t"]: json.loads(pathlib.Path(d["path"]).read_text())
                  for d in deck["output"]["dumps"]}
         dumps[deck["time"]["t_end"]] = dump
-        l1s = [radial_l1_density_error(dumps[t], lambda r, t=t: guderley_exact(r, t),
-                                       GUDERLEY_WINDOW) for t in GUDERLEY_TIMES]
-        result["l1"], result["l1_late"] = l1s
+        early, late = GUDERLEY_TIMES
+        result["l1"] = radial_l1_density_error(
+            dumps[early], lambda r: guderley_exact(r, early), GUDERLEY_WINDOW)
         n_r = deck["mesh"]["cells"][0]
         shocks = {t: ray_shock_radii(dumps[t], n_r, GUDERLEY_SHOCK_LEVEL)
-                  for t in GUDERLEY_TRAJECTORY}
-        result["shock"] = sum(shocks[0.6]) / len(shocks[0.6])
-        result["shock_spread"] = max(shocks[0.6]) - min(shocks[0.6])
+                  for t in GUDERLEY_TRAJECTORY if t in dumps}
+        result["shock"] = sum(shocks[early]) / len(shocks[early])
+        result["shock_spread"] = max(shocks[early]) - min(shocks[early])
         result["trajectory"] = max(abs(sum(s) / len(s) - guderley_shock(t))
                                    for t, s in shocks.items())
-        late = dumps[deck["time"]["t_end"]]
-        result["peak"] = max(late["cells"]["density"])
-        result["spread"] = ring_spread(late, n_r)
+        if late in dumps:
+            result["l1_late"] = radial_l1_density_error(
+                dumps[late], lambda r: guderley_exact(r, late), GUDERLEY_WINDOW)
+            result["peak"] = max(dumps[late]["cells"]["density"])
+            result["spread"] = ring_spread(dumps[late], n_r)
     return result
+
+
+# Display names and the resolution each family's n counts.
+NAMES = {"sod": "Sod", "noh": "Noh", "saltzman": "Saltzman", "leblanc": "LeBlanc, uniform",
+         "leblanc_layer": "LeBlanc, refined layer", "sedov": "Sedov", "kidder": "Kidder",
+         "guderley": "Guderley"}
+RESOLUTION = {"leblanc_layer": "base cells", "sedov": "cells per side", "kidder": "cells in r",
+              "guderley": "cells on r in [0, 2]"}
+
+
+def error_keys(problem):
+    """The errors a family is gated on: Guderley's at t = 0.6 and 0.9."""
+    return ("l1", "l1_late") if problem == "guderley" else ("l1",)
+
+
+def key_label(problem, key):
+    if problem != "guderley":
+        return NAMES[problem]
+    return f"{NAMES[problem]}, t = {GUDERLEY_TIMES[key == 'l1_late']}"
+
+
+def cost(problem, n, order):
+    """A rough relative cost of one run, for the order they start in: cells
+    times steps, the steps ~n (Guderley's ~n^2 after the collapse, Task 24),
+    order 2 ~2-4x."""
+    c = n ** 2 if problem in ("sod", "noh", "leblanc", "leblanc_layer") else n ** 3
+    if problem == "guderley" and n not in GUDERLEY_SHORT:
+        c *= n / 25
+    return c * order
+
+
+def run_all(hydro_run, problems, sizes, orders, work, limiter="sp-v", jobs=8, reuse=False):
+    """{(problem, n, order): run_one's result} for every run, in parallel."""
+    keys = [(p, n, o) for p in problems for n in sizes[p] for o in orders]
+    results = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        # Costliest runs first, so they don't finish last.
+        order = sorted(keys, key=lambda k: -cost(*k))
+        futures = {pool.submit(run_one, hydro_run, *k, work, limiter, reuse): k
+                   for k in order}
+        for future in concurrent.futures.as_completed(futures):
+            results[futures[future]] = future.result()
+    return results
+
+
+def rate(results, problem, sizes, i, order, key):
+    """The observed rate of key between sizes i - 1 and i, or None."""
+    if i == 0:
+        return None
+    e0 = results[(problem, sizes[i - 1], order)].get(key)
+    e1 = results[(problem, sizes[i], order)].get(key)
+    if e0 is None or e1 is None:
+        return None
+    return math.log(e0 / e1) / math.log(sizes[i] / sizes[i - 1])
+
+
+def table(results, problems, sizes, orders, markdown=False):
+    """The L1 errors and rates, one line per run (Markdown: a table, a row
+    per family, error and resolution)."""
+    lines = []
+    if markdown:
+        lines.append("| Problem | n | " + " | ".join(f"Order {o} L1 | rate" for o in orders)
+                     + " |")
+        lines.append("|---|---|" + "---|---|" * len(orders))
+        for problem in problems:
+            for key in error_keys(problem):
+                for i, n in enumerate(sizes[problem]):
+                    if key == "l1_late" and n in GUDERLEY_SHORT:
+                        continue  # run to t = 0.6 only
+                    cols = []
+                    for o in orders:
+                        r = results[(problem, n, o)]
+                        if "error" in r:
+                            cols.append("FAILED | ")
+                        elif key not in r:
+                            cols.append("not run | ")
+                        else:
+                            q = rate(results, problem, sizes[problem], i, o, key)
+                            cols.append(f"{r[key]:.3e} | {'' if q is None else f'{q:.2f}'}")
+                    lines.append(f"| {key_label(problem, key)} | {n} | " + " | ".join(cols)
+                                 + " |")
+        return lines
+    for problem in problems:
+        lines.append(f"{problem}: L1 density error (rate), steps, time")
+        for i, n in enumerate(sizes[problem]):
+            cols = []
+            for o in orders:
+                r = results[(problem, n, o)]
+                if "l1" not in r:
+                    cols.append(f"order {o}: FAILED, {r['error'].splitlines()[-1][:80]}")
+                    continue
+                q = rate(results, problem, sizes[problem], i, o, "l1")
+                extra = f", shock {r['shock']:.4f}" if "shock" in r else ""
+                if "spread" in r and problem != "guderley":
+                    extra += f", peak rho {r['peak']:.3f}, spread {r['spread']:.3f}"
+                if "radii" in r:
+                    extra += (f", radii {r['radii'][0]:.5f} {r['radii'][1]:.5f}, "
+                              f"entropy {r['entropy']:.2e}")
+                if problem == "guderley":
+                    extra = (f", shock at 0.6 {r['shock']:.4f} (rays {r['shock_spread']:.1e} "
+                             f"apart, trajectory within {r['trajectory']:.4f})")
+                    if "l1_late" in r:
+                        q_late = rate(results, problem, sizes[problem], i, o, "l1_late")
+                        extra = (f", L1 at 0.9 {r['l1_late']:.3e} "
+                                 f"({'-' if q_late is None else f'{q_late:.2f}'}){extra}, "
+                                 f"peak rho at 0.9 {r['peak']:.2f}, spread {r['spread']:.2f}")
+                    else:
+                        extra = ", to t = 0.6 only" + extra
+                took = "" if r["time"] is None else f" {r['time']:.1f} s"
+                cols.append(f"order {o}: {r['l1']:.3e} ({'-' if q is None else f'{q:.2f}'}), "
+                            f"{r['steps']} steps{took}{extra}")
+            lines.append(f"  {n:>4}  " + "   ".join(cols))
+    return lines
+
+
+def check_gate(results, problems, sizes, orders):
+    """The v0.2 and v0.3 gates (roadmap.md) on these runs: (passed, the
+    failures and the reported misses, one line each)."""
+    ok, notes = True, []
+
+    def fail(message, gated=True):
+        nonlocal ok
+        ok = ok and not gated
+        notes.append(("gate: " if gated else "reported, not gated: ") + message)
+
+    for problem in problems:
+        ns = sizes[problem]
+        for n in ns:
+            for o in orders:
+                if "error" in results[(problem, n, o)]:
+                    fail(f"{problem} at {n}, order {o} did not reach its final time")
+        for key in error_keys(problem):
+            for o in orders:  # item 2: the error falls with resolution
+                pts = [(n, results[(problem, n, o)].get(key)) for n in ns]
+                pts = [(n, e) for n, e in pts if e is not None]
+                for (n0, e0), (n1, e1) in zip(pts, pts[1:]):
+                    if not e1 < e0:
+                        fail(f"{key_label(problem, key)}, order {o}: L1 {e1:.3e} at {n1} not "
+                             f"below {e0:.3e} at {n0}")
+            if 1 in orders and 2 in orders:
+                for n in ns:
+                    e1, e2 = (results[(problem, n, o)].get(key) for o in (1, 2))
+                    if e1 is None and e2 is None and key == "l1_late" and n in GUDERLEY_SHORT:
+                        continue  # run to t = 0.6 only
+                    if e1 is None or e2 is None or not e2 < e1:
+                        fail(f"{key_label(problem, key)} at {n}: order 2 not below order 1")
+        finest = ns[-1]
+        if problem.startswith("leblanc"):
+            for o in orders:
+                shock = results[(problem, finest, o)].get("shock")
+                if shock is None or abs(shock - LEBLANC_SHOCK) > LEBLANC_SHOCK_TOL:
+                    fail(f"{problem} at {finest}, order {o}: shock at {shock}, not within "
+                         f"{LEBLANC_SHOCK_TOL} of {LEBLANC_SHOCK}", problem in GATED_SHOCK)
+        if problem == "sedov":
+            for o in orders:
+                shock = results[(problem, finest, o)].get("shock")
+                if shock is None or abs(shock - SEDOV_SHOCK) > SEDOV_SHOCK_TOL:
+                    fail(f"sedov at {finest}, order {o}: shock at {shock}, not within "
+                         f"{SEDOV_SHOCK_TOL} of {SEDOV_SHOCK}")
+        if problem == "kidder":
+            h = kidder_h(KIDDER_TAU1)
+            for o in orders:
+                r = results[(problem, finest, o)]
+                for name, got, want in zip(("inner", "outer"), r.get("radii", (None, None)),
+                                           (h * KIDDER_R[0], h * KIDDER_R[1])):
+                    if got is None or abs(got / want - 1.0) > KIDDER_RADIUS_TOL:
+                        fail(f"kidder at {finest}, order {o}: {name} radius {got}, not within "
+                             f"{KIDDER_RADIUS_TOL:.0%} of {want}")
+                entropy = r.get("entropy")
+                if entropy is None or entropy > KIDDER_ENTROPY_TOL:
+                    fail(f"kidder at {finest}, order {o}: max |P / rho^gamma - 1| = {entropy}, "
+                         f"above {KIDDER_ENTROPY_TOL}", o == 2)
+            if 1 in orders and 2 in orders and len(ns) > 1:
+                rates = [rate(results, problem, ns, len(ns) - 1, o, "l1") for o in (1, 2)]
+                if None in rates or not rates[1] > rates[0]:
+                    fail(f"kidder {ns[-2]} -> {ns[-1]}: order-2 rate {rates[1]} not above the "
+                         f"order-1 rate {rates[0]}")
+        if problem == "guderley":
+            full = [n for n in ns if n not in GUDERLEY_SHORT]
+            for o in orders if full else ():
+                shock = results[(problem, full[-1], o)].get("shock")
+                if shock is None or abs(shock - guderley_shock(0.6)) > GUDERLEY_SHOCK_TOL:
+                    fail(f"guderley at {full[-1]}, order {o}: shock at 0.6 at {shock}, not "
+                         f"within {GUDERLEY_SHOCK_TOL} of {guderley_shock(0.6):.4f}")
+    return ok, notes
 
 
 def plot(results, problems, sizes, orders, path):
@@ -420,21 +623,31 @@ def plot(results, problems, sizes, orders, path):
     from matplotlib.ticker import FuncFormatter, LogLocator, NullLocator
 
     # Reference palette (dataviz skill), light mode: categorical slots 1-2,
-    # recessive axes and grid, text in ink tokens.
+    # recessive axes and grid, text in ink tokens. Guderley's t = 0.9 dashed.
     colors = {1: "#2a78d6", 2: "#eb6834"}
     markers = {1: "o", 2: "s"}
     ink, muted, grid, surface = "#0b0b0b", "#898781", "#e1e0d9", "#fcfcfb"
-    fig, axes = plt.subplots(1, len(problems), figsize=(4.2 * len(problems), 3.6),
+    columns = min(len(problems), 4)
+    rows = -(-len(problems) // columns)
+    fig, axes = plt.subplots(rows, columns, figsize=(4.2 * columns, 3.6 * rows),
                              facecolor=surface, squeeze=False)
-    for ax, problem in zip(axes[0], problems):
+    for ax in axes.flat[len(problems):]:
+        ax.set_visible(False)
+    for ax, problem in zip(axes.flat, problems):
         ax.set_facecolor(surface)
-        for order in orders:
-            pts = [(n, results[(problem, n, order)]["l1"]) for n in sizes[problem]
-                   if "l1" in results[(problem, n, order)]]
-            if not pts:
-                continue
-            ax.plot(*zip(*pts), color=colors[order], marker=markers[order],
-                    markersize=8, linewidth=2, label=f"order {order}")
+        for key in error_keys(problem):
+            for order in orders:
+                pts = [(n, results[(problem, n, order)][key]) for n in sizes[problem]
+                       if key in results[(problem, n, order)]]
+                if not pts:
+                    continue
+                label = f"order {order}"
+                if problem == "guderley":
+                    label += f", t = {GUDERLEY_TIMES[key == 'l1_late']}"
+                ax.plot(*zip(*pts), color=colors[order], marker=markers[order],
+                        markersize=7, linewidth=2, linestyle="--" if key == "l1_late" else "-",
+                        markerfacecolor=colors[order] if key == "l1" else surface,
+                        label=label)
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_xticks(sizes[problem])
@@ -443,16 +656,18 @@ def plot(results, problems, sizes, orders, path):
         ax.yaxis.set_major_locator(LogLocator(subs=(1.0, 2.0, 5.0)))
         ax.yaxis.set_minor_locator(NullLocator())
         ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
-        ax.set_title(problem.capitalize(), color=ink, fontsize=11, loc="left")
-        ax.set_xlabel("cells along the flow", color=muted)
+        ax.set_title(NAMES[problem], color=ink, fontsize=11, loc="left")
+        ax.set_xlabel(RESOLUTION.get(problem, "cells along the flow"), color=muted)
         ax.grid(True, color=grid, linewidth=0.8)
         ax.tick_params(colors=muted)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
         for side in ("left", "bottom"):
             ax.spines[side].set_color(muted)
-    axes[0][0].set_ylabel("L1 density error", color=muted)
-    axes[0][-1].legend(frameon=False, labelcolor=ink)
+        if problem == "guderley" or ax is axes.flat[min(len(problems), columns) - 1]:
+            ax.legend(frameon=False, labelcolor=ink, fontsize=8 if problem == "guderley" else 10)
+    for row in axes:
+        row[0].set_ylabel("L1 density error", color=muted)
     fig.tight_layout()
     fig.savefig(path, dpi=150, facecolor=surface)
     print(f"wrote {path}")
@@ -464,7 +679,8 @@ def main():
                         default=list(EXACT))
     parser.add_argument("--sizes", type=int, nargs="+", default=None,
                         help="cells along the flow (default 50 100 200, LeBlanc 225 450 900, "
-                             "Sedov 30 60 120, Kidder 10 20 40 in r; Guderley 50 100 on [0, 2])")
+                             "Sedov 30 60 120, Kidder 10 20 40 in r; Guderley 50 100 200 on "
+                             "[0, 2], 200 to t = 0.6 only)")
     parser.add_argument("--orders", type=int, nargs="+", choices=[1, 2], default=[1, 2])
     parser.add_argument("--limiter", choices=["sp-v", "none"], default="sp-v",
                         help="order 2's limiter (default sp-v, the gate's)")
@@ -478,132 +694,32 @@ def main():
     parser.add_argument("--keep-dumps", type=pathlib.Path, default=None,
                         help="write the decks and dumps here (<problem>_<n>_o<order>_dump.json) "
                              "instead of a temporary directory, e.g. for plot_comparison.py")
+    parser.add_argument("--reuse", action="store_true",
+                        help="with --keep-dumps: read the dump of a run whose deck is "
+                             "unchanged there instead of running it again")
     parser.add_argument("--check-oracles", action="store_true",
                         help="compare the exact solutions with tests/oracle_data and exit")
     args = parser.parse_args()
     if args.check_oracles:
         check_oracles()
         return
+    if args.reuse and args.keep_dumps is None:
+        parser.error("--reuse needs --keep-dumps")
 
     sizes = {p: args.sizes or SIZES.get(p, [50, 100, 200]) for p in args.problems}
-    keys = [(p, n, o) for p in args.problems for n in sizes[p] for o in args.orders]
-    results = {}
-    with tempfile.TemporaryDirectory() as tmp, \
-            concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        # Largest runs first, so they don't finish last.
-        order = sorted(keys, key=lambda k: -(k[1] ** 2 * k[2]))
+    with tempfile.TemporaryDirectory() as tmp:
         work = args.keep_dumps or pathlib.Path(tmp)
         work.mkdir(parents=True, exist_ok=True)
-        futures = {pool.submit(run_one, args.hydro_run, *k, work, args.limiter): k
-                   for k in order}
-        for future in concurrent.futures.as_completed(futures):
-            results[futures[future]] = future.result()
-
-    gate_ok = True
-    if args.markdown:
-        print("| Problem | Cells | " + " | ".join(
-            f"Order {o} L1 | rate" for o in args.orders) + " |")
-        print("|---|---|" + "---|---|" * len(args.orders))
-    for problem in args.problems:
-        if not args.markdown:
-            print(f"{problem}: L1 density error (rate), steps, time")
-        for i, n in enumerate(sizes[problem]):
-            cols = []
-            for o in args.orders:
-                r = results[(problem, n, o)]
-                if "l1" not in r:
-                    cols.append(("FAILED", "", r["error"].splitlines()[-1][:80]))
-                    gate_ok = False
-                    continue
-                rate = ""
-                prev = results[(problem, sizes[problem][i - 1], o)] if i else None
-                if prev and "l1" in prev:
-                    rate = f"{math.log(prev['l1'] / r['l1']) / math.log(n / sizes[problem][i - 1]):.2f}"
-                extra = f", shock {r['shock']:.4f}" if "shock" in r else ""
-                if "spread" in r:
-                    extra += f", peak rho {r['peak']:.3f}, spread {r['spread']:.3f}"
-                if "radii" in r:
-                    extra += (f", radii {r['radii'][0]:.5f} {r['radii'][1]:.5f}, "
-                              f"entropy {r['entropy']:.2e}")
-                if "l1_late" in r:
-                    extra = (f", L1 at 0.9 {r['l1_late']:.3e}, shock at 0.6 {r['shock']:.4f} "
-                             f"(rays {r['shock_spread']:.1e} apart, trajectory within "
-                             f"{r['trajectory']:.4f}), peak rho at 0.9 {r['peak']:.2f}, "
-                             f"spread {r['spread']:.2f}")
-                cols.append((f"{r['l1']:.3e}", rate,
-                             f"{r['steps']} steps {r['time']:.1f} s{extra}"))
-            if args.markdown:
-                print(f"| {problem} | {n} | " + " | ".join(f"{c[0]} | {c[1]}" for c in cols) + " |")
-            else:
-                print(f"  {n:>4}  " + "   ".join(
-                    f"order {o}: {c[0]} ({c[1] or '-'}), {c[2]}"
-                    for o, c in zip(args.orders, cols)))
-            if 1 in args.orders and 2 in args.orders:
-                for key in ("l1", "l1_late") if problem == "guderley" else ("l1",):
-                    e1, e2 = (results[(problem, n, o)].get(key) for o in (1, 2))
-                    if e1 is None or e2 is None or not e2 < e1:
-                        gate_ok = False
-                        print(f"  gate: {problem} at {n}: order 2 not below order 1 ({key})")
-        if problem.startswith("leblanc"):
-            finest = sizes[problem][-1]
-            for o in args.orders:
-                shock = results[(problem, finest, o)].get("shock")
-                if shock is None or abs(shock - LEBLANC_SHOCK) > LEBLANC_SHOCK_TOL:
-                    gated = problem in GATED_SHOCK
-                    gate_ok = gate_ok and not gated
-                    print(f"  {'gate' if gated else 'reported, not gated'}: {problem} at "
-                          f"{finest}, order {o}: shock at {shock}, not within "
-                          f"{LEBLANC_SHOCK_TOL} of {LEBLANC_SHOCK}")
-        if problem == "sedov":
-            finest = sizes[problem][-1]
-            for o in args.orders:
-                shock = results[(problem, finest, o)].get("shock")
-                if shock is None or abs(shock - SEDOV_SHOCK) > SEDOV_SHOCK_TOL:
-                    gate_ok = False
-                    print(f"  gate: sedov at {finest}, order {o}: shock at {shock}, not "
-                          f"within {SEDOV_SHOCK_TOL} of {SEDOV_SHOCK}")
-        if problem == "kidder":
-            finest = sizes[problem][-1]
-            h = kidder_h(KIDDER_TAU1)
-            for o in args.orders:
-                r = results[(problem, finest, o)]
-                for name, got, want in zip(("inner", "outer"), r.get("radii", (None, None)),
-                                           (h * KIDDER_R[0], h * KIDDER_R[1])):
-                    if got is None or abs(got / want - 1.0) > KIDDER_RADIUS_TOL:
-                        gate_ok = False
-                        print(f"  gate: kidder at {finest}, order {o}: {name} radius {got}, "
-                              f"not within {KIDDER_RADIUS_TOL:.0%} of {want}")
-                entropy = r.get("entropy")
-                if entropy is None or entropy > KIDDER_ENTROPY_TOL:
-                    gated = o == 2
-                    gate_ok = gate_ok and not gated
-                    print(f"  {'gate' if gated else 'reported, not gated'}: kidder at {finest}, "
-                          f"order {o}: max |P / rho^gamma - 1| = {entropy}, above "
-                          f"{KIDDER_ENTROPY_TOL}")
-            if 1 in args.orders and 2 in args.orders and len(sizes[problem]) > 1:
-                coarse, fine = sizes[problem][-2:]
-                rates = []
-                for o in (1, 2):
-                    e0 = results[(problem, coarse, o)].get("l1")
-                    e1 = results[(problem, fine, o)].get("l1")
-                    rates.append(math.log(e0 / e1) / math.log(fine / coarse)
-                                 if e0 and e1 else None)
-                if None in rates or not rates[1] > rates[0]:
-                    gate_ok = False
-                    print(f"  gate: kidder {coarse} -> {fine}: order-2 rate {rates[1]} not above "
-                          f"the order-1 rate {rates[0]}")
-        if problem == "guderley":
-            finest = sizes[problem][-1]
-            for o in args.orders:
-                shock = results[(problem, finest, o)].get("shock")
-                if shock is None or abs(shock - guderley_shock(0.6)) > GUDERLEY_SHOCK_TOL:
-                    gate_ok = False
-                    print(f"  gate: guderley at {finest}, order {o}: shock at 0.6 at {shock}, "
-                          f"not within {GUDERLEY_SHOCK_TOL} of {guderley_shock(0.6):.4f}")
+        results = run_all(args.hydro_run, args.problems, sizes, args.orders, work,
+                          args.limiter, args.jobs, args.reuse)
+    print("\n".join(table(results, args.problems, sizes, args.orders, args.markdown)))
+    gate_ok, notes = check_gate(results, args.problems, sizes, args.orders)
+    for note in notes:
+        print("  " + note)
     if 1 in args.orders and 2 in args.orders:
-        print("gate (order 2 below order 1 everywhere, LeBlanc layer, Sedov and Guderley shock "
-              "bounds, Kidder radii, order-2 entropy and rates):",
-              "PASS" if gate_ok else "FAIL")
+        print("gate (every run to its final time, errors falling, order 2 below order 1 "
+              "everywhere, LeBlanc layer, Sedov and Guderley shock bounds, Kidder radii, "
+              "order-2 entropy and rates):", "PASS" if gate_ok else "FAIL")
     if args.plot:
         plot(results, args.problems, sizes, args.orders, args.plot)
     sys.exit(0 if gate_ok else 1)

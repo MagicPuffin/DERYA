@@ -10,12 +10,14 @@ gradients, unlimited). The deck's constants (density, c1, c2) and scheme
 are used as they are, except for --order and --limiter. Run on demand, not
 from ctest (ctest covers 10x10 to 40x40): at order 2, optimized, 80x80
 takes ~3 min and 160x160 ~18 min (4x the cells, 2x the steps; Task 18);
-320x320 (~3 h) has not been run.
+320x320 (~3 h) has not been run. With --workdir DIR --reuse, a run whose
+deck and dump are already in DIR is read, not run again (as convergence.py;
+scripts/make_report.py builds on this).
 
 Usage:
   python3 scripts/taylor_green_convergence.py [--sizes 10 20 40 80]
       [--order 2] [--limiter none] [--hydro-run build/src/app/hydro_run]
-      [--workdir DIR]
+      [--workdir DIR [--reuse]]
 """
 import argparse
 import json
@@ -57,6 +59,48 @@ def errors(dump, tg):
     return l1 / volume, math.sqrt(l2 / volume), linf
 
 
+def run_one(hydro_run, base, n, order, limiter, work, reuse=False):
+    """(dump, seconds) of base on n x n x 1 at this order and limiter; the
+    seconds None for a dump reused from work."""
+    deck = json.loads(json.dumps(base))
+    deck["mesh"]["cells"] = [n, n, 1]
+    deck.setdefault("scheme", {})
+    deck["scheme"]["order"] = order
+    deck["scheme"]["limiter"] = limiter
+    deck.setdefault("output", {})["log_every"] = 0
+    name = f"taylor_green_{n}_o{order}_{limiter}"
+    deck_path, dump_path = work / f"{name}.json", work / f"{name}_dump.json"
+    text = json.dumps(deck, indent=2)
+    if reuse and dump_path.exists() and deck_path.exists() and deck_path.read_text() == text:
+        return json.loads(dump_path.read_text()), None
+    dump_path.unlink(missing_ok=True)
+    deck_path.write_text(text)
+    start = time.time()
+    subprocess.run([str(hydro_run), str(deck_path), str(dump_path)],
+                   check=True, stdout=subprocess.DEVNULL)
+    return json.loads(dump_path.read_text()), time.time() - start
+
+
+def constants(base):
+    """The deck's Taylor-Green constants, with their defaults."""
+    tg = {"density": 1.0, "c1": 1.0, "c2": 1.0}
+    tg.update(base["initial"]["taylor_green"])
+    return tg
+
+
+def rows(dumps, tg):
+    """[(n, steps, (E_L1, E_L2, E_Linf), (O_L1, O_L2, O_Linf) or Nones)] of
+    {n: dump}, in increasing n."""
+    out, previous, previous_n = [], None, None
+    for n in sorted(dumps):
+        e = errors(dumps[n], tg)
+        rates = ([math.log(a / b) / math.log(n / previous_n)
+                  for a, b in zip(previous, e)] if previous else [None] * 3)
+        out.append((n, dumps[n]["steps"], e, rates))
+        previous, previous_n = e, n
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--sizes", type=int, nargs="+", default=[10, 20, 40, 80])
@@ -69,11 +113,15 @@ def main():
     parser.add_argument("--workdir", type=pathlib.Path, default=None,
                         help="where decks and dumps go (default: a temporary "
                              "directory, removed at the end)")
+    parser.add_argument("--reuse", action="store_true",
+                        help="with --workdir: read the dump of a run whose deck is "
+                             "unchanged there instead of running it again")
     args = parser.parse_args()
+    if args.reuse and args.workdir is None:
+        parser.error("--reuse needs --workdir")
 
     base = json.loads(args.deck.read_text())
-    tg = {"density": 1.0, "c1": 1.0, "c2": 1.0}
-    tg.update(base["initial"]["taylor_green"])
+    tg = constants(base)
     with tempfile.TemporaryDirectory() as tmp:
         work = args.workdir or pathlib.Path(tmp)
         work.mkdir(parents=True, exist_ok=True)
@@ -82,32 +130,17 @@ def main():
         print(f"{'mesh':>9} {'steps':>6} {'time':>7}  "
               f"{'E_L1':>9} {'O_L1':>5}  {'E_L2':>9} {'O_L2':>5}  "
               f"{'E_Linf':>9} {'O_Linf':>6}  | thesis E_L1, E_L2, E_Linf")
-        previous, previous_n = None, None
+        dumps = {}
         for n in args.sizes:
-            deck = json.loads(json.dumps(base))
-            deck["mesh"]["cells"] = [n, n, 1]
-            deck.setdefault("scheme", {})
-            deck["scheme"]["order"] = args.order
-            deck["scheme"]["limiter"] = args.limiter
-            deck.setdefault("output", {})["log_every"] = 0
-            deck_path = work / f"taylor_green_{n}.json"
-            dump_path = work / f"taylor_green_{n}_dump.json"
-            deck_path.write_text(json.dumps(deck, indent=2))
-            start = time.time()
-            subprocess.run([str(args.hydro_run), str(deck_path), str(dump_path)],
-                           check=True, stdout=subprocess.DEVNULL)
-            elapsed = time.time() - start
-            dump = json.loads(dump_path.read_text())
-            e = errors(dump, tg)
-            rates = ([math.log(a / b) / math.log(n / previous_n)
-                      for a, b in zip(previous, e)] if previous else [None] * 3)
+            dumps[n], elapsed = run_one(args.hydro_run, base, n, args.order, args.limiter,
+                                        work, args.reuse)
+            steps, e, rates = next(r[1:] for r in rows(dumps, tg) if r[0] == n)
             cols = "  ".join(f"{err:9.3e} {'' if r is None else f'{r:.2f}':>5}"
                              for err, r in zip(e, rates))
             ref = THESIS.get(n)
             ref_text = ", ".join(f"{x:.2e}" for x in ref) if ref else "-"
-            print(f"{n:>4}x{n:<4} {dump['steps']:>6} {elapsed:6.1f}s  {cols}  | {ref_text}",
-                  flush=True)
-            previous, previous_n = e, n
+            took = "-" if elapsed is None else f"{elapsed:.1f}s"
+            print(f"{n:>4}x{n:<4} {steps:>6} {took:>7}  {cols}  | {ref_text}", flush=True)
 
 
 if __name__ == "__main__":
