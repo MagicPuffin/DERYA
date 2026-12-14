@@ -24,8 +24,10 @@ Taylor-Green vortex converges at order ~2
 (Task 25): LeBlanc, cylindrical Sedov, Kidder and Guderley converge at both
 orders, second order below first at every resolution, every per-problem
 bound met. The gate's wording is still marked proposed in
-[docs/roadmap.md](docs/roadmap.md) until Luca agrees it. Next: v0.3.5,
-performance on one machine.
+[docs/roadmap.md](docs/roadmap.md) until Luca agrees it. **v0.3.5 in
+progress** (performance on one machine): gate agreed, baseline recorded
+(Task 26); `scripts/benchmark.py` times a fixed deck set and checks every
+dump bit-identical to the pre-v0.3.5 build.
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)

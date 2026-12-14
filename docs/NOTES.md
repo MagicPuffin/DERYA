@@ -116,3 +116,96 @@ the meshes hydro_run cannot afford. Full table and reasoning in
 Open: the gate's LeBlanc bound cannot be met on the uniform 900-cell mesh;
 change the setup (a refined layer at the contact, needs a graded-mesh deck
 key) or the bound. Luca's decision (`backlog.md` Task 19b).
+
+## Task 26 — benchmark baseline and the step's profile (2026-12-14)
+
+Gate agreed with Luca (`roadmap.md`, "v0.3.5 and parallelism"): every
+benchmark dump bit-identical to the reference written here, at 1, 2 and 4
+threads and without OpenMP; Sedov 120 at order 2 within ~15 min of wall
+time at the best thread count.
+
+**Benchmark** (`scripts/benchmark.py`; reference
+`tests/reference_dumps/hashes.json`, from the build at 5f52304,
+RelWithDebInfo, i7-7500U, alone but for a desktop). Best of 3, serial;
+every deck gave the same hashes in all 3 repeats. A gprof build gives the
+same Sedov hash, so the instrumentation changes nothing either.
+
+| Deck | Cells | Steps | Wall s | Per cell-step | Peak RSS MB |
+|---|---|---|---|---|---|
+| sod_200_o1 | 800 | 426 | 3.20 | 9.4 us | 18.8 |
+| sod_200_o2 | 800 | 427 | 14.13 | 41 us | 18.8 |
+| noh_200_o1 | 200 | 1532 | 4.54 | 15 us | 18.8 |
+| noh_200_o2 | 200 | 1836 | 19.57 | 53 us | 18.8 |
+| sedov_60_o2 | 3600 | 1616 | 332.2 | 57 us | 21.9 |
+| kidder_20_o2 | 1600 | 456 | 29.13 | 40 us | 22.0 |
+| guderley_50_o2 (t = 0.6) | 1500 | 284 | 24.00 | 56 us | 22.0 |
+| taylor_green_80_o2 | 6400 | 562 | 137.7 | 38 us | 24.9 |
+
+~9.4 min per repeat. Noise: the same build, one repeat, ran 6% slower
+(speedup 0.94 on Sod and Guderley), so a speedup under ~1.05 is not a
+measurement; use the default 3 repeats. The peak RSS is the executable's ~18 MB floor plus
+a few MB: these meshes are too small to measure memory per cell (Task 18's
+~3.4 KB/cell was at 160x160 and up), so Task 28 needs a larger deck for
+that (e.g. Taylor-Green 160, ~18 min) on top of this set.
+
+**Profile** (gprof, `-pg` on the RelWithDebInfo flags, in a scratchpad
+build; `perf` is blocked here, `perf_event_paranoid` = 4). Shares of the
+run, inclusive of callees where marked. gprof's per-call counter inflates
+functions called hundreds of millions of times (`solve_nodal_velocity`,
+`tangential`), so their shares are upper bounds.
+
+| Part | Sedov 60 o2 | Kidder 20 o2 | Sod 200 o1 |
+|---|---|---|---|
+| **nodal solves (inclusive)** | **87.6%** | **84.8%** | **79.1%** |
+| of which `assemble_nodal_system` (residual and Jacobian) | 42.3 | 39.3 | 35.9 |
+| `solve_nodal_velocity` (per node, per Newton step) | 17.7 | 15.6 | 12.8 |
+| `scaled_impedances` (in the solves) | 13.9 | 12.4 | 13.5 |
+| `nodal_velocities` itself (guess, residual, update loops) | 9.8 | 8.9 | 9.5 |
+| `wall_constraints` (inclusive) | 2.7 | 3.9 | 4.8 |
+| `cell_face_vectors` (inclusive) | 2.0 | 3.4 | 8.9 |
+| SP-V limiters (inclusive; of which `node_neighborhoods`) | 2.9 (1.8) | 3.8 (2.3) | - |
+| gradients | 1.7 | 2.0 | - |
+| everything else (thermo, corner forces, updates, dt, I/O) | 5.8 | 6.0 | 12.0 |
+
+Since Tasks 22b-23d the step's shape is Task 18's: the nodal solves are
+~85%, and the SP-V boundary controls cost nothing visible
+(`apply_pressure_bcs` 0.3% on Sedov, 0.5% on Kidder).
+
+- **Newton:** 4 residual evaluations and 3 Jacobians per solve on Kidder
+  and Sod (Task 18's 4 on Taylor-Green), but **6 and 5 on Sedov** (38779
+  residual evaluations, 32315 Jacobian steps, 6464 solves). That is why
+  Sedov costs 57 us per cell-step where the others cost ~40, and Sedov 120
+  is the gate's target. A better initial guess (the previous solve's V,
+  e.g. the predictor's for the corrector) would cut iterations but changes
+  the converged V at round-off, so the dumps: not bit-identical, out of
+  v0.3.5 unless Luca says otherwise.
+- **Per Newton evaluation, recomputed though fixed within a solve:** each
+  `assemble_nodal_system` takes |Sn| (a sqrt) and Sn x Sn / S per corner
+  face (fixed per solve, as are the corner pressures and velocities);
+  `solve_nodal_velocity` completes each node's walls to a tangent basis
+  (fixed per step) on every Newton step; `wall_constraints` runs once per
+  solve (4 per step at order 2) and recomputes the boundary faces' area
+  vectors. `node_neighborhoods` (the limiters' stencils, fixed topology
+  and per-step positions) is built twice per stage.
+- **Allocations** (an `LD_PRELOAD` malloc counter, differenced between
+  two end times of each deck): Sedov 60 o2 794k mallocs and 132 MB per
+  step (220 per cell, 37 KB per cell); Kidder 20 o2 255k (160 per cell);
+  Taylor-Green 80 o2 629k (98 per cell); Sod 200 o1 24k (30 per cell).
+  The many small ones: `solve_nodal_velocity` copies its walls into a
+  vector and builds the tangent basis in another, ~2 heap allocations per
+  node per Newton step (465M of the run's reallocations on Sedov);
+  `node_neighborhoods` ~22k `vector<int>` growths per call;
+  `wall_constraints` ~16k per call. The large ones: every `std::vector`
+  per call (impedances, the nodal system, R, J) per Newton evaluation.
+
+**Order of Tasks 27-29.** Unchanged: Task 27 (the Newton loop) first, it
+is ~85% of every deck. Within it, by measured share: the assembly (fuse
+the residual and Jacobian passes, keep |Sn| and Sn x Sn / S per solve),
+the impedances, then `solve_nodal_velocity`'s tangent bases once per step
+(allowed in `src/bc`) and `wall_constraints` once per step. Task 28 then
+(the allocations above, `node_neighborhoods` once per mesh topology, and
+memory per cell on a larger deck), Task 29 last. Estimate, not a promise:
+if Task 27 halves the nodal solves and Task 28 takes ~10% off the rest,
+Sedov 120 goes from 90.6 to ~50 min serial, ~25-30 min at 2 threads,
+short of the ~15 min target unless Newton itself gets cheaper per
+iteration than that.

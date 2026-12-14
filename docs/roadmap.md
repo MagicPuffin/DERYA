@@ -26,7 +26,7 @@ drive coupling, burn physics, any formal documentation/review process.
 | v0.1 | First-order Lagrangian hydro (3D-native mesh, run as thin-slab/"2D" test setups), no AMR, no p4est | Sod/Noh/Saltzman pass at 1 resolution |
 | v0.2 | + second-order (MUSCL/SP-V, paper Sec. 2.3) | Sod/Noh/Saltzman at 3 resolutions, second-order errors below first-order ones, rates documented; order ~2 on one smooth problem |
 | v0.3 | + Sedov, Kidder, Guderley, LeBlanc (cylindrical, thin slab) | all pass, convergence documented; "pass" per problem below (proposed in Task 16, not yet agreed). **Met** (Task 25) |
-| v0.3.5 | Performance on one machine: serial hot spots, OpenMP threads (no MPI, no p4est) | dumps bit-identical to before, for any thread count; speedup measured (below) |
+| v0.3.5 | Performance on one machine: serial hot spots, OpenMP threads (no MPI, no p4est) | dumps bit-identical to Task 26's reference at 1, 2, 4 threads; speedup measured; Sedov 120 order 2 in ~15 min wall (below, agreed 2026-12-14) |
 | v0.4 | + p4est, Lagrange-AMR, Euler-AMR, thin-slab; MPI through p4est/libsc | paper's Sod-AMR/triple-point-AMR parity; MPI runs match one rank (below) |
 | v0.5 | + genuinely 3D problems, cylindrical geometry | DoD item 2 |
 | v1.0 | + science demo, restart, report generation | DoD fully met |
@@ -108,12 +108,24 @@ Speed comes after the physics: not before v0.3 is accepted (Task 25).
 Split in two so no work is thrown away when p4est replaces the
 hand-rolled mesh (`decisions.md`, "Parallelism"):
 - **v0.3.5, one machine:** serial hot spots first (the nodal solves are
-  ~85% of a step, Task 18), then OpenMP threads. Gate (proposed, to be
-  agreed when the milestone starts): every dump bit-identical to the
-  previous build's, serially and at every thread count (sums kept in a
-  fixed order); the speedup per change measured and documented; target
-  Sedov 120 at order 2 inside the ~15 min budget (90.6 min CPU in Task
-  22b, so ~6x), or the reason it is out of reach stated.
+  ~85% of a step, Task 18), then OpenMP threads. Gate (agreed with Luca,
+  2026-12-14, Task 26), checked with `scripts/benchmark.py`:
+  1. Every benchmark dump (the final ones and Guderley's intermediate
+     ones) bit-identical to the Task 26 reference,
+     `tests/reference_dumps/hashes.json` (SHA-256, written from the build
+     at 5f52304, before any v0.3.5 change, and never rewritten), serially
+     and with OpenMP at 1, 2 and 4 threads, and from the build without
+     OpenMP. Sums keep a fixed order.
+  2. The speedup of each change measured on the benchmark set and
+     documented.
+  3. Target: Sedov 120 at order 2 within ~15 min of **wall time** at the
+     best of 1, 2 and 4 threads (90.6 min in Task 22b, so ~6x: ~3x from
+     serial work and ~2x from threads on this 2-core machine), or the
+     reason it is out of reach stated. **The target is not a constraint
+     on the physics** (Luca, 2026-12-14: "if we need to extend the time
+     to properly verify physics accuracy, so be it"): missing it does not
+     fail the gate, and no change that alters results (a different
+     Newton guess, tolerance, dt or resolution) is made to reach it.
 - **v0.4, MPI:** libsc built with MPI, `sync_ghosts`/`global_reduce` as
   the only MPI-aware layer, the Tier 3 parallel smoke tests. Gate adds:
   runs on several ranks match one rank (bit-identical where the

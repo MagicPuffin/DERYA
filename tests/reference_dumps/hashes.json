@@ -1,0 +1,84 @@
+{
+  "build": "5f52304",
+  "machine": "Intel(R) Core(TM) i7-7500U CPU @ 2.70GHz",
+  "repeat": 3,
+  "decks": {
+    "sod_200_o1": {
+      "dumps": {
+        "final": "7b84f4c1fa0ef2d89580eec659ccc5229ae74c75cf04ffe6fdf97cdd7e68561f"
+      },
+      "steps": 426,
+      "cpu_s": 3.191,
+      "wall_s": 3.2,
+      "peak_rss_mb": 18.8
+    },
+    "sod_200_o2": {
+      "dumps": {
+        "final": "a646911c69d87d8cbfb162e02ee666f85c453a268353c4cdb8ce28950809724b"
+      },
+      "steps": 427,
+      "cpu_s": 14.112,
+      "wall_s": 14.134,
+      "peak_rss_mb": 18.8
+    },
+    "noh_200_o1": {
+      "dumps": {
+        "final": "30491f85c71a680e2bc96178f33f3149586f94367f121e410f1e2ac7be8e29ce"
+      },
+      "steps": 1532,
+      "cpu_s": 4.527,
+      "wall_s": 4.535,
+      "peak_rss_mb": 18.8
+    },
+    "noh_200_o2": {
+      "dumps": {
+        "final": "79e8f26fbc66b473de01770fefc9a5614753d94524d5391e6e5f3fc31b98409c"
+      },
+      "steps": 1836,
+      "cpu_s": 19.541,
+      "wall_s": 19.565,
+      "peak_rss_mb": 18.8
+    },
+    "sedov_60_o2": {
+      "dumps": {
+        "final": "bd6564cd02973f9f507646de9945911373c2a6f9981a4a566ceb213f6288a664"
+      },
+      "steps": 1616,
+      "cpu_s": 331.662,
+      "wall_s": 332.207,
+      "peak_rss_mb": 21.9
+    },
+    "kidder_20_o2": {
+      "dumps": {
+        "final": "0b034d88b0c278038551b7968e308b55a3a8d8f07d11de24709419c9e937d9c2"
+      },
+      "steps": 456,
+      "cpu_s": 29.091,
+      "wall_s": 29.134,
+      "peak_rss_mb": 22.0
+    },
+    "guderley_50_o2": {
+      "dumps": {
+        "final": "cc18aa851e4ba2330b7f7c4eb62ec88e6aa958c18aa4e4571a06a1df70524f12",
+        "t0.1": "5a2f100768a6ebfa60e030c535a87a5f747469183d995e480e18e6b40bba0da8",
+        "t0.2": "09886bcbe700b1ad67e49317b4185510c792d37ac07cf613045181d60c4a11ca",
+        "t0.3": "3a8586ae5d5d49cb407c8aaadaf4007c76ede779e2e6a178a3f8d6640d19c114",
+        "t0.4": "3a333cdcd0721405f1b2f480919b06bf500e6dcddaf49d2feee463039ccd41fe",
+        "t0.5": "ece685ed3947d087d905fb71759091fd05917136d036fccdfab20800f903eb26"
+      },
+      "steps": 284,
+      "cpu_s": 23.975,
+      "wall_s": 23.997,
+      "peak_rss_mb": 22.0
+    },
+    "taylor_green_80_o2": {
+      "dumps": {
+        "final": "2771ddfdf2012abbed4488b2cfe8e79fd74e9d215cb6936362ace9f2f08c4746"
+      },
+      "steps": 562,
+      "cpu_s": 137.348,
+      "wall_s": 137.672,
+      "peak_rss_mb": 24.9
+    }
+  }
+}

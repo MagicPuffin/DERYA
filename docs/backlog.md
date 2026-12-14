@@ -1258,27 +1258,43 @@ from serial work first. Every task: every reference dump bit-identical
 (Task 26's check), the speedup measured with Task 26's benchmark, one
 change per task.
 
-## Task 26 — Benchmark and bit-identity baseline
+## Task 26 — Benchmark and bit-identity baseline — ✅ DONE
 Files: new `scripts/benchmark.py`, new `tests/reference_dumps/` (hashes
-only), `docs/{NOTES,roadmap}.md`.
-- [ ] Agree the v0.3.5 gate with Luca (`roadmap.md`, proposed): the
-      bit-identity rule, the thread counts, the Sedov 120 target
-- [ ] `scripts/benchmark.py`: a fixed set of decks (Sod 200 and Noh 200
+only), `docs/{NOTES,roadmap}.md`. Also changed: `README.md` (status),
+this backlog.
+- [x] Agree the v0.3.5 gate with Luca (`roadmap.md`, agreed 2026-12-14):
+      dumps bit-identical to this task's reference (fixed, never
+      rewritten); 1, 2 and 4 threads plus the build without OpenMP;
+      Sedov 120 at order 2 in ~15 min of **wall** time at the best of
+      those thread counts
+- [x] `scripts/benchmark.py`: a fixed set of decks (Sod 200 and Noh 200
       at both orders, Sedov 60, Kidder 20, Guderley 50 to t = 0.6, Taylor-
       Green 80, all at order 2 unless stated), CPU time best of 3, peak
       RSS, and the SHA-256 of each dump against
       `tests/reference_dumps/hashes.json`, written from the build before
       any v0.3.5 change (`--write-reference`). One line per deck: time,
-      speedup against the reference timings, identical or not
-- [ ] Profile the current step again (`perf`, or Task 18's scratchpad
+      speedup against the reference timings, identical or not.
+      Done, plus wall time (the gate's clock; the speedup is in wall
+      time) and a check that the repeats agree with each other. The
+      reference is from 5f52304; every deck was deterministic over 3
+      repeats; ~9.4 min per repeat (`NOTES.md`, "Task 26")
+- [x] Profile the current step again (`perf`, or Task 18's scratchpad
       method): the parts' shares since Tasks 22b-23d (SP-V boundary
       controls) and the allocation count per step; record in `NOTES.md`.
-      The order of Tasks 27-29 follows from this
+      The order of Tasks 27-29 follows from this. gprof (`perf` is
+      blocked on this machine) and a malloc counter: the nodal solves
+      79-88%, the SP-V boundary controls <1%; Newton 6 evaluations per
+      solve on Sedov against 4 elsewhere; 794k mallocs per step on Sedov
+      60, mostly `solve_nodal_velocity`'s per-node tangent bases. Order
+      unchanged (27, 28, 29); Task 27's items refined below
 
 ## Task 27 — The Newton loop
 Files: `src/hydro/hydro.{hpp,cpp}`, `src/bc/bc.{hpp,cpp}` if needed.
 - [ ] Per-step quantities once per step, not per solve or per Newton
-      evaluation: the face-area vectors, `wall_constraints`
+      evaluation: the face-area vectors, `wall_constraints`, and each
+      node's tangent basis (`solve_nodal_velocity` rebuilds it, with two
+      heap allocations, on every Newton step: 17% of Sedov 60 by gprof,
+      Task 26). Per solve: |Sn| and Sn x Sn / S of each corner face
 - [ ] The four corner passes of one evaluation fused into one; no
       allocation per iteration (buffers kept across iterations and solves)
 - [ ] Dumps bit-identical (Task 26), speedup per change measured
@@ -1288,7 +1304,11 @@ Files: `src/hydro/{hydro,scheme,limiter,gradients}.{hpp,cpp}`.
 - [ ] Fewer temporaries per cell (the CornerValues arrays, the
       predictor's state copy): peak RSS per cell measured before and after
       (Task 18: ~3.4 KB), and the time, since the 320x320 excess of Task 18
-      was cache misses in the memory-bound parts
+      was cache misses in the memory-bound parts. The benchmark's meshes
+      are too small for RSS per cell (~18 MB floor): measure on a larger
+      deck (Task 26)
+- [ ] `node_neighborhoods` (limiters) built once per mesh topology, not
+      twice per stage (~2% of Sedov and Kidder, 22k allocations a call)
 - [ ] Dumps bit-identical
 
 ## Task 29 — OpenMP threads
@@ -1305,7 +1325,8 @@ Files: `CMakeLists.txt` (an option, default on if OpenMP is found),
 Files: `docs/{roadmap,vv_catalog,NOTES,backlog}.md`, `README.md`.
 - [ ] The gate as agreed in Task 26: every dump bit-identical, serially and
       at every thread count; the speedups documented; Sedov 120 at order 2
-      within ~15 min, or why not
+      within ~15 min, or why not (a target, not a pass/fail item: runtime
+      yields to verification, Luca 2026-12-14)
 - [ ] `make_report.py --expensive --fresh` on the final build: the tables
       unchanged, the cost of the expensive set recorded
 - [ ] Guderley 200 to t = 0.9 (~31 h of CPU at order 2 before v0.3.5):
