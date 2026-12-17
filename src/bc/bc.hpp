@@ -73,6 +73,17 @@ void apply_pressure_bcs(const mesh::Mesh& m, const BoundarySet& bcs,
                         const std::vector<double>& cell_pressure,
                         std::vector<Vec3>& B);
 
+// The terms apply_pressure_bcs subtracts, in its order: B[node] -= force for
+// each entry. They are fixed for a given geometry and cell pressures, so a
+// Newton solve computes them once and applies them on every iteration.
+struct PressureForce {
+  mesh::Index node;
+  Vec3 force;  // P*_f S_pf n_pf
+};
+std::vector<PressureForce> pressure_bc_forces(const mesh::Mesh& m, const BoundarySet& bcs,
+                                              const std::vector<double>& cell_pressure);
+void apply_pressure_forces(const std::vector<PressureForce>& forces, std::vector<Vec3>& B);
+
 // Per node, an orthonormal basis of the normals of the wall faces (symmetry
 // or piston) at that node: empty off walls, one vector on a wall, two on an
 // edge where walls meet, three at a corner. Coplanar faces count once. A
@@ -100,5 +111,17 @@ WallConstraints wall_constraints(const mesh::Mesh& m, const BoundarySet& bcs);
 // this is the plain solve of Eq. 4; with three it is V_p = 0.
 Vec3 solve_nodal_velocity(const Mat3& M, const Vec3& B,
                           const std::vector<Vec3>& walls);
+
+// The orthonormal basis T of a node's wall tangent space used by
+// solve_nodal_velocity: the walls completed greedily to a basis of R^3, the
+// added vectors kept (3 off walls, 0 at a corner). Fixed for a given
+// geometry, so a Newton solve builds it once per node.
+struct TangentBasis {
+  std::array<Vec3, 3> vectors;
+  int size = 0;
+};
+TangentBasis tangent_basis(const std::vector<Vec3>& walls);
+// solve_nodal_velocity over a basis from tangent_basis (the same arithmetic).
+Vec3 solve_tangential(const Mat3& M, const Vec3& B, const TangentBasis& T);
 
 }  // namespace hydro::bc

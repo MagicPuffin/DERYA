@@ -1288,16 +1288,29 @@ this backlog.
       60, mostly `solve_nodal_velocity`'s per-node tangent bases. Order
       unchanged (27, 28, 29); Task 27's items refined below
 
-## Task 27 — The Newton loop
-Files: `src/hydro/hydro.{hpp,cpp}`, `src/bc/bc.{hpp,cpp}` if needed.
-- [ ] Per-step quantities once per step, not per solve or per Newton
-      evaluation: the face-area vectors, `wall_constraints`, and each
-      node's tangent basis (`solve_nodal_velocity` rebuilds it, with two
-      heap allocations, on every Newton step: 17% of Sedov 60 by gprof,
-      Task 26). Per solve: |Sn| and Sn x Sn / S of each corner face
-- [ ] The four corner passes of one evaluation fused into one; no
-      allocation per iteration (buffers kept across iterations and solves)
-- [ ] Dumps bit-identical (Task 26), speedup per change measured
+## Task 27 — The Newton loop — ✅ DONE
+Files: `src/hydro/{hydro,scheme}.{hpp,cpp}`, `src/bc/bc.{hpp,cpp}`,
+`docs/{decisions,NOTES,backlog}.md`, `README.md`.
+- [x] Per-solve quantities once: |Sn|, the corner velocity's normal part
+      and S |P| per corner face; each node's tangent basis
+      (`bc::tangent_basis`, fixed arrays, no allocation) and the boundary
+      pressure forces (`bc::pressure_bc_forces`) once per **stage**, shared
+      by its two solves (`NodalBoundary`, `nodal_boundary`). Not done, by
+      design: Sn x Sn / S per solve, since `Z * Sn[i] * Sn[j] / S` rounds
+      differently from `Z * (Sn x Sn / S)` (`decisions.md`, "Speedups keep
+      every floating-point operation"). The face-area vectors stay per
+      stage: each face once instead of twice in `cell_face_vectors` was
+      measured and gave nothing; `stable_dt` recomputes the next
+      predictor's geometry (one `cell_face_vectors` per step, ~2%), but
+      sharing it crosses into `timestep` and the driver: left for Task 28
+- [x] One pass per Newton evaluation: Z, M, B, the flux scale and the
+      Jacobian together, M and J accumulated as SSE2 pairs (one `divpd`
+      for both divisions by S); `scaled_impedances` and `nodal_flux_scale`
+      removed. No allocation per iteration (buffers kept across the
+      iterations of a solve; per solve ~8 vectors, negligible)
+- [x] Dumps bit-identical on the whole benchmark (3 repeats), ctest green
+      (124). Speedup per change and overall in `NOTES.md`, "Task 27":
+      1.34-1.72x in wall time, Sedov 60 1.72x (332 to 193 s)
 
 ## Task 28 — Memory per cell
 Files: `src/hydro/{hydro,scheme,limiter,gradients}.{hpp,cpp}`.

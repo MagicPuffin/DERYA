@@ -209,3 +209,49 @@ if Task 27 halves the nodal solves and Task 28 takes ~10% off the rest,
 Sedov 120 goes from 90.6 to ~50 min serial, ~25-30 min at 2 threads,
 short of the ~15 min target unless Newton itself gets cheaper per
 iteration than that.
+
+## Task 27 — the Newton loop (2026-12-17)
+
+Every change bit-identical (benchmark hashes, all 8 decks; ctest 124
+green). Five changes measured one at a time, each against the previous
+build in the same session, best of 3, interleaved (Sod 200 o2 and Kidder
+20 o2; the desktop was busy, so the absolute timings drift ~10% between
+sessions while the same-session ratios hold):
+
+| Change | Sod 200 o2 | Kidder 20 o2 | Kept |
+|---|---|---|---|
+| A: tangent bases and boundary pressure forces once per solve | 1.21x | 1.15x | yes |
+| B: one pass for Z, M, B, flux; J in a second pass when not converged; per-corner-face \|Sn\|, normal velocity, S\|P\| once per solve | 1.13x | 1.13x | yes |
+| B2: B with J in the first pass (wasted on the converged evaluation) | 0.98x of B | 0.89x of B | no |
+| C: wall constraints, tangent bases and pressure forces once per stage (`NodalBoundary`) | 1.12x | 1.02x | yes |
+| D: M and J in the one pass as SSE2 pairs, one `divpd` for both | 1.21x | 1.18x | yes |
+| E: `cell_face_vectors` computes each face once, not once per side | 1.00x | 1.00x | no |
+
+Why D works: bit-identity keeps the 9 divisions of `Z * Sn[i] * Sn[j] / S`
+per matrix per corner face (a reciprocal would round differently), ~19
+per corner face per evaluation, and on this CPU `divpd` (2 lanes) costs
+what `divsd` costs. GCC 13 at -O2 vectorized neither the scalar loops nor a
+plain `double[2]` version (1 `divpd` and 5 `divsd` in the function), hence
+the vector extension (`decisions.md`).
+
+**Benchmark, final build against the pre-v0.3.5 build (d0cb03f), the same
+session**, best of 3, serial, wall seconds:
+
+| Deck | Before | After | Speedup |
+|---|---|---|---|
+| sod_200_o1 | 3.26 | 2.44 | 1.34 |
+| sod_200_o2 | 15.38 | 9.25 | 1.66 |
+| noh_200_o1 | 5.27 | 3.07 | 1.72 |
+| noh_200_o2 | 19.87 | 12.21 | 1.63 |
+| sedov_60_o2 | 331.95 | 192.92 | 1.72 |
+| kidder_20_o2 | 28.89 | 19.95 | 1.45 |
+| guderley_50_o2 (t = 0.6) | 23.95 | 14.21 | 1.69 |
+| taylor_green_80_o2 | 131.70 | 79.80 | 1.65 |
+
+Kidder's 1.45 is low against its interleaved runs of the same binary
+(16.9-17.6 s, 1.65-1.72x): noise in that repeat set. Sod at order 1 gains
+least: one solve per step, no stage to share the boundary with, and more
+of its step outside the solves (Task 26: 79%). Sedov 120 at order 2,
+90.6 min before v0.3.5, would be ~53 min serial at 1.72x, against the
+~15 min target: Task 28 and the threads of Task 29 have ~3.5x to find.
+

@@ -27,7 +27,8 @@ bound met. The gate's wording is still marked proposed in
 [docs/roadmap.md](docs/roadmap.md) until Luca agrees it. **v0.3.5 in
 progress** (performance on one machine): gate agreed, baseline recorded
 (Task 26); `scripts/benchmark.py` times a fixed deck set and checks every
-dump bit-identical to the pre-v0.3.5 build.
+dump bit-identical to the pre-v0.3.5 build. The Newton loop of the nodal
+solver is 1.3-1.7x faster serially, every dump bit-identical (Task 27).
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)

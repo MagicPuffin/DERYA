@@ -521,6 +521,21 @@ stop and report rather than deciding to override it.
   that way, or expect last-bit differences the test tolerances must absorb.
   Decided after Task 8.
 
+- **Speedups keep every floating-point operation** (v0.3.5, Task 27). A
+  change may compute a value once instead of many times, fuse loops, or
+  pack two identical operations into one SIMD instruction, but never
+  reassociate an expression, replace a division by a reciprocal, or change
+  the order of a sum: the gate wants the dumps bit-identical to Task 26's
+  reference. So the nodal solver keeps `Z * Sn[i] * Sn[j] / S` as written
+  (precomputing Sn x Sn / S per solve, as Task 26 proposed, would round
+  differently), and its M_p and J_p are accumulated as pairs in a GCC/Clang
+  vector type (`__attribute__((vector_size(16)))`, SSE2, in the x86-64
+  baseline), so that one `divpd` does both divisions, each lane doing what
+  the scalar code did. That extension ties the build to GCC or Clang
+  (MSVC lacks it); the scalar code before it (M_p, then J_p in a second
+  pass) is the portable fallback, bit-identical and ~18% slower overall.
+  GCC 13 at -O2 does not vectorize the scalar version by itself.
+
 ## Testing
 - **Tier 1 — unit tests (Catch2):** one function/equation at a time, test
   written before or alongside implementation, never after.

@@ -141,6 +141,26 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
                                    const CornerState& corners,
                                    const bc::BoundarySet& bcs);
 
+// The boundary conditions of the nodal solve for one geometry, boundary set
+// and set of cell pressures (one step stage): each node's wall constraints
+// and tangent basis (bc::tangent_basis), and the prescribed-pressure forces
+// (bc::pressure_bc_forces, with thermo.pressure for outflow). The two solves
+// of a second-order stage share them.
+struct NodalBoundary {
+  bc::WallConstraints walls;
+  std::vector<bc::TangentBasis> tangents;
+  std::vector<bc::PressureForce> pressure_forces;
+};
+NodalBoundary nodal_boundary(const mesh::Mesh& m, const bc::BoundarySet& bcs,
+                             const CellThermo& thermo);
+// nodal_velocities with the boundary prepared by nodal_boundary, from the
+// same mesh and thermo; the overloads above prepare their own.
+std::vector<Vec3> nodal_velocities(const HydroState& s,
+                                   const std::vector<CellFaceVectors>& faces,
+                                   const CellThermo& thermo,
+                                   const CornerState& corners,
+                                   const NodalBoundary& boundary);
+
 // Nodal pressures of Eq. 3, P_cfp = P_c + Z_cfp (V_c - V_p) . n_pf, per cell,
 // face and node (P_c on a degenerate face, S_pf = 0). At the V_p of a
 // first-order solve these are the pressures the second-order gradients are

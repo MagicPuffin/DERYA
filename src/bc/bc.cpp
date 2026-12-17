@@ -18,15 +18,6 @@ double dot(const Vec3& a, const Vec3& b) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-// Component of v orthogonal to the orthonormal vectors in basis.
-Vec3 orthogonal_part(Vec3 v, const std::vector<Vec3>& basis) {
-  for (const Vec3& e : basis) {
-    const double c = dot(v, e);
-    for (int d = 0; d < 3; ++d) v[d] -= c * e[d];
-  }
-  return v;
-}
-
 // Appends the unit vector n to the orthonormal basis if it is independent of
 // it, with the constraint V . n = value carried along by Gram-Schmidt:
 // V . e = (value - sum_k (n . e_k) values_k) / |n - sum_k (n . e_k) e_k|.
@@ -85,12 +76,18 @@ BoundarySet at_time(const BoundarySet& bcs, double t) {
 void apply_pressure_bcs(const mesh::Mesh& m, const BoundarySet& bcs,
                         const std::vector<double>& cell_pressure,
                         std::vector<Vec3>& B) {
+  apply_pressure_forces(pressure_bc_forces(m, bcs, cell_pressure), B);
+}
+
+std::vector<PressureForce> pressure_bc_forces(const mesh::Mesh& m, const BoundarySet& bcs,
+                                              const std::vector<double>& cell_pressure) {
   for (const Boundary& b : bcs) {
     if (b.type == BoundaryType::Pressure && b.pressure_law) {
       throw std::logic_error(
           "apply_pressure_bcs: a pressure law not evaluated at the stage time (bc::at_time)");
     }
   }
+  std::vector<PressureForce> forces;
   for (mesh::Index f = 0; f < m.num_faces(); ++f) {
     const int side = m.face_boundary[f];
     if (side == mesh::kInteriorFace) continue;
@@ -100,9 +97,18 @@ void apply_pressure_bcs(const mesh::Mesh& m, const BoundarySet& bcs,
         type == BoundaryType::Outflow ? cell_pressure[m.face_owner[f]] : bcs[side].pressure;
     const auto vecs = mesh::face_area_vectors(m, f);
     for (int n = 0; n < mesh::kNodesPerFace; ++n) {
-      Vec3& b = B[m.face_nodes[f][n]];
-      for (int d = 0; d < 3; ++d) b[d] -= p_star * vecs[n][d];
+      PressureForce& pf = forces.emplace_back();
+      pf.node = m.face_nodes[f][n];
+      for (int d = 0; d < 3; ++d) pf.force[d] = p_star * vecs[n][d];
     }
+  }
+  return forces;
+}
+
+void apply_pressure_forces(const std::vector<PressureForce>& forces, std::vector<Vec3>& B) {
+  for (const PressureForce& pf : forces) {
+    Vec3& b = B[pf.node];
+    for (int d = 0; d < 3; ++d) b[d] -= pf.force[d];
   }
 }
 
@@ -147,28 +153,44 @@ std::vector<std::vector<Vec3>> wall_normals(const mesh::Mesh& m,
 
 Vec3 solve_nodal_velocity(const Mat3& M, const Vec3& B,
                           const std::vector<Vec3>& walls) {
+  return solve_tangential(M, B, tangent_basis(walls));
+}
+
+TangentBasis tangent_basis(const std::vector<Vec3>& walls) {
   // Complete the walls to an orthonormal basis of R^3, greedily taking the
   // coordinate axis with the largest part orthogonal to what is there; the
   // added vectors span the tangent space T.
-  std::vector<Vec3> basis = walls;
-  const auto num_walls = basis.size();
-  while (basis.size() < 3) {
+  std::array<Vec3, 3> basis{};
+  const int num_walls = static_cast<int>(walls.size());
+  for (int i = 0; i < num_walls; ++i) basis[i] = walls[i];
+  for (int size = num_walls; size < 3; ++size) {
     Vec3 best{};
     double best_norm = -1.0;
     for (int a = 0; a < 3; ++a) {
-      Vec3 axis = {0.0, 0.0, 0.0};
-      axis[a] = 1.0;
-      const Vec3 w = orthogonal_part(axis, basis);
+      Vec3 w = {0.0, 0.0, 0.0};
+      w[a] = 1.0;
+      // The part of the axis orthogonal to basis[0..size).
+      for (int e = 0; e < size; ++e) {
+        const double c = dot(w, basis[e]);
+        for (int d = 0; d < 3; ++d) w[d] -= c * basis[e][d];
+      }
       const double norm = std::sqrt(dot(w, w));
       if (norm > best_norm) {
         best = w;
         best_norm = norm;
       }
     }
-    basis.push_back({best[0] / best_norm, best[1] / best_norm, best[2] / best_norm});
+    basis[size] = {best[0] / best_norm, best[1] / best_norm, best[2] / best_norm};
   }
-  const std::vector<Vec3> T(basis.begin() + num_walls, basis.end());
-  const int k = static_cast<int>(T.size());
+  TangentBasis T;
+  T.size = 3 - num_walls;
+  for (int i = 0; i < T.size; ++i) T.vectors[i] = basis[num_walls + i];
+  return T;
+}
+
+Vec3 solve_tangential(const Mat3& M, const Vec3& B, const TangentBasis& basis) {
+  const auto& T = basis.vectors;
+  const int k = basis.size;
 
   // Reduced SPD system (T^T M T) x = T^T B, solved by Gaussian elimination.
   double A[3][3];

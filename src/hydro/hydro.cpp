@@ -54,61 +54,6 @@ constexpr double kNewtonRegularization = 1e-8;
 constexpr double kMinJacobianTrace =
     std::numeric_limits<double>::min() / kNewtonRegularization;
 
-// rho_c (a_c + k Gamma_c |s_cfp|), s_cfp = (V_p - V~_c(x_p)) . n_pf: the
-// impedance Z_cfp for k = 1, and the Newton Jacobian's d(Z_cfp s_cfp)/ds_cfp
-// for k = 2.
-std::vector<CornerValues> scaled_impedances(const HydroState& s,
-                                            const std::vector<CellFaceVectors>& faces,
-                                            const CellThermo& thermo,
-                                            const CornerState& corners,
-                                            const std::vector<Vec3>& node_velocity,
-                                            double k) {
-  const mesh::Mesh& m = s.mesh;
-  std::vector<CornerValues> Z(m.num_cells());
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    const double rho = thermo.density[c];
-    const double a = thermo.sound_speed[c];
-    const double gamma = thermo.shock_coefficient[c];
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        const int corner = kHexFaceNodes[l][n];
-        const Vec3& v = corners.velocity[c][corner];
-        const Vec3& Vp = node_velocity[m.cell_nodes[c][corner]];
-        const Vec3& Sn = faces[c][l][n];
-        const double S = std::sqrt(dot(Sn, Sn));
-        const Vec3 dv = {Vp[0] - v[0], Vp[1] - v[1], Vp[2] - v[2]};
-        const double jump = S == 0.0 ? 0.0 : std::abs(dot(dv, Sn)) / S;
-        Z[c][l][n] = rho * (a + k * gamma * jump);
-      }
-    }
-  }
-  return Z;
-}
-
-// Largest nodal flux sum_c sum_f S_pf (|P~_c(x_p)| + Z_cfp |s_cfp|).
-double nodal_flux_scale(const HydroState& s, const std::vector<CellFaceVectors>& faces,
-                        const CornerState& corners, const std::vector<CornerValues>& Z,
-                        const std::vector<Vec3>& node_velocity) {
-  const mesh::Mesh& m = s.mesh;
-  std::vector<double> flux(m.num_nodes(), 0.0);
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        const int corner = kHexFaceNodes[l][n];
-        const Vec3& v = corners.velocity[c][corner];
-        const Index p = m.cell_nodes[c][corner];
-        const Vec3& Vp = node_velocity[p];
-        const Vec3& Sn = faces[c][l][n];
-        const double S = std::sqrt(dot(Sn, Sn));
-        const Vec3 dv = {Vp[0] - v[0], Vp[1] - v[1], Vp[2] - v[2]};
-        flux[p] += S * std::abs(corners.pressure[c][corner]) +
-                   Z[c][l][n] * std::abs(dot(dv, Sn));
-      }
-    }
-  }
-  return flux.empty() ? 0.0 : *std::max_element(flux.begin(), flux.end());
-}
-
 // Component of x tangent to the (orthonormal) wall normals.
 Vec3 tangential(Vec3 x, const std::vector<Vec3>& walls) {
   for (const Vec3& w : walls) {
@@ -256,7 +201,26 @@ std::vector<CornerValues> corner_impedances(const HydroState& s,
                                             const CellThermo& thermo,
                                             const CornerState& corners,
                                             const std::vector<Vec3>& node_velocity) {
-  return scaled_impedances(s, faces, thermo, corners, node_velocity, 1.0);
+  const mesh::Mesh& m = s.mesh;
+  std::vector<CornerValues> Z(m.num_cells());
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    const double rho = thermo.density[c];
+    const double a = thermo.sound_speed[c];
+    const double gamma = thermo.shock_coefficient[c];
+    for (int l = 0; l < kFacesPerCell; ++l) {
+      for (int n = 0; n < kNodesPerFace; ++n) {
+        const int corner = kHexFaceNodes[l][n];
+        const Vec3& v = corners.velocity[c][corner];
+        const Vec3& Vp = node_velocity[m.cell_nodes[c][corner]];
+        const Vec3& Sn = faces[c][l][n];
+        const double S = std::sqrt(dot(Sn, Sn));
+        const Vec3 dv = {Vp[0] - v[0], Vp[1] - v[1], Vp[2] - v[2]};
+        const double jump = S == 0.0 ? 0.0 : std::abs(dot(dv, Sn)) / S;
+        Z[c][l][n] = rho * (a + gamma * jump);
+      }
+    }
+  }
+  return Z;
 }
 
 NodalSystem assemble_nodal_system(const HydroState& s,
@@ -309,6 +273,27 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
                                    const CellThermo& thermo,
                                    const CornerState& corners,
                                    const bc::BoundarySet& bcs) {
+  return nodal_velocities(s, faces, thermo, corners,
+                          nodal_boundary(s.mesh, bcs, thermo));
+}
+
+NodalBoundary nodal_boundary(const mesh::Mesh& m, const bc::BoundarySet& bcs,
+                             const CellThermo& thermo) {
+  NodalBoundary boundary;
+  boundary.walls = bc::wall_constraints(m, bcs);
+  boundary.tangents.resize(m.num_nodes());
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    boundary.tangents[p] = bc::tangent_basis(boundary.walls.normals[p]);
+  }
+  boundary.pressure_forces = bc::pressure_bc_forces(m, bcs, thermo.pressure);
+  return boundary;
+}
+
+std::vector<Vec3> nodal_velocities(const HydroState& s,
+                                   const std::vector<CellFaceVectors>& faces,
+                                   const CellThermo& thermo,
+                                   const CornerState& corners,
+                                   const NodalBoundary& boundary) {
   // Per node, Eq. 4 reads R_p(V_p) = M_p V_p - B_p
   //   = sum_c sum_f S_pf [Z_cfp s_cfp - P_c] n_pf (+ outflow terms) = 0,
   // with s_cfp = (V_p - V_c) . n_pf, up to a wall-normal reaction (P_c, V_c
@@ -316,8 +301,9 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
   // the gradient of the convex rho (a s^2/2 + Gamma |s|^3/3) - P s, and the
   // Jacobian is J_p = sum S_pf rho_c (a_c + 2 Gamma_c |s_cfp|) (n_pf x n_pf).
   const mesh::Mesh& m = s.mesh;
-  const auto constraints = bc::wall_constraints(m, bcs);
+  const auto& constraints = boundary.walls;
   const auto& walls = constraints.normals;
+  const auto& tangents = boundary.tangents;
 
   // Initial guess: the mean corner velocity of the cells at each node, moved
   // onto its walls (normal part as prescribed). The Newton steps are tangent
@@ -344,31 +330,98 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
     speed = std::max(speed, std::sqrt(dot(v, v)) + thermo.sound_speed[c]);
   }
 
+  // Per corner face, fixed within the solve: S_pf, the corner velocity's
+  // normal component and S_pf |P_c| of the flux scale.
+  struct CornerFace {
+    double area;
+    double normal_velocity;
+    double pressure_flux;
+  };
+  using CornerFaces =
+      std::array<std::array<CornerFace, kNodesPerFace>, kFacesPerCell>;
+  std::vector<CornerFaces> corner_faces(m.num_cells());
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    for (int l = 0; l < kFacesPerCell; ++l) {
+      for (int n = 0; n < kNodesPerFace; ++n) {
+        const int corner = kHexFaceNodes[l][n];
+        const Vec3& Sn = faces[c][l][n];
+        CornerFace& f = corner_faces[c][l][n];
+        f.area = std::sqrt(dot(Sn, Sn));
+        f.normal_velocity = f.area == 0.0 ? 0.0 : dot(Sn, corners.velocity[c][corner]) / f.area;
+        f.pressure_flux = f.area * std::abs(corners.pressure[c][corner]);
+      }
+    }
+  }
+
+  // Kept across the iterations: the system M_p V_p = B_p at the current V
+  // (Z_cfp as in corner_impedances), the residual, the nodal flux
+  // sum_c sum_f S_pf (|P_c| + Z_cfp |s_cfp|) of the convergence test, and the
+  // Jacobian J_p, whose impedances are rho_c (a_c + 2 Gamma_c |s_cfp|). M_p and
+  // J_p are accumulated as pairs, entry [i][j] = {M_p[i][j], J_p[i][j]}, so
+  // that the compiler can do both divisions by S_pf in one instruction.
+  using Pair = double __attribute__((vector_size(2 * sizeof(double))));
+  using MatPair = std::array<std::array<Pair, 3>, 3>;
+  std::vector<MatPair> MJ(m.num_nodes());
+  std::vector<Vec3> B(m.num_nodes());
+  std::vector<Vec3> R(m.num_nodes());
+  std::vector<double> flux(m.num_nodes());
   for (int iteration = 0; iteration < kMaxNewtonIterations; ++iteration) {
-    const auto Z = scaled_impedances(s, faces, thermo, corners, V, 1.0);
-    NodalSystem system = assemble_nodal_system(s, faces, corners, Z);
-    bc::apply_pressure_bcs(m, bcs, thermo.pressure, system.B);
-    std::vector<Vec3> R(m.num_nodes());
+    std::fill(MJ.begin(), MJ.end(), MatPair{});
+    std::fill(B.begin(), B.end(), Vec3{});
+    std::fill(flux.begin(), flux.end(), 0.0);
+    for (Index c = 0; c < m.num_cells(); ++c) {
+      const double rho = thermo.density[c];
+      const double a = thermo.sound_speed[c];
+      const double gamma = thermo.shock_coefficient[c];
+      for (int l = 0; l < kFacesPerCell; ++l) {
+        for (int n = 0; n < kNodesPerFace; ++n) {
+          const int corner = kHexFaceNodes[l][n];
+          const Vec3& v = corners.velocity[c][corner];
+          const Index p = m.cell_nodes[c][corner];
+          const Vec3& Vp = V[p];
+          const Vec3& Sn = faces[c][l][n];
+          const CornerFace& f = corner_faces[c][l][n];
+          const Vec3 dv = {Vp[0] - v[0], Vp[1] - v[1], Vp[2] - v[2]};
+          const double sn = std::abs(dot(dv, Sn));
+          const double jump = f.area == 0.0 ? 0.0 : sn / f.area;
+          const double Z = rho * (a + gamma * jump);
+          flux[p] += f.pressure_flux + Z * sn;
+          // With Sn = S_pf n_pf: S_pf (n x n) = (Sn x Sn) / S_pf.
+          if (f.area == 0.0) continue;
+          const Pair Zpair = {Z, rho * (a + 2.0 * gamma * jump)};
+          const double P = corners.pressure[c][corner];
+          for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) MJ[p][i][j] += Zpair * Sn[i] * Sn[j] / f.area;
+            B[p][i] += (P + Z * f.normal_velocity) * Sn[i];
+          }
+        }
+      }
+    }
+    bc::apply_pressure_forces(boundary.pressure_forces, B);
     double residual = 0.0;
     for (Index p = 0; p < m.num_nodes(); ++p) {
       Vec3 r;
-      for (int d = 0; d < 3; ++d) r[d] = dot(system.M[p][d], V[p]) - system.B[p][d];
+      for (int d = 0; d < 3; ++d) {
+        const auto& row = MJ[p][d];
+        r[d] = row[0][0] * V[p][0] + row[1][0] * V[p][1] + row[2][0] * V[p][2] - B[p][d];
+      }
       R[p] = tangential(r, walls[p]);
       residual = std::max(residual, std::sqrt(dot(R[p], R[p])));
     }
-    if (residual <= kNewtonTolerance * nodal_flux_scale(s, faces, corners, Z, V)) {
-      return V;
-    }
+    const double flux_scale =
+        flux.empty() ? 0.0 : *std::max_element(flux.begin(), flux.end());
+    if (residual <= kNewtonTolerance * flux_scale) return V;
 
-    const auto J = assemble_nodal_system(
-        s, faces, corners, scaled_impedances(s, faces, thermo, corners, V, 2.0)).M;
     double max_step = 0.0;
     for (Index p = 0; p < m.num_nodes(); ++p) {
-      Mat3 A = J[p];
+      Mat3 A;
+      for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) A[i][j] = MJ[p][i][j][1];
+      }
       const double trace = A[0][0] + A[1][1] + A[2][2];
       if (!(trace >= kMinJacobianTrace)) continue;
       for (int d = 0; d < 3; ++d) A[d][d] += kNewtonRegularization * trace;
-      const Vec3 step = bc::solve_nodal_velocity(A, R[p], walls[p]);
+      const Vec3 step = bc::solve_tangential(A, R[p], tangents[p]);
       for (int d = 0; d < 3; ++d) V[p][d] -= step[d];
       max_step = std::max(max_step, std::sqrt(dot(step, step)));
     }

@@ -34,8 +34,11 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
   const auto faces = cell_face_vectors(m);
   const CellThermo thermo = cell_thermo(s, faces, eos);
 
+  const NodalBoundary boundary = nodal_boundary(m, bcs, thermo);
+
   // Gradients from a first-order solve at the same state (decisions.md).
-  const auto V1 = nodal_velocities(s, faces, thermo, bcs);
+  const auto V1 =
+      nodal_velocities(s, faces, thermo, first_order_corners(s, thermo), boundary);
   const auto P1 =
       nodal_pressures(s, faces, thermo, corner_impedances(s, faces, thermo, V1), V1);
   const CellGradients g = cell_gradients(m, faces, P1, V1);
@@ -50,7 +53,7 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
   const CornerState corners = reconstructed_corners(s, thermo, g, chi_P, chi_V);
 
   StageFluxes result;
-  result.node_velocity = nodal_velocities(s, faces, thermo, corners, bcs);
+  result.node_velocity = nodal_velocities(s, faces, thermo, corners, boundary);
   const auto Z = corner_impedances(s, faces, thermo, corners, result.node_velocity);
   result.forces = corner_forces(s, faces, corners, Z, result.node_velocity);
   if (source) result.source_power = source_power(s, faces, source);
