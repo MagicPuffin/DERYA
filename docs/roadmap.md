@@ -26,7 +26,7 @@ drive coupling, burn physics, any formal documentation/review process.
 | v0.1 | First-order Lagrangian hydro (3D-native mesh, run as thin-slab/"2D" test setups), no AMR, no p4est | Sod/Noh/Saltzman pass at 1 resolution |
 | v0.2 | + second-order (MUSCL/SP-V, paper Sec. 2.3) | Sod/Noh/Saltzman at 3 resolutions, second-order errors below first-order ones, rates documented; order ~2 on one smooth problem |
 | v0.3 | + Sedov, Kidder, Guderley, LeBlanc (cylindrical, thin slab) | all pass, convergence documented; "pass" per problem below (proposed in Task 16, not yet agreed). **Met** (Task 25) |
-| v0.3.5 | Performance on one machine: serial hot spots, OpenMP threads (no MPI, no p4est) | dumps bit-identical to Task 26's reference at 1, 2, 4 threads; speedup measured; Sedov 120 order 2 in ~15 min wall (below, agreed 2026-12-14) |
+| v0.3.5 | Performance on one machine: serial hot spots, OpenMP threads (no MPI, no p4est) | dumps bit-identical to Task 26's reference at 1, 2, 4 threads; speedup measured; Sedov 120 order 2 in ~15 min wall (below, agreed 2026-12-14). **Met** (Task 30); Sedov 120 19.5 min, the target missed, reason below |
 | v0.4 | + p4est, Lagrange-AMR, Euler-AMR, thin-slab; MPI through p4est/libsc | paper's Sod-AMR/triple-point-AMR parity; MPI runs match one rank (below) |
 | v0.5 | + genuinely 3D problems, cylindrical geometry | DoD item 2 |
 | v1.0 | + science demo, restart, report generation | DoD fully met |
@@ -126,6 +126,20 @@ hand-rolled mesh (`decisions.md`, "Parallelism"):
      to properly verify physics accuracy, so be it"): missing it does not
      fail the gate, and no change that alters results (a different
      Newton guess, tolerance, dt or resolution) is made to reach it.
+
+  **Met** (Task 30, `NOTES.md`): (1) every benchmark dump bit-identical
+  to the reference from the build without OpenMP and at 1, 2 and 4
+  threads (Task 29, 3 repeats; Task 30, 1), and every dump of
+  `make_report.py --expensive --fresh` (146 files) identical to the
+  report from before v0.3.5, so the V&V tables and figures are unchanged;
+  (2) speedups per change in `NOTES.md`, Tasks 27-29: the benchmark
+  2.3-3.8x faster than the reference at the best thread count; (3)
+  Sedov 120 at order 2 in **19.5 min** at 4 threads (24.7 at 2; 4.6x),
+  not ~15: the threads gave what 2 cores and their hyperthreads give, the
+  serial work 1.93x; the remaining cost
+  is the Newton loop, kept operation for operation by bit-identity, and
+  fewer iterations (a better guess) would change the results. The report's
+  expensive set now takes 1 h 16 min (was ~2.5 h).
 - **v0.4, MPI:** libsc built with MPI, `sync_ghosts`/`global_reduce` as
   the only MPI-aware layer, the Tier 3 parallel smoke tests. Gate adds:
   runs on several ranks match one rank (bit-identical where the

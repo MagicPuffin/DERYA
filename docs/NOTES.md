@@ -416,3 +416,71 @@ min before v0.3.5, 3.3x), against the ~15 min target: ~1.8x short. The
 threads gave what 2 cores can (1.76x on Sedov); the rest would have to be
 serial work.
 
+
+## Task 30 — v0.3.5 acceptance (2026-12-20)
+
+On the final build (ab84009, RelWithDebInfo, i7-7500U, the machine idle
+but for a desktop; load ~2 during the 2-thread runs).
+
+**The report, fresh.** `make_report.py --expensive --fresh --jobs 4` with
+one OpenMP thread per job: 1 h 16 min of wall time, 4.3 h of CPU (~2.5 h
+of wall before v0.3.5, Task 25). Every one of its 146 files in
+`build/report/dumps` (decks, final and intermediate dumps) has the SHA-256
+of the 2026-12-14 report's, from the build before v0.3.5; so the tables
+are the same, character for character, and the 11 figures are the same
+bytes. Gates PASS. Run as documented before this task, the 4 jobs would
+each have started 4 threads (16 spinning threads on 4 hardware threads,
+Task 29's slowdown): the script now sets `OMP_NUM_THREADS=1` unless the
+caller set it.
+
+**Sedov 120 at order 2**, alone (5233 steps, 48 MB peak RSS, the
+report's dump at both thread counts): **24 min 45 s** of wall time at 2
+threads (2596 s of CPU), **19 min 32 s at 4** (4538 s of CPU). From 90.6
+min before v0.3.5 that is 3.7x and **4.6x**; the ~15 min target is 1.30x
+away at the best, 4 threads. Task 29's estimate (~27 min at 2) assumed the
+hyperthreads add nothing, as on Sedov 60 there; on this 4x larger mesh
+they add 1.27x (more work between barriers). Why the rest is out of reach
+without changing results: the threads give what 2 cores and their
+hyperthreads give, and the serial work of Tasks 27-28 gave 1.93x on
+Sedov; what remains of a step is still the nodal
+solve's Newton loop (6 residual evaluations per solve on Sedov, against 4
+on the other decks, Task 26), whose arithmetic the bit-identity rule
+keeps operation for operation (`decisions.md`, "Speedups keep every
+floating-point operation"). The next factor would come from fewer Newton
+iterations (a better initial guess: the previous solve's V), which
+changes the converged V at round-off, hence the dumps: a decision for
+Luca, not a v0.3.5 speedup.
+
+**Guderley 100 to t = 0.9**, alone, 2 threads (the report's dumps, all
+16): order 1 5 min 50 s (14061 steps), order 2 23 min 30 s (15044 steps),
+against 22 and 118 min of CPU in Task 24 (4 jobs on the 4 hardware
+threads, so those include the hyperthreads' slowdown). The cost after the
+collapse grows ~16x per doubling (4x the cells, ~4x the steps: dt is set
+by the axis prisms, `vv_catalog.md`, "Guderley"; 50 to 100 at order 2 was
+16.2x in Task 24), so **Guderley 200 to t = 0.9 would take ~1.6 h (order
+1) and ~6.3 h (order 2) of wall time at 2 threads**, ~8 h run one after
+the other, overnight (4 threads would likely take ~20% less, as on Sedov
+120; not measured); ~6 h and ~31 h of CPU before v0.3.5. Affordable
+now; whether it joins the family (three resolutions at t = 0.9 too) is
+Luca's decision.
+
+**The benchmark** at the gate's thread counts, one repeat each (Task 29
+ran 3): every dump identical to the reference, all 8 decks, from the build
+without OpenMP and at 1, 2 and 4 threads. Wall s (speedup against the
+reference):
+
+| Deck | serial build | 1 thread | 2 threads | 4 threads |
+|---|---|---|---|---|
+| sod_200_o1 | 2.20 (1.45) | 2.18 (1.47) | 1.38 (2.32) | 1.37 (2.33) |
+| sod_200_o2 | 8.43 (1.68) | 7.78 (1.82) | 4.74 (2.98) | 4.49 (3.15) |
+| noh_200_o1 | 2.96 (1.53) | 2.84 (1.60) | 1.75 (2.60) | 1.75 (2.60) |
+| noh_200_o2 | 11.48 (1.70) | 11.02 (1.78) | 6.62 (2.96) | 6.21 (3.15) |
+| sedov_60_o2 | 167.60 (1.98) | 163.13 (2.04) | 97.49 (3.41) | 88.58 (3.75) |
+| kidder_20_o2 | 15.42 (1.89) | 15.41 (1.89) | 9.32 (3.13) | 8.38 (3.48) |
+| guderley_50_o2 (t = 0.6) | 12.15 (1.97) | 12.16 (1.97) | 7.41 (3.24) | 6.60 (3.64) |
+| taylor_green_80_o2 | 74.75 (1.84) | 74.71 (1.84) | 45.28 (3.04) | 40.42 (3.41) |
+
+Unlike Task 29's table, 4 threads beat 2 here by 0-12% (8-12% on the 2D
+decks); one repeat, so within the ~5% noise for the small decks, but the
+same direction as Sedov 120 above. On a quiet machine 4 threads are the
+best count; under outside load, 2 (Task 29).

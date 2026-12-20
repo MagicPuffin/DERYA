@@ -17,9 +17,11 @@ then writes the tables to OUT/report.md and the figures to FIGURES:
   meshes (LeBlanc 900, Sedov 120, Guderley 100: plot_comparison.py,
   plot_guderley.py), and Taylor-Green at 80 and 160 too.
 
---expensive costs ~2.5 h on 2 cores (4 threads, --jobs 4): the order-2
-runs of Guderley 100 and Sedov 120 alone are ~2 h and ~1.5 h of CPU.
-Without it, ~20 min. The decks
+--expensive costs ~1.3 h on 2 cores (--jobs 4, 4.3 h of CPU; Task 30): the
+order-2 runs of Guderley 100 and Sedov 120 are the longest. Each run gets
+one OpenMP thread (OMP_NUM_THREADS=1 unless set): the jobs already fill the
+cores, and 4 jobs x 4 spinning threads would run several times slower
+(Task 29). Without --expensive, ~20 min before v0.3.5. The decks
 and dumps stay in OUT/dumps, and a run whose deck there is unchanged is read
 instead of run again (--fresh runs everything), so the expensive runs are
 paid once per build: rebuild hydro_run and use --fresh after a code change.
@@ -34,6 +36,7 @@ import argparse
 import concurrent.futures
 import datetime
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -137,7 +140,7 @@ def plot(script, *args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--expensive", action="store_true",
-                        help="also LeBlanc, Sedov, Guderley and Taylor-Green 80, 160 (~2.5 h "
+                        help="also LeBlanc, Sedov, Guderley and Taylor-Green 80, 160 (~1.3 h "
                              "on 2 cores)")
     parser.add_argument("--fresh", action="store_true",
                         help="run everything, even the runs whose dumps are in OUT/dumps")
@@ -147,6 +150,7 @@ def main():
     parser.add_argument("--hydro-run", type=pathlib.Path,
                         default=REPO / "build" / "src" / "app" / "hydro_run")
     args = parser.parse_args()
+    os.environ.setdefault("OMP_NUM_THREADS", "1")  # the jobs fill the cores
     hydro_run = args.hydro_run.resolve()
     work = (args.out / "dumps").resolve()
     work.mkdir(parents=True, exist_ok=True)

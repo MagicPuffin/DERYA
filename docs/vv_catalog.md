@@ -116,12 +116,14 @@ All four v0.3 families at both orders (order 2 with SP-V), from one
 command: `python3 scripts/make_report.py --expensive` (it runs
 `convergence.py`'s families, writes the tables to `build/report/report.md`
 and redraws every figure in `docs/figures/`; ~2.5 h on this 2-core
-machine, the order-2 runs of Guderley 100 and Sedov 120 being ~2 h and
-~1.5 h of CPU each). n is each family's resolution: cells along x
+machine before v0.3.5, the order-2 runs of Guderley 100 and Sedov 120
+being ~2 h and ~1.5 h of CPU each; 1 h 16 min since, Task 30). n is each family's resolution: cells along x
 (LeBlanc; the layered meshes' base n), per side (Sedov), in r (Kidder, n x
 4n) or on r in [0, 2] (Guderley, 3n/2 x 2n/5 on [0, 3]). Every number
 equals the one its task recorded (sections below), so nothing has moved
-since Tasks 19c-24b.
+since Tasks 19c-24b. Re-run fresh on the v0.3.5 build (Task 30): every
+deck and dump identical to these runs' (SHA-256, 146 files), so these
+tables and the figures are unchanged by the speedups.
 
 | Problem | n | Order 1 L1 | rate | Order 2 L1 | rate |
 |---|---|---|---|---|---|
@@ -148,7 +150,8 @@ since Tasks 19c-24b.
 **The v0.3 gate (`roadmap.md`) passes**, checked by the script on these
 runs:
 1. Every run reaches its final time (Guderley 200's is t = 0.6, as worded
-   in Task 25: 200 to t = 0.9 would take ~31 h of CPU at order 2).
+   in Task 25: 200 to t = 0.9 would take ~31 h of CPU at order 2; ~6.3 h
+   of wall time at 2 threads since v0.3.5, Task 30, Luca to decide).
 2. The error falls with resolution at both orders in every family, at
    both of Guderley's times. Rates on the gated shocked problems: order 1
    0.55-1.12, order 2 0.78-1.44, above 1 where the start-up error is gone
@@ -637,6 +640,13 @@ and 100, order 1), the cost ~16x. Order 1: 100 s at 50, 22 min at 100 (CPU, 4 jo
 at order 2 ~31 h, against the ~15 min budget (Sedov 120 at order 2 was
 90.6 min); hence the finest mesh at 100. To 0.6, 200 took ~8 min (order
 1) and ~46 min (order 2) of CPU. The ctest therefore runs 50 to t = 0.6 only.
+*Since v0.3.5* (Task 30, `NOTES.md`): 100 to t = 0.9 takes 5.8 min (order
+1) and 23.5 min (order 2) of wall time at 2 threads, so 200 would take
+~1.6 h and ~6.3 h, ~8 h overnight (likely ~20% less at 4 threads):
+affordable; whether it joins the
+family is Luca's decision. The bit-identical speedups do not touch the
+cause (dt from the axis prisms); changing that dt would be a physics
+decision of its own.
 
 ![Guderley profiles at t = 0.6 and 0.9, and the shock trajectory](figures/profiles_guderley_100.png)
 

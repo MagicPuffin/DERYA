@@ -9,8 +9,10 @@ Update the checkboxes as tasks land.
 - **v0.2** (Tasks 9-15, done): second-order extension, paper Sec. 2.3.
 - **v0.3** (Tasks 16-25, done): Sedov, Kidder, Guderley, LeBlanc, in 2D.
   Gate met (Task 25); its wording awaits Luca's agreement.
-- **v0.3.5** (Tasks 26-30, below): performance on one machine, serial
-  and OpenMP; MPI comes with p4est in v0.4 (`roadmap.md`).
+- **v0.3.5** (Tasks 26-30, done): performance on one machine, serial
+  and OpenMP; MPI comes with p4est in v0.4 (`roadmap.md`). Gate met
+  (Task 30); Sedov 120's ~15 min target missed (19.5 min), reason in
+  `roadmap.md`.
 - **v0.4** (Tasks 31-39, below, a backlog to break down at its start):
   p4est, Lagrange-AMR and Euler-AMR, MPI.
 
@@ -1472,19 +1474,41 @@ Steps, each measured (`benchmark.py`, hashes) before the next:
       a time), stop and report which loop and what was tried. Never
       rewrite the reference hashes
 
-## Task 30 — v0.3.5 acceptance
+## Task 30 — v0.3.5 acceptance — ✅ DONE
 Files: `docs/{roadmap,vv_catalog,NOTES,backlog}.md`, `README.md`.
-- [ ] The gate as agreed in Task 26: every dump bit-identical, serially and
+Also changed, flagged: `scripts/make_report.py` (one OpenMP thread per
+job unless `OMP_NUM_THREADS` is set, and its cost note): as documented,
+its 4 jobs would each have started 4 spinning threads on this 4-thread
+machine (Task 29's slowdown). Numbers in `NOTES.md`, "Task 30".
+- [x] The gate as agreed in Task 26: every dump bit-identical, serially and
       at every thread count; the speedups documented; Sedov 120 at order 2
       within ~15 min, or why not (a target, not a pass/fail item: runtime
-      yields to verification, Luca 2026-12-14)
-- [ ] `make_report.py --expensive --fresh` on the final build: the tables
-      unchanged, the cost of the expensive set recorded
-- [ ] Guderley 200 to t = 0.9 (~31 h of CPU at order 2 before v0.3.5):
+      yields to verification, Luca 2026-12-14). Benchmark on the final
+      build, 1 repeat each (Task 29 ran 3): every dump identical, all 8
+      decks, from the build without OpenMP and at 1, 2, 4 threads; 4
+      threads now 0-12% ahead of 2 (Task 29: within 5%). Speedups in
+      `NOTES.md`, Tasks 27-30. Sedov 120 at order 2: **19.5 min** at 4
+      threads, 24.7 at 2, the report's dump at both (90.6 min before
+      v0.3.5, 4.6x), 1.3x short of the target: the remaining cost is the Newton loop, whose
+      operations bit-identity keeps; fewer iterations (a better initial
+      guess) would change the results, Luca's call, not done
+- [x] `make_report.py --expensive --fresh` on the final build: the tables
+      unchanged, the cost of the expensive set recorded. All 146 decks and
+      dumps identical to the 2026-12-14 report's (SHA-256), so the tables
+      and the 11 figures are identical; gates PASS; 1 h 16 min of wall
+      time, 4.3 h of CPU (was ~2.5 h)
+- [x] Guderley 200 to t = 0.9 (~31 h of CPU at order 2 before v0.3.5):
       affordable now? If so, Luca decides whether it joins the family.
       Its cost is dt after the collapse, set by the hot axis prisms
       (`vv_catalog.md`, "Guderley"), which bit-identical speedups cannot
-      change: a different dt there would be a physics decision of its own
+      change: a different dt there would be a physics decision of its own.
+      Measured: 100 to t = 0.9 at 2 threads takes 5.8 min (order 1) and
+      23.5 min (order 2), the report's dumps; at ~16x per doubling 200
+      would take **~1.6 h and ~6.3 h** at 2 threads, ~8 h overnight
+      (likely ~20% less at 4, not measured). Affordable; not
+      run. **Open for Luca**: does 200 to t = 0.9 join the family (then
+      three resolutions at t = 0.9, `convergence.py`'s `GUDERLEY_SHORT`
+      and the gate's wording change)?
 
 ## v0.4 — p4est, AMR, MPI (to be broken down at its start)
 Roadmap: + p4est, Lagrange-AMR, Euler-AMR, thin-slab; MPI through
