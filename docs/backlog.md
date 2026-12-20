@@ -13,7 +13,7 @@ Update the checkboxes as tasks land.
   and OpenMP; MPI comes with p4est in v0.4 (`roadmap.md`). Gate met
   (Task 30); Sedov 120's ~15 min target missed (19.5 min), reason in
   `roadmap.md`.
-- **v0.4** (Tasks 31-41, below; setups decided in Task 31, gate proposed):
+- **v0.4** (Tasks 31-41, below; setups decided and gate agreed in Task 31):
   p4est, single-material remap, Lagrange-AMR and Euler-AMR, MPI.
 
 ## Task 0 — Repo & toolchain bootstrap — ✅ DONE
@@ -1512,14 +1512,14 @@ machine (Task 29's slowdown). Numbers in `NOTES.md`, "Task 30".
 
 ## v0.4 — p4est, AMR, MPI
 Roadmap: + p4est, single-material remap, Lagrange-AMR, Euler-AMR,
-thin-slab; MPI through p4est/libsc. Gate proposed in `roadmap.md` ("v0.4
+thin-slab; MPI through p4est/libsc. Gate agreed in `roadmap.md` ("v0.4
 gate"), setups in `decisions.md` ("v0.4 setups"), both from Task 31.
 First written in Task 25 from the headings of paper Secs. 4-6; re-cut in
 Task 31 from their algorithms (a CSR mesh task and a remap task added,
 the AMR tasks renumbered). Still a backlog: each task gets its files,
 tests and stop condition as a task prompt when it starts.
 
-## Task 31 — Decide the v0.4 setups — ✅ DONE (gate wording pending Luca)
+## Task 31 — Decide the v0.4 setups — ✅ DONE
 Files: `docs/{decisions,roadmap,vv_catalog,backlog}.md`. No code. Read:
 paper Secs. 4-6 and 7 in full (algorithms, Figs. 3-34; Fig. 20's
 plateaus read off the rendered page), p4est and libsc v2.8.8's CMake and
@@ -1564,9 +1564,10 @@ the disentangler), not available.
       switch; threads still bit-identical; MPI ranks bit-identical to one
       rank (node gathers in global cell order); a separate forest
       reference hash file, written once
-- [ ] Gate wording: **proposed**, awaiting Luca's agreement. The factors
-      (1.2x, 50% of the cells, 0.5x on Woodward-Colella) are ours; the
-      paper gives curves, not bounds. Fixed once agreed, before the runs
+- [x] Gate wording: **agreed** by Luca (2026-12-20), as proposed. The
+      factors (1.2x, 50% of the cells, 0.5x on Woodward-Colella) are
+      ours; the paper gives curves, not bounds. Fixed now, before any
+      run, and not changed after seeing results
 
 Tasks:
 - **Task 32 — Polyhedral `Mesh` (CSR)**, on the hand-rolled mesh: cell

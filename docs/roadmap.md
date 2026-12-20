@@ -29,7 +29,7 @@ process. Single-material remap is in, as part of AMR (v0.4; Task 31,
 | v0.2 | + second-order (MUSCL/SP-V, paper Sec. 2.3) | Sod/Noh/Saltzman at 3 resolutions, second-order errors below first-order ones, rates documented; order ~2 on one smooth problem |
 | v0.3 | + Sedov, Kidder, Guderley, LeBlanc (cylindrical, thin slab) | all pass, convergence documented; "pass" per problem below (proposed in Task 16, not yet agreed). **Met** (Task 25) |
 | v0.3.5 | Performance on one machine: serial hot spots, OpenMP threads (no MPI, no p4est) | dumps bit-identical to Task 26's reference at 1, 2, 4 threads; speedup measured; Sedov 120 order 2 in ~15 min wall (below, agreed 2026-12-14). **Met** (Task 30); Sedov 120 19.5 min, the target missed, reason below |
-| v0.4 | + p4est, single-material remap, Lagrange-AMR, Euler-AMR, thin-slab; MPI through p4est/libsc | Sod-AMR and Woodward-Colella-AMR parity with the paper, cylindrical Sedov-AMR, MPI runs bit-identical to one rank (below; proposed in Task 31, awaiting Luca's agreement). Triple point left the gate (multi-material, Task 31) |
+| v0.4 | + p4est, single-material remap, Lagrange-AMR, Euler-AMR, thin-slab; MPI through p4est/libsc | Sod-AMR and Woodward-Colella-AMR parity with the paper, cylindrical Sedov-AMR, MPI runs bit-identical to one rank (below; proposed in Task 31, agreed by Luca 2026-12-20). Triple point left the gate (multi-material, Task 31) |
 | v0.5 | + genuinely 3D problems, cylindrical geometry; the paper's spherical Sedov on an eighth sphere (Sec. 6.4) | DoD item 2 |
 | v1.0 | + science demo, restart, report generation | DoD fully met |
 
@@ -105,7 +105,7 @@ If SP-V cannot meet this on Sedov or Kidder, that is a finding that leads
 to the MM limiter (thesis Sec. 2.4) as its own task. The gate is not
 loosened to pass.
 
-## v0.4 gate (proposed in Task 31, awaiting Luca's agreement)
+## v0.4 gate (proposed in Task 31, agreed by Luca 2026-12-20)
 Setups, parameters and the reasons for them in `decisions.md` ("v0.4
 setups"). Every AMR run: second-order hydro (SP-V), second-order remap,
 Ao2 at T = 0.02 (Adiff at 0.05 reported), eps_T = 1/5, a 1-cell buffer,

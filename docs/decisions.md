@@ -598,8 +598,9 @@ stop and report rather than deciding to override it.
 - **v0.4 setups**, decided in Task 31 from paper Secs. 4-6 (the
   algorithms, not only the headings) and the p4est/libsc v2.8.8 sources.
   The four questions marked "Luca" were his choices on 2026-12-20, each
-  the recommended option; the rest are ours. The gate is proposed in
-  `roadmap.md` ("v0.4 gate").
+  the recommended option; the rest are ours. The gate is in
+  `roadmap.md` ("v0.4 gate"), proposed here and agreed by Luca the same
+  day.
   - *Remap scope (Luca).* The paper has no Lagrange-AMR without remap.
     Refining needs an ALE step first: the edge-hanging nodes of a face
     are moved to the midpoints of their octant corners, and the state is
