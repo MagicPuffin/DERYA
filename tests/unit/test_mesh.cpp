@@ -10,8 +10,10 @@
 
 using Catch::Matchers::WithinAbs;
 using hydro::mesh::Index;
+using hydro::mesh::kFaceCornersPerCell;
 using hydro::mesh::kFacesPerCell;
 using hydro::mesh::kHexFaceNodes;
+using hydro::mesh::kNodesPerCell;
 using hydro::mesh::kNodesPerFace;
 using hydro::mesh::kNoCell;
 using hydro::mesh::Mesh;
@@ -20,6 +22,7 @@ using hydro::mesh::StructuredMeshSpec;
 using hydro::mesh::apply_saltzman_skew;
 using hydro::mesh::face_area_vectors;
 using hydro::mesh::generate_structured_mesh;
+using hydro::mesh::node_corners;
 
 namespace {
 
@@ -507,4 +510,71 @@ TEST_CASE("polar mapping: rejected ranges", "[mesh]") {
   check_closed_cells(half);
   spec.ny = 1;
   CHECK_THROWS(generate_structured_mesh(spec));
+}
+
+TEST_CASE("node_corners: each node's corners in the order of a loop over cells", "[mesh]") {
+  // The entries a gather over node_corners must visit, from a scatter loop
+  // over c, then l, then n (face corners) or c, then k (corners).
+  const auto check = [](const Mesh& m) {
+    std::vector<std::vector<Index>> faces(m.num_nodes()), corners(m.num_nodes());
+    for (Index c = 0; c < m.num_cells(); ++c) {
+      for (int l = 0; l < kFacesPerCell; ++l) {
+        for (int n = 0; n < kNodesPerFace; ++n) {
+          faces[m.cell_nodes[c][kHexFaceNodes[l][n]]].push_back(
+              c * kFaceCornersPerCell + l * kNodesPerFace + n);
+        }
+      }
+      for (int k = 0; k < kNodesPerCell; ++k) {
+        corners[m.cell_nodes[c][k]].push_back(c * kNodesPerCell + k);
+      }
+    }
+    const auto nc = node_corners(m);
+    REQUIRE(nc.face_offset.size() == static_cast<std::size_t>(m.num_nodes()) + 1);
+    REQUIRE(nc.corner_offset.size() == static_cast<std::size_t>(m.num_nodes()) + 1);
+    CHECK(nc.face_offset.front() == 0);
+    CHECK(nc.corner_offset.front() == 0);
+    CHECK(nc.face_corners.size() == static_cast<std::size_t>(m.num_cells()) * kFaceCornersPerCell);
+    CHECK(nc.corners.size() == static_cast<std::size_t>(m.num_cells()) * kNodesPerCell);
+    // order: each node once, first reached by the loop over cells.
+    std::vector<Index> order;
+    std::vector<bool> seen(m.num_nodes(), false);
+    for (const auto& cn : m.cell_nodes) {
+      for (const Index p : cn) {
+        if (!seen[p]) order.push_back(p);
+        seen[p] = true;
+      }
+    }
+    CHECK(nc.order == order);
+    for (Index p = 0; p < m.num_nodes(); ++p) {
+      INFO("node " << p);
+      CHECK(std::vector<Index>(nc.face_corners.begin() + nc.face_offset[p],
+                               nc.face_corners.begin() + nc.face_offset[p + 1]) == faces[p]);
+      CHECK(std::vector<Index>(nc.corners.begin() + nc.corner_offset[p],
+                               nc.corners.begin() + nc.corner_offset[p + 1]) == corners[p]);
+    }
+  };
+  SECTION("3x2x2 box") {
+    StructuredMeshSpec spec;
+    spec.nx = 3;
+    spec.ny = 2;
+    spec.nz = 2;
+    const Mesh m = generate_structured_mesh(spec);
+    check(m);
+    // An interior node: 8 cells, 3 faces of each at the node.
+    const Index p = 1 * 3 * 4 + 1 * 4 + 1;  // node (1, 1, 1)
+    const auto nc = node_corners(m);
+    CHECK(nc.corner_offset[p + 1] - nc.corner_offset[p] == 8);
+    CHECK(nc.face_offset[p + 1] - nc.face_offset[p] == 24);
+  }
+  SECTION("polar mesh to the axis: two corners of a prism on one node") {
+    const Mesh m = generate_structured_mesh(polar_spec(3, 4, 2, 0.0, 1.0));
+    check(m);
+    // The axis node of level 0 is corners 0 and 3 of the 4 axis prisms of
+    // layer 0, both listed, k ascending, in each cell.
+    const auto nc = node_corners(m);
+    const std::vector<Index> axis(nc.corners.begin() + nc.corner_offset[0],
+                                  nc.corners.begin() + nc.corner_offset[1]);
+    CHECK(axis == std::vector<Index>{0 * 8 + 0, 0 * 8 + 3, 3 * 8 + 0, 3 * 8 + 3,
+                                     6 * 8 + 0, 6 * 8 + 3, 9 * 8 + 0, 9 * 8 + 3});
+  }
 }

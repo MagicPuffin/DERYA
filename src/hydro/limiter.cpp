@@ -1,6 +1,7 @@
 #include "limiter.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "gradients.hpp"
@@ -12,22 +13,47 @@ using mesh::kFacesPerCell;
 using mesh::kHexFaceNodes;
 using mesh::kNodesPerCell;
 
-double barth_jespersen(const std::vector<double>& controls,
-                       const std::vector<double>& extrapolated, double reference) {
-  if (extrapolated.empty()) return 1.0;
-  const auto [lo, hi] = std::minmax_element(controls.begin(), controls.end());
+namespace {
+
+// barth_jespersen from the range [lo, hi] of the control values.
+template <class Values>
+double barth_jespersen_range(double lo, double hi, const Values& extrapolated,
+                             double reference) {
   double chi = 1.0;
   for (const double b : extrapolated) {
     const double db = b - reference;
     double gamma = 1.0;
     if (db > 0.0) {
-      gamma = std::min((*hi - reference) / db, 1.0);
+      gamma = std::min((hi - reference) / db, 1.0);
     } else if (db < 0.0) {
-      gamma = std::min((*lo - reference) / db, 1.0);
+      gamma = std::min((lo - reference) / db, 1.0);
     }
     chi = std::min(chi, gamma);
   }
   return chi;
+}
+
+// The range of control values, taken one value at a time, as
+// std::minmax_element finds it (the first smallest, the last largest), so
+// that the limiters need no array of controls per cell (decisions.md, "No
+// heap allocation per node or per cell in a step").
+struct ControlRange {
+  double lo;
+  double hi;
+  explicit ControlRange(double first) : lo(first), hi(first) {}
+  void add(double x) {
+    if (x < lo) lo = x;
+    if (!(x < hi)) hi = x;
+  }
+};
+
+}  // namespace
+
+double barth_jespersen(const std::vector<double>& controls,
+                       const std::vector<double>& extrapolated, double reference) {
+  if (extrapolated.empty()) return 1.0;
+  const auto [lo, hi] = std::minmax_element(controls.begin(), controls.end());
+  return barth_jespersen_range(*lo, *hi, extrapolated, reference);
 }
 
 NodeNeighborhoods node_neighborhoods(const mesh::Mesh& m) {
@@ -110,22 +136,23 @@ std::vector<double> limit_pressure(const mesh::Mesh& m,
                                    const NodeNeighborhoods& nbr) {
   const auto xc = cell_centers(m);
   std::vector<double> chi(m.num_cells());
-  std::vector<double> controls;
-  std::vector<double> extrapolated(kNodesPerCell);
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
-    controls.clear();
-    for (const Index d : nbr[c]) controls.push_back(pressure[d]);
+    // C(P(c)) includes c, so it is never empty.
+    ControlRange controls(pressure[*nbr[c].begin()]);
+    for (const Index d : nbr[c]) controls.add(pressure[d]);
     if (nodal_pressure) {
       for (int l = 0; l < kFacesPerCell; ++l) {
         if (!pressure_face(m, *bcs, c, l)) continue;
-        for (const double P : (*nodal_pressure)[c][l]) controls.push_back(P);
+        for (const double P : (*nodal_pressure)[c][l]) controls.add(P);
       }
     }
     const auto r = node_offsets(m, c, xc[c]);
+    std::array<double, kNodesPerCell> extrapolated;
     for (int k = 0; k < kNodesPerCell; ++k) {
       extrapolated[k] = pressure[c] + dot(pressure_gradient[c], r[k]);
     }
-    chi[c] = barth_jespersen(controls, extrapolated, pressure[c]);
+    chi[c] = barth_jespersen_range(controls.lo, controls.hi, extrapolated, pressure[c]);
   }
   return chi;
 }
@@ -145,8 +172,7 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
                                    const NodeNeighborhoods& nbr) {
   const auto xc = cell_centers(m);
   std::vector<double> chi(m.num_cells());
-  std::vector<double> controls;
-  std::vector<double> extrapolated(kNodesPerCell);
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     const Vec3 Vc = {vel_x[c], vel_y[c], vel_z[c]};
     // V_c small against the surrounding speeds has no meaningful direction:
@@ -162,17 +188,18 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
     if (u == Vec3{}) u = unit(pressure_gradient[c]);
     if (u == Vec3{}) u = {1.0, 0.0, 0.0};
 
-    controls.clear();
-    for (const Index d : nbr[c]) {
-      controls.push_back(vel_x[d] * u[0] + vel_y[d] * u[1] + vel_z[d] * u[2]);
-    }
+    const auto projected = [&](Index d) {
+      return vel_x[d] * u[0] + vel_y[d] * u[1] + vel_z[d] * u[2];
+    };
+    ControlRange controls(projected(*nbr[c].begin()));
+    for (const Index d : nbr[c]) controls.add(projected(d));
     if (node_velocity) {
       for (int l = 0; l < kFacesPerCell; ++l) {
         if (!pressure_face(m, *bcs, c, l)) continue;
         for (const int k : kHexFaceNodes[l]) {
           const Index p = m.cell_nodes[c][k];
-          controls.push_back(dot((*node_velocity)[p], u));
-          if (!previous_velocity.empty()) controls.push_back(dot(previous_velocity[p], u));
+          controls.add(dot((*node_velocity)[p], u));
+          if (!previous_velocity.empty()) controls.add(dot(previous_velocity[p], u));
         }
       }
     }
@@ -184,10 +211,11 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
     }
     const double reference = dot(Vc, u);
     const auto r = node_offsets(m, c, xc[c]);
+    std::array<double, kNodesPerCell> extrapolated;
     for (int k = 0; k < kNodesPerCell; ++k) {
       extrapolated[k] = reference + dot(Gtu, r[k]);
     }
-    chi[c] = barth_jespersen(controls, extrapolated, reference);
+    chi[c] = barth_jespersen_range(controls.lo, controls.hi, extrapolated, reference);
   }
   return chi;
 }

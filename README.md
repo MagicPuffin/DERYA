@@ -31,6 +31,11 @@ dump bit-identical to the pre-v0.3.5 build. The Newton loop of the nodal
 solver is 1.3-1.7x faster serially, every dump bit-identical (Task 27);
 memory per cell is down 22% and no longer grows with the step count on
 large meshes, the benchmark 1.5-1.9x faster than before v0.3.5 (Task 28).
+OpenMP threads (Task 29): every dump still bit-identical at 1, 2 and 4
+threads and from the build without OpenMP; 2 threads (this machine's 2
+cores) run the benchmark 1.7-1.9x faster than serially, 2.3-3.4x faster
+than before v0.3.5. Thread count from `OMP_NUM_THREADS`; build without
+threads with `-DHYDRO_OPENMP=OFF`.
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)

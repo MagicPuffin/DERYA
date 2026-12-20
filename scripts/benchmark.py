@@ -16,6 +16,10 @@ states. The repeats must give the same hashes too: a run that does not is
 reported as nondeterministic. Exits 1 if any dump differs from the
 reference or any run fails.
 
+--threads N runs hydro_run with OMP_NUM_THREADS=N (Task 29), printed in the
+header; without it the environment's OMP_NUM_THREADS, if any, is left as it
+is. A build without OpenMP ignores it.
+
 --write-reference records the hashes and timings, once, from the build
 before any v0.3.5 change (Task 26); it refuses to overwrite the file
 without --force. The timings are this machine's (an i7-7500U, 2 cores), so
@@ -24,7 +28,7 @@ min per repeat on this machine (Sedov 60 ~4 min, Taylor-Green 80 ~3 min).
 
 Usage:
   python3 scripts/benchmark.py [--decks sod_200_o1 ...] [--repeat 3]
-      [--hydro-run build/src/app/hydro_run] [--workdir DIR]
+      [--threads N] [--hydro-run build/src/app/hydro_run] [--workdir DIR]
       [--write-reference [--force]]
 """
 import argparse
@@ -88,14 +92,15 @@ def prepare(name, work):
     return deck_path, dumps
 
 
-def run(hydro_run, deck_path, dumps):
+def run(hydro_run, deck_path, dumps, env):
     """One run: (CPU seconds, wall seconds, peak RSS in MB, {label: sha256},
     steps), or raises with the run's output."""
     for path in dumps.values():
         path.unlink(missing_ok=True)
     start = time.perf_counter()
     proc = subprocess.Popen([str(hydro_run), str(deck_path), str(dumps["final"])],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                            env=env)
     stderr = proc.stderr.read()
     _, status, usage = os.wait4(proc.pid, 0)
     wall = time.perf_counter() - start
@@ -131,6 +136,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--decks", nargs="+", choices=list(BENCHMARK), default=list(BENCHMARK))
     parser.add_argument("--repeat", type=int, default=3)
+    parser.add_argument("--threads", type=int,
+                        help="OMP_NUM_THREADS for hydro_run (default: the environment's)")
     parser.add_argument("--hydro-run", default=str(REPO / "build" / "src" / "app" / "hydro_run"))
     parser.add_argument("--workdir", help="keep the decks and dumps here (default: a temporary dir)")
     parser.add_argument("--write-reference", action="store_true",
@@ -141,17 +148,24 @@ def main():
     if args.write_reference and REFERENCE.exists() and not args.force:
         sys.exit(f"{REFERENCE} exists: the reference is the pre-v0.3.5 build's; --force to replace it")
     reference = json.loads(REFERENCE.read_text()) if REFERENCE.exists() else {"decks": {}}
+    env = dict(os.environ)
+    if args.threads is not None:
+        if args.threads < 1:
+            sys.exit("--threads must be at least 1")
+        env["OMP_NUM_THREADS"] = str(args.threads)
 
     with tempfile.TemporaryDirectory() as tmp:
         work = pathlib.Path(args.workdir or tmp).resolve()
         work.mkdir(parents=True, exist_ok=True)
+        print(f"hydro_run: {args.hydro_run}, OMP_NUM_THREADS="
+              f"{env.get('OMP_NUM_THREADS', '(unset)')}", flush=True)
         print(f"{'deck':<20} {'steps':>6} {'cpu s':>9} {'wall s':>9} {'ref s':>9} {'speedup':>8} "
               f"{'RSS MB':>8}  dumps", flush=True)
         results, ok = {}, True
         for name in args.decks:
             deck_path, dumps = prepare(name, work)
             try:
-                runs = [run(args.hydro_run, deck_path, dumps) for _ in range(args.repeat)]
+                runs = [run(args.hydro_run, deck_path, dumps, env) for _ in range(args.repeat)]
             except RuntimeError as err:
                 print(f"{name:<20} FAILED: {err}", flush=True)
                 ok = False

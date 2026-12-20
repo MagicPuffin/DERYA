@@ -54,6 +54,20 @@ constexpr double kNewtonRegularization = 1e-8;
 constexpr double kMinJacobianTrace =
     std::numeric_limits<double>::min() / kNewtonRegularization;
 
+// The error cell_thermo throws for cell c, which failed one of its checks.
+std::runtime_error thermo_failure(const HydroState& s,
+                                  const std::vector<CellFaceVectors>& faces, Index c) {
+  const double volume = cell_volume(s.mesh, c, faces[c]);
+  if (!(volume > 0.0)) {
+    return std::runtime_error("cell " + std::to_string(c) + " has non-positive volume " +
+                              std::to_string(volume));
+  }
+  const Vec3 v = cell_velocity(s, c);
+  const double eps = s.total_energy[c] - 0.5 * dot(v, v);
+  return std::runtime_error("cell " + std::to_string(c) + " has negative internal energy " +
+                            std::to_string(eps));
+}
+
 // Component of x tangent to the (orthonormal) wall normals of the basis.
 Vec3 tangential(Vec3 x, const bc::WallBasis& basis) {
   for (int k = 0; k < basis.walls; ++k) {
@@ -68,6 +82,7 @@ Vec3 tangential(Vec3 x, const bc::WallBasis& basis) {
 
 std::vector<CellFaceVectors> cell_face_vectors(const mesh::Mesh& m) {
   std::vector<CellFaceVectors> result(m.num_cells());
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     for (int l = 0; l < kFacesPerCell; ++l) {
       const Index f = m.cell_faces[c][l];
@@ -143,15 +158,19 @@ CellThermo cell_thermo(const HydroState& s,
   t.shock_coefficient.resize(num_cells);
   // The flow's energy scale: the largest specific total energy.
   double energy_scale = 0.0;
+#pragma omp parallel for schedule(static) reduction(max : energy_scale)
   for (Index c = 0; c < num_cells; ++c) {
     energy_scale = std::max(energy_scale, std::abs(s.total_energy[c]));
   }
+  // No exception may leave a parallel loop: a failing cell is recorded, and
+  // the lowest one, where a serial loop would have stopped, thrown after it.
+  Index failed = num_cells;
+#pragma omp parallel for schedule(static) reduction(min : failed)
   for (Index c = 0; c < num_cells; ++c) {
     const double volume = cell_volume(s.mesh, c, faces[c]);
     if (!(volume > 0.0)) {
-      throw std::runtime_error("cell " + std::to_string(c) +
-                               " has non-positive volume " +
-                               std::to_string(volume));
+      failed = std::min(failed, c);
+      continue;
     }
     const Vec3 v = cell_velocity(s, c);
     const double rho = s.mass[c] / volume;
@@ -163,9 +182,8 @@ CellThermo cell_thermo(const HydroState& s,
     // round-off of that size. Both are clamped, more is an error.
     if (eps < 0.0) {
       if (eps < -kEnergyRoundoff * std::max(kinetic, energy_scale)) {
-        throw std::runtime_error("cell " + std::to_string(c) +
-                                 " has negative internal energy " +
-                                 std::to_string(eps));
+        failed = std::min(failed, c);
+        continue;
       }
       eps = 0.0;
     }
@@ -174,6 +192,7 @@ CellThermo cell_thermo(const HydroState& s,
     t.sound_speed[c] = eos.sound_speed(rho, eps);
     t.shock_coefficient[c] = eos.shock_coefficient(rho, eps);
   }
+  if (failed < num_cells) throw thermo_failure(s, faces, failed);
   return t;
 }
 
@@ -182,6 +201,7 @@ CornerState first_order_corners(const HydroState& s, const CellThermo& thermo) {
   CornerState corners;
   corners.pressure.resize(num_cells);
   corners.velocity.resize(num_cells);
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < num_cells; ++c) {
     corners.pressure[c].fill(thermo.pressure[c]);
     corners.velocity[c].fill(cell_velocity(s, c));
@@ -204,6 +224,7 @@ std::vector<CornerValues> corner_impedances(const HydroState& s,
                                             const std::vector<Vec3>& node_velocity) {
   const mesh::Mesh& m = s.mesh;
   std::vector<CornerValues> Z(m.num_cells());
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     const double rho = thermo.density[c];
     const double a = thermo.sound_speed[c];
@@ -265,17 +286,19 @@ NodalSystem assemble_nodal_system(const HydroState& s,
 std::vector<Vec3> nodal_velocities(const HydroState& s,
                                    const std::vector<CellFaceVectors>& faces,
                                    const CellThermo& thermo,
-                                   const bc::BoundarySet& bcs) {
-  return nodal_velocities(s, faces, thermo, first_order_corners(s, thermo), bcs);
+                                   const bc::BoundarySet& bcs,
+                                   const StepTopology* topology) {
+  return nodal_velocities(s, faces, thermo, first_order_corners(s, thermo), bcs, topology);
 }
 
 std::vector<Vec3> nodal_velocities(const HydroState& s,
                                    const std::vector<CellFaceVectors>& faces,
                                    const CellThermo& thermo,
                                    const CornerState& corners,
-                                   const bc::BoundarySet& bcs) {
+                                   const bc::BoundarySet& bcs,
+                                   const StepTopology* topology) {
   return nodal_velocities(s, faces, thermo, corners,
-                          nodal_boundary(s.mesh, bcs, thermo));
+                          nodal_boundary(s.mesh, bcs, thermo), topology);
 }
 
 NodalBoundary nodal_boundary(const mesh::Mesh& m, const bc::BoundarySet& bcs,
@@ -284,6 +307,7 @@ NodalBoundary nodal_boundary(const mesh::Mesh& m, const bc::BoundarySet& bcs,
   bc::WallConstraints walls = bc::wall_constraints(m, bcs);
   boundary.wall_velocity = std::move(walls.velocity);
   boundary.wall_bases.resize(m.num_nodes());
+#pragma omp parallel for schedule(static)
   for (Index p = 0; p < m.num_nodes(); ++p) {
     boundary.wall_bases[p] = bc::wall_basis(walls.normals[p]);
   }
@@ -295,7 +319,8 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
                                    const std::vector<CellFaceVectors>& faces,
                                    const CellThermo& thermo,
                                    const CornerState& corners,
-                                   const NodalBoundary& boundary) {
+                                   const NodalBoundary& boundary,
+                                   const StepTopology* topology) {
   // Per node, Eq. 4 reads R_p(V_p) = M_p V_p - B_p
   //   = sum_c sum_f S_pf [Z_cfp s_cfp - P_c] n_pf (+ outflow terms) = 0,
   // with s_cfp = (V_p - V_c) . n_pf, up to a wall-normal reaction (P_c, V_c
@@ -304,27 +329,35 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
   // Jacobian is J_p = sum S_pf rho_c (a_c + 2 Gamma_c |s_cfp|) (n_pf x n_pf).
   const mesh::Mesh& m = s.mesh;
   const auto& bases = boundary.wall_bases;
+  // The sums per node are gathers over its corners, in the order of a loop
+  // over the cells (mesh::node_corners), so each node adds its terms as that
+  // loop would and the nodes are independent; they run in nc.order, for
+  // locality.
+  mesh::NodeCorners own;
+  if (!topology) own = mesh::node_corners(m);
+  const mesh::NodeCorners& nc = topology ? topology->corners : own;
 
   // Initial guess: the mean corner velocity of the cells at each node, moved
   // onto its walls (normal part as prescribed). The Newton steps are tangent
   // to the walls, so every iterate satisfies them.
-  std::vector<Vec3> V(m.num_nodes(), Vec3{});
-  std::vector<int> count(m.num_nodes(), 0);
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int k = 0; k < kNodesPerCell; ++k) {
-      const Vec3& v = corners.velocity[c][k];
-      const Index p = m.cell_nodes[c][k];
-      for (int d = 0; d < 3; ++d) V[p][d] += v[d];
-      ++count[p];
+  std::vector<Vec3> V(m.num_nodes());
+#pragma omp parallel for schedule(static)
+  for (Index i = 0; i < m.num_nodes(); ++i) {
+    const Index p = nc.order[i];
+    Vec3 sum{};
+    for (Index e = nc.corner_offset[p]; e < nc.corner_offset[p + 1]; ++e) {
+      const Index c = nc.corners[e] / kNodesPerCell;
+      const Vec3& v = corners.velocity[c][nc.corners[e] % kNodesPerCell];
+      for (int d = 0; d < 3; ++d) sum[d] += v[d];
     }
-  }
-  for (Index p = 0; p < m.num_nodes(); ++p) {
-    for (int d = 0; d < 3; ++d) V[p][d] /= count[p];
-    V[p] = tangential(V[p], bases[p]);
+    const int count = nc.corner_offset[p + 1] - nc.corner_offset[p];
+    for (int d = 0; d < 3; ++d) sum[d] /= count;
+    V[p] = tangential(sum, bases[p]);
     for (int d = 0; d < 3; ++d) V[p][d] += boundary.wall_velocity[p][d];
   }
 
   double speed = 0.0;
+#pragma omp parallel for schedule(static) reduction(max : speed)
   for (Index c = 0; c < m.num_cells(); ++c) {
     const Vec3 v = cell_velocity(s, c);
     speed = std::max(speed, std::sqrt(dot(v, v)) + thermo.sound_speed[c]);
@@ -339,6 +372,7 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
   using CornerFaces =
       std::array<std::array<CornerFace, kNodesPerFace>, kFacesPerCell>;
   std::vector<CornerFaces> corner_faces(m.num_cells());
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     for (int l = 0; l < kFacesPerCell; ++l) {
       for (int n = 0; n < kNodesPerFace; ++n) {
@@ -352,51 +386,59 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
   }
 
   // Kept across the iterations: the system M_p V_p = B_p at the current V
-  // (Z_cfp as in corner_impedances), the residual, the nodal flux
-  // sum_c sum_f S_pf (|P_c| + Z_cfp |s_cfp|) of the convergence test, and the
-  // Jacobian J_p, whose impedances are rho_c (a_c + 2 Gamma_c |s_cfp|). M_p and
-  // J_p are accumulated as pairs, entry [i][j] = {M_p[i][j], J_p[i][j]}, so
-  // that the compiler can do both divisions by S_pf in one instruction.
+  // (Z_cfp as in corner_impedances), the residual, and the Jacobian J_p,
+  // whose impedances are rho_c (a_c + 2 Gamma_c |s_cfp|); with them, the
+  // nodal flux sum_c sum_f S_pf (|P_c| + Z_cfp |s_cfp|) of the convergence
+  // test. M_p and J_p are accumulated as pairs, entry [i][j] = {M_p[i][j],
+  // J_p[i][j]}, so that the compiler can do both divisions by S_pf in one
+  // instruction.
   using Pair = double __attribute__((vector_size(2 * sizeof(double))));
   using MatPair = std::array<std::array<Pair, 3>, 3>;
   std::vector<MatPair> MJ(m.num_nodes());
   std::vector<Vec3> B(m.num_nodes());
   std::vector<Vec3> R(m.num_nodes());
-  std::vector<double> flux(m.num_nodes());
   for (int iteration = 0; iteration < kMaxNewtonIterations; ++iteration) {
-    std::fill(MJ.begin(), MJ.end(), MatPair{});
-    std::fill(B.begin(), B.end(), Vec3{});
-    std::fill(flux.begin(), flux.end(), 0.0);
-    for (Index c = 0; c < m.num_cells(); ++c) {
-      const double rho = thermo.density[c];
-      const double a = thermo.sound_speed[c];
-      const double gamma = thermo.shock_coefficient[c];
-      for (int l = 0; l < kFacesPerCell; ++l) {
-        for (int n = 0; n < kNodesPerFace; ++n) {
-          const int corner = kHexFaceNodes[l][n];
-          const Vec3& v = corners.velocity[c][corner];
-          const Index p = m.cell_nodes[c][corner];
-          const Vec3& Vp = V[p];
-          const Vec3& Sn = faces[c][l][n];
-          const CornerFace& f = corner_faces[c][l][n];
-          const Vec3 dv = {Vp[0] - v[0], Vp[1] - v[1], Vp[2] - v[2]};
-          const double sn = std::abs(dot(dv, Sn));
-          const double jump = f.area == 0.0 ? 0.0 : sn / f.area;
-          const double Z = rho * (a + gamma * jump);
-          const double P = corners.pressure[c][corner];
-          flux[p] += f.area * std::abs(P) + Z * sn;
-          // With Sn = S_pf n_pf: S_pf (n x n) = (Sn x Sn) / S_pf.
-          if (f.area == 0.0) continue;
-          const Pair Zpair = {Z, rho * (a + 2.0 * gamma * jump)};
-          for (int i = 0; i < 3; ++i) {
-            for (int j = 0; j < 3; ++j) MJ[p][i][j] += Zpair * Sn[i] * Sn[j] / f.area;
-            B[p][i] += (P + Z * f.normal_velocity) * Sn[i];
-          }
+    // The largest nodal flux.
+    double flux_scale = 0.0;
+#pragma omp parallel for schedule(static) reduction(max : flux_scale)
+    for (Index i = 0; i < m.num_nodes(); ++i) {
+      const Index p = nc.order[i];
+      MatPair mj{};
+      Vec3 b{};
+      double flux = 0.0;
+      const Vec3& Vp = V[p];
+      for (Index e = nc.face_offset[p]; e < nc.face_offset[p + 1]; ++e) {
+        const Index c = nc.face_corners[e] / mesh::kFaceCornersPerCell;
+        const int l = nc.face_corners[e] % mesh::kFaceCornersPerCell / kNodesPerFace;
+        const int n = nc.face_corners[e] % kNodesPerFace;
+        const double rho = thermo.density[c];
+        const double a = thermo.sound_speed[c];
+        const double gamma = thermo.shock_coefficient[c];
+        const int corner = kHexFaceNodes[l][n];
+        const Vec3& v = corners.velocity[c][corner];
+        const Vec3& Sn = faces[c][l][n];
+        const CornerFace& f = corner_faces[c][l][n];
+        const Vec3 dv = {Vp[0] - v[0], Vp[1] - v[1], Vp[2] - v[2]};
+        const double sn = std::abs(dot(dv, Sn));
+        const double jump = f.area == 0.0 ? 0.0 : sn / f.area;
+        const double Z = rho * (a + gamma * jump);
+        const double P = corners.pressure[c][corner];
+        flux += f.area * std::abs(P) + Z * sn;
+        // With Sn = S_pf n_pf: S_pf (n x n) = (Sn x Sn) / S_pf.
+        if (f.area == 0.0) continue;
+        const Pair Zpair = {Z, rho * (a + 2.0 * gamma * jump)};
+        for (int i = 0; i < 3; ++i) {
+          for (int j = 0; j < 3; ++j) mj[i][j] += Zpair * Sn[i] * Sn[j] / f.area;
+          b[i] += (P + Z * f.normal_velocity) * Sn[i];
         }
       }
+      MJ[p] = mj;
+      B[p] = b;
+      flux_scale = std::max(flux_scale, flux);
     }
     bc::apply_pressure_forces(boundary.pressure_forces, B);
     double residual = 0.0;
+#pragma omp parallel for schedule(static) reduction(max : residual)
     for (Index p = 0; p < m.num_nodes(); ++p) {
       Vec3 r;
       for (int d = 0; d < 3; ++d) {
@@ -406,11 +448,10 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
       R[p] = tangential(r, bases[p]);
       residual = std::max(residual, std::sqrt(dot(R[p], R[p])));
     }
-    const double flux_scale =
-        flux.empty() ? 0.0 : *std::max_element(flux.begin(), flux.end());
     if (residual <= kNewtonTolerance * flux_scale) return V;
 
     double max_step = 0.0;
+#pragma omp parallel for schedule(static) reduction(max : max_step)
     for (Index p = 0; p < m.num_nodes(); ++p) {
       Mat3 A;
       for (int i = 0; i < 3; ++i) {
@@ -445,6 +486,7 @@ std::vector<CornerValues> nodal_pressures(const HydroState& s,
                                           const std::vector<Vec3>& node_velocity) {
   const mesh::Mesh& m = s.mesh;
   std::vector<CornerValues> P_cfp(m.num_cells());
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     for (int l = 0; l < kFacesPerCell; ++l) {
       for (int n = 0; n < kNodesPerFace; ++n) {
@@ -477,6 +519,7 @@ std::vector<std::array<Vec3, kNodesPerCell>> corner_forces(
   const mesh::Mesh& m = s.mesh;
   const auto P_cfp = nodal_pressures(s, faces, corners, impedance, node_velocity);
   std::vector<std::array<Vec3, kNodesPerCell>> F(m.num_cells());
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     for (int l = 0; l < kFacesPerCell; ++l) {
       for (int n = 0; n < kNodesPerFace; ++n) {
@@ -493,6 +536,7 @@ void update_cells(HydroState& s,
                   const std::vector<std::array<Vec3, kNodesPerCell>>& forces,
                   const std::vector<Vec3>& node_velocity, double dt) {
   const mesh::Mesh& m = s.mesh;
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     Vec3 force = {0.0, 0.0, 0.0};
     double power = 0.0;
@@ -510,6 +554,7 @@ void update_cells(HydroState& s,
 }
 
 void move_nodes(mesh::Mesh& m, const std::vector<Vec3>& node_velocity, double dt) {
+#pragma omp parallel for schedule(static)
   for (Index p = 0; p < m.num_nodes(); ++p) {
     m.node_x[p] += dt * node_velocity[p][0];
     m.node_y[p] += dt * node_velocity[p][1];
@@ -518,10 +563,10 @@ void move_nodes(mesh::Mesh& m, const std::vector<Vec3>& node_velocity, double dt
 }
 
 std::vector<Vec3> lagrangian_step(HydroState& s, const bc::BoundarySet& bcs,
-                     const eos::EOS& eos, double dt) {
+                     const eos::EOS& eos, double dt, const StepTopology* topology) {
   const auto faces = cell_face_vectors(s.mesh);
   const CellThermo thermo = cell_thermo(s, faces, eos);
-  const auto V = nodal_velocities(s, faces, thermo, bcs);
+  const auto V = nodal_velocities(s, faces, thermo, bcs, topology);
   // Z at the converged V_p, so that the corner forces balance at each node.
   const auto Z = corner_impedances(s, faces, thermo, V);
   const auto F = corner_forces(s, faces, thermo, Z, V);

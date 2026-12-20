@@ -128,6 +128,37 @@ Mesh generate_structured_mesh(const StructuredMeshSpec& spec);
 // planar) and every face stays planar, since z does not enter.
 void apply_saltzman_skew(Mesh& m, const StructuredMeshSpec& spec);
 
+// The cell corners at each node, for loops that sum over them per node
+// (gathers, which threads can run node by node). Stored flat, like the
+// limiters' NodeNeighborhoods; built once per run.
+//   - Face corners: node p's entries are face_corners[face_offset[p] ..
+//     face_offset[p + 1]), each (cell c, local face l, face node n) with
+//     cell_nodes[c][kHexFaceNodes[l][n]] == p, packed as
+//     c * kFaceCornersPerCell + l * kNodesPerFace + n, in the order a loop
+//     over c, then l, then n visits them, so a gather adds them in the order
+//     a scatter over the cells does. A corner is on three faces, and on a
+//     polar axis prism two corners of one cell are the same node, so this is
+//     not one entry per (c, corner).
+//   - Corners: node p's entries are corners[corner_offset[p] ..
+//     corner_offset[p + 1]), each (cell c, local corner k) with
+//     cell_nodes[c][k] == p, packed as c * kNodesPerCell + k, in (c, k)
+//     order.
+//   - order: every node once, in the order a loop over c, then k first
+//     reaches it. A gather may visit the nodes in any order, its sums being
+//     per node; in this one, the cells it reads stay close together in
+//     memory (the node numbering is by layers in z, so on a thin mesh
+//     consecutive nodes would take turns over the whole mesh's cells).
+inline constexpr int kFaceCornersPerCell = kFacesPerCell * kNodesPerFace;
+struct NodeCorners {
+  std::vector<Index> face_offset;
+  std::vector<Index> face_corners;
+  std::vector<Index> corner_offset;
+  std::vector<Index> corners;
+  std::vector<Index> order;
+};
+// Throws std::invalid_argument if the packed entries overflow Index.
+NodeCorners node_corners(const Mesh& m);
+
 // Nodal face area vectors S_pf n_pf of face f (Colaïtis, Guisset & Breil,
 // SSRN 5167115, Eq. 5, after Georges, Breil & Maire [29]). The face is split
 // into triangles tr = (p*_f, p, p+) around its barycenter p*_f, and node p gets

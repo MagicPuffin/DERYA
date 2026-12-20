@@ -1207,6 +1207,95 @@ TEST_CASE("hydro_run: --probe matches the dump, and leaves it unchanged", "[app]
   }
 }
 
+TEST_CASE("hydro_run: the same dump at 1, 2 and 4 threads", "[app][integration]") {
+  // Task 29: OpenMP threads change nothing in the dumps (every sum in the
+  // serial order, only min/max reductions). Small decks covering every path
+  // of the step: order 1; order 2 with SP-V, pressure boundaries and walls
+  // (Kidder); a polar axis with outflow (Guderley); an energy source,
+  // unlimited (Taylor-Green). And a failing run reports the same cell (the
+  // lowest, as serially) at every thread count. A build without OpenMP runs
+  // each serially, and the test still holds.
+  const auto dir = std::filesystem::temp_directory_path();
+  const auto slurp = [](const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  // Runs the deck at 1, 2 and 4 threads; returns the dumps, or with `fails`
+  // the error output of each run, which must exit non-zero.
+  const auto run_threads = [&](const std::string& name, json deck, bool fails = false) {
+    const auto deck_path = (dir / ("hydro_test_threads_" + name + ".json")).string();
+    deck["output"] = {{"path", (dir / ("hydro_test_threads_" + name + "_dump.json")).string()},
+                      {"log_every", 0}};
+    std::ofstream(deck_path) << deck.dump();
+    std::vector<std::string> outputs;
+    for (const int threads : {1, 2, 4}) {
+      const auto out_path =
+          (dir / ("hydro_test_threads_" + name + "_" + std::to_string(threads))).string();
+      const auto err_path = out_path + ".err";
+      std::filesystem::remove(out_path);
+      const std::string cmd = "OMP_NUM_THREADS=" + std::to_string(threads) + " \"" +
+                              HYDRO_RUN_EXE + "\" \"" + deck_path + "\" \"" + out_path +
+                              "\" > /dev/null 2> \"" + err_path + "\"";
+      const int status = std::system(cmd.c_str());
+      INFO(name << " at " << threads << " threads: " << slurp(err_path));
+      if (fails) {
+        CHECK(status != 0);
+        outputs.push_back(slurp(err_path));
+      } else {
+        REQUIRE(status == 0);
+        outputs.push_back(slurp(out_path));
+      }
+      std::filesystem::remove(out_path);
+      std::filesystem::remove(err_path);
+    }
+    std::filesystem::remove(deck_path);
+    return outputs;
+  };
+  const auto check_same = [](const std::vector<std::string>& outputs) {
+    REQUIRE(outputs.size() == 3);
+    CHECK(!outputs[0].empty());
+    CHECK(outputs[1] == outputs[0]);
+    CHECK(outputs[2] == outputs[0]);
+  };
+
+  SECTION("Sod, order 1") {
+    json deck = read_deck_json("sod");
+    deck["time"]["t_end"] = 0.05;  // 48 steps
+    check_same(run_threads("sod", deck));
+  }
+  SECTION("Kidder, order 2 with SP-V") {
+    json deck = read_deck_json("convergence/kidder_10");
+    deck["mesh"]["cells"] = {4, 10, 1};
+    deck["scheme"] = {{"order", 2}, {"limiter", "sp-v"}};
+    deck["time"]["t_end"] = 0.02;  // 16 steps
+    check_same(run_threads("kidder", deck));
+  }
+  SECTION("Guderley, order 2 with SP-V, a polar axis") {
+    json deck = read_deck_json("convergence/guderley_50");
+    deck["mesh"]["cells"] = {15, 6, 1};
+    deck["scheme"] = {{"order", 2}, {"limiter", "sp-v"}};
+    deck["initial"]["radial_profile"] = std::string(ORACLE_DATA_DIR) + "/guderley.json";
+    deck["time"]["t_end"] = 0.3;  // 24 steps
+    check_same(run_threads("guderley", deck));
+  }
+  SECTION("Taylor-Green, order 2 unlimited, an energy source") {
+    json deck = read_deck_json("taylor_green");
+    deck["mesh"]["cells"] = {8, 8, 1};
+    deck["time"]["t_end"] = 0.2;  // 13 steps
+    check_same(run_threads("taylor_green", deck));
+  }
+  SECTION("a failing run names the same cell") {
+    // Sod at cfl 3 tangles in step 2: cell 50 first, and its copies 150,
+    // 250 and 350 (the flow is uniform in y and z), in other threads' cells.
+    json deck = read_deck_json("sod");
+    deck["time"]["cfl"] = 3.0;
+    const auto errors = run_threads("sod_tangled", deck, true);
+    check_same(errors);
+    CHECK_THAT(errors[0], ContainsSubstring("step 2 "));
+    CHECK_THAT(errors[0], ContainsSubstring("cell 50 has non-positive volume"));
+  }
+}
+
 TEST_CASE("hydro_run: Sod against the exact solution", "[app][integration]") {
   // First integration milestone (v0.1): decks/sod.json (100x2x2 cells, the
   // slab of the lagrangian_step Sod test, dt from the controller) run by the

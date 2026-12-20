@@ -7,12 +7,23 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(ENABLE_MPI "Build p4est/libsc against real MPI (OFF = single-rank stub build)" OFF)
 option(BUILD_TESTS "Build the Catch2 unit test suite" ON)
+option(HYDRO_OPENMP "Use OpenMP threads" ON)
 
 # Optimized with debug symbols by default: the integration tests are ~12x
 # slower unoptimized. Debug builds go in their own tree (the "debug" preset,
 # build-debug/); see docs/decisions.md, "Build trees".
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+# OpenMP threads (v0.3.5, Task 29): the libraries with parallel loops link
+# OpenMP::OpenMP_CXX when it is on and found; otherwise the same sources build
+# serially (pragmas only). The thread count comes from OMP_NUM_THREADS.
+if(HYDRO_OPENMP)
+  find_package(OpenMP COMPONENTS CXX)
+  if(NOT OpenMP_CXX_FOUND)
+    message(WARNING "HYDRO_OPENMP is on but OpenMP was not found: building serially")
+  endif()
 endif()
 
 include(FetchContent)

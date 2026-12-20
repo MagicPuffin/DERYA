@@ -10,6 +10,7 @@ using mesh::kNodesPerFace;
 
 std::vector<Vec3> cell_centers(const mesh::Mesh& m) {
   std::vector<Vec3> x(m.num_cells(), Vec3{});
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     for (const Index p : m.cell_nodes[c]) {
       x[c][0] += m.node_x[p];
@@ -28,6 +29,7 @@ CellGradients cell_gradients(const mesh::Mesh& m,
   CellGradients g;
   g.pressure.assign(m.num_cells(), Vec3{});
   g.velocity.assign(m.num_cells(), Mat3{});
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     Vec3& gp = g.pressure[c];
     Mat3& gv = g.velocity[c];
@@ -60,6 +62,7 @@ CornerState reconstructed_corners(const HydroState& s, const CellThermo& thermo,
   CornerState corners;
   corners.pressure.resize(m.num_cells());
   corners.velocity.resize(m.num_cells());
+#pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     const Vec3& xc = centers[c];
     const Vec3& gp = gradients.pressure[c];

@@ -1339,7 +1339,7 @@ Files: `src/hydro/{hydro,scheme,limiter}.{hpp,cpp}`, `src/bc/bc.{hpp,cpp}`,
       resolution), and `StageFluxes::forces` as per-cell sums (tests read
       the corner forces)
 
-## Task 29 — OpenMP threads
+## Task 29 — OpenMP threads — ✅ DONE
 Gate: `roadmap.md`, "v0.3.5 and parallelism", item 1 (every benchmark dump
 bit-identical to `tests/reference_dumps/hashes.json` at 1, 2 and 4 threads
 and from the build without OpenMP). Rules: `decisions.md`, "Speedups keep
@@ -1354,6 +1354,12 @@ Files: `CMakeLists.txt` and the `src/*/CMakeLists.txt` that need OpenMP,
 files whose call sites change with the interface below),
 `docs/{decisions,NOTES,backlog}.md`, `README.md`. `src/bc` only if a loop
 there is made parallel (none needs to be: see below).
+Done as specified, `src/bc` unchanged. Also changed: `src/hydro/scheme.hpp`
+(`step_topology`, the `StepTopology*` parameters), `src/hydro/limiter.hpp`
+(`NodeNeighborhoods` moved to `hydro.hpp`), `src/hydro/{gradients,
+limiter}.cpp`, `tests/unit/CMakeLists.txt` (ctest at one thread, below),
+`.gitignore` (`build-serial/`). No test call site changed: the new
+parameters are trailing and optional.
 
 Interface, fixed here so it is not invented mid-task:
 - `CMakeLists.txt`: `option(HYDRO_OPENMP "Use OpenMP threads" ON)`;
@@ -1427,19 +1433,41 @@ Steps, each measured (`benchmark.py`, hashes) before the next:
    -DHYDRO_OPENMP=OFF -DFETCHCONTENT_SOURCE_DIR_CATCH2=$PWD/build/_deps/catch2-src
    -DFETCHCONTENT_SOURCE_DIR_JSON=$PWD/build/_deps/json-src`.
 
-- [ ] Cell and node loops in parallel as above; the node sums as gathers in
-      the serial order; only min/max reductions
-- [ ] Test (ctest, in `test_driver.cpp` like the probe test): `hydro_run`
+- [x] Cell and node loops in parallel as above; the node sums as gathers in
+      the serial order; only min/max reductions. Also parallel, being
+      per-cell or per-node too: `first_order_corners`, `apply_source`,
+      the predictor-corrector's mean V_p. The gathers visit the nodes in
+      `NodeCorners::order` (first reached by a loop over the cells, an
+      addition to the interface above): it changes no sum, and in node-
+      number order the gathers cost 18% serially on the thin Sod and Noh
+      meshes (7-14% in this order, 2-3% on the 2D decks). The limiters keep
+      the range of their controls as they go (first smallest, last largest,
+      as `std::minmax_element`), so no scratch array per thread was needed.
+      `step_topology(mesh, scheme)` (`scheme.hpp`) builds the
+      `StepTopology` for the driver and for the null-topology paths
+- [x] Test (ctest, in `test_driver.cpp` like the probe test): `hydro_run`
       with `OMP_NUM_THREADS` = 1, 2, 4 on small decks covering every path
       (Sod order 1; order 2 SP-V with a pressure boundary and walls, e.g.
       Kidder at a few cells; a polar axis, e.g. Guderley, a few steps),
       dumps byte-identical across thread counts. Plus, by hand: the whole
       benchmark at 1, 2, 4 threads and from the serial build, against the
-      reference hashes
-- [ ] Speedup at 1, 2 and 4 threads on the benchmark set in `NOTES.md`
+      reference hashes. Done, plus Taylor-Green (the energy source) and a
+      failing run (Sod at cfl 3, cells 50, 150, 250, 350 tangle in step 2:
+      every thread count names cell 50). `node_corners` tested in
+      `test_mesh.cpp` (a box, and a polar axis with two corners of a prism
+      on one node). Benchmark: identical everywhere, 3 repeats each. ctest
+      now runs each test at `OMP_NUM_THREADS=1`: at 4 jobs x 4 spinning
+      threads it went from 70 s to over 10 min
+- [x] Speedup at 1, 2 and 4 threads on the benchmark set in `NOTES.md`
       ("Task 29"), and Sedov 120 at order 2 estimated (Task 28: ~47 min
-      serial); RSS flat on Sedov 320 with threads
-- [ ] Stop condition: if a dump differs at some thread count and 2-3
+      serial); RSS flat on Sedov 320 with threads. Best of 2 and 4
+      threads: 1.69-1.87x over the serial build, 1.57-1.72x over Task 28,
+      2.3-3.4x over the reference; 4 threads within 5% of 2 on the 2D
+      decks, worse on the small 1D ones. Sedov 120 ~27 min at 2 threads
+      (target ~15). Sedov 320: 287 MB after 30 and 72 steps, at 2 and 4
+      threads. Under outside load (a browser video) 4 threads became 2-3x
+      slower than 2 (libgomp spins; `OMP_WAIT_POLICY=passive` degrades less)
+- [x] Stop condition (not reached: no dump differed): if a dump differs at some thread count and 2-3
       attempts do not find why (bisect by turning loops' pragmas off one at
       a time), stop and report which loop and what was tried. Never
       rewrite the reference hashes

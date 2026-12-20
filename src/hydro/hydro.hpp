@@ -51,6 +51,40 @@ HydroState make_state(mesh::Mesh m, const std::vector<double>& density,
                       const std::vector<double>& vel_z,
                       const std::vector<double>& internal_energy);
 
+// Node neighborhood C(P(c)) of each cell: the cells sharing at least one node
+// with c, c included, in increasing order. Boundary cells just have fewer
+// (no ghost cells). Fixed by the mesh topology, so a run builds it once and
+// hands it to the limiters; stored flat, C(P(c)) being
+// cells[offset[c] .. offset[c + 1]).
+struct NodeNeighborhoods {
+  std::vector<mesh::Index> offset;
+  std::vector<mesh::Index> cells;
+
+  struct Range {
+    const mesh::Index* first;
+    const mesh::Index* last;
+    const mesh::Index* begin() const { return first; }
+    const mesh::Index* end() const { return last; }
+    std::size_t size() const { return static_cast<std::size_t>(last - first); }
+  };
+  // C(P(c)).
+  Range operator[](mesh::Index c) const {
+    return {cells.data() + offset[c], cells.data() + offset[c + 1]};
+  }
+  // Number of cells.
+  std::size_t size() const { return offset.empty() ? 0 : offset.size() - 1; }
+};
+
+// What a step needs from the mesh topology, fixed for a run: the SP-V
+// limiters' stencils (node_neighborhoods, limiter.hpp; empty without SP-V)
+// and the corners at each node (mesh::node_corners), over which the nodal
+// solve sums per node. The driver builds it once; the functions taking a
+// null StepTopology* build what they need themselves.
+struct StepTopology {
+  NodeNeighborhoods neighborhoods;
+  mesh::NodeCorners corners;
+};
+
 // Cell thermodynamics at the current geometry: rho_c = m_c / V_c, and P_c,
 // a_c and the shock coefficient Gamma_c from the EOS, at eps_c = E_c -
 // |V_c|^2/2. Throws std::runtime_error on a cell with non-positive volume (a
@@ -126,11 +160,14 @@ NodalSystem assemble_nodal_system(const HydroState& s,
 // mean of the surrounding cell velocities (moved onto the walls). Where M_p is
 // singular (cold cells all moving alike) the forces do not depend on V_p and
 // it keeps that initial value. Throws
-// std::runtime_error if Newton does not converge.
+// std::runtime_error if Newton does not converge. The sums per node run over
+// topology->corners (mesh::node_corners(s.mesh), built here if topology is
+// null).
 std::vector<Vec3> nodal_velocities(const HydroState& s,
                                    const std::vector<CellFaceVectors>& faces,
                                    const CellThermo& thermo,
-                                   const bc::BoundarySet& bcs);
+                                   const bc::BoundarySet& bcs,
+                                   const StepTopology* topology = nullptr);
 // Second order: the same solve with the corner values in B_p and in the
 // two-shock jump, from the mean of the corner velocities V~_c(x_p) at each
 // node. Outflow boundaries keep the owner cell's P_c as their prescribed
@@ -139,7 +176,8 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
                                    const std::vector<CellFaceVectors>& faces,
                                    const CellThermo& thermo,
                                    const CornerState& corners,
-                                   const bc::BoundarySet& bcs);
+                                   const bc::BoundarySet& bcs,
+                                   const StepTopology* topology = nullptr);
 
 // The boundary conditions of the nodal solve for one geometry, boundary set
 // and set of cell pressures (one step stage): each node's prescribed wall
@@ -159,7 +197,8 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
                                    const std::vector<CellFaceVectors>& faces,
                                    const CellThermo& thermo,
                                    const CornerState& corners,
-                                   const NodalBoundary& boundary);
+                                   const NodalBoundary& boundary,
+                                   const StepTopology* topology = nullptr);
 
 // Nodal pressures of Eq. 3, P_cfp = P_c + Z_cfp (V_c - V_p) . n_pf, per cell,
 // face and node (P_c on a degenerate face, S_pf = 0). At the V_p of a
@@ -204,8 +243,10 @@ void move_nodes(mesh::Mesh& m, const std::vector<Vec3>& node_velocity, double dt
 // One first-order Lagrangian step of size dt: geometry, thermodynamics and
 // nodal solve at t^n, then Eq. 1 and Eq. 2. bcs are the boundaries at t^n
 // (bc::at_time; scheme_step does this). Returns the nodal velocities V_p
-// used (for the timestep controller's volume criterion).
+// used (for the timestep controller's volume criterion). topology as in
+// nodal_velocities.
 std::vector<Vec3> lagrangian_step(HydroState& s, const bc::BoundarySet& bcs,
-                     const eos::EOS& eos, double dt);
+                     const eos::EOS& eos, double dt,
+                     const StepTopology* topology = nullptr);
 
 }  // namespace hydro::lagrangian

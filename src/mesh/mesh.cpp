@@ -1,6 +1,7 @@
 #include "mesh.hpp"
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace hydro::mesh {
@@ -235,6 +236,56 @@ std::array<Vec3, kNodesPerFace> face_area_vectors(const Mesh& m, Index f) {
     }
   }
   return result;
+}
+
+NodeCorners node_corners(const Mesh& m) {
+  if (m.num_cells() > std::numeric_limits<Index>::max() / kFaceCornersPerCell) {
+    throw std::invalid_argument("node_corners: too many cells for packed corner indices");
+  }
+  NodeCorners nc;
+  // Counts, offsets, then the entries in the order of the scatter loops.
+  nc.face_offset.assign(m.num_nodes() + 1, 0);
+  nc.corner_offset.assign(m.num_nodes() + 1, 0);
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    for (int l = 0; l < kFacesPerCell; ++l) {
+      for (const int k : kHexFaceNodes[l]) ++nc.face_offset[m.cell_nodes[c][k] + 1];
+    }
+    for (const Index p : m.cell_nodes[c]) ++nc.corner_offset[p + 1];
+  }
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    nc.face_offset[p + 1] += nc.face_offset[p];
+    nc.corner_offset[p + 1] += nc.corner_offset[p];
+  }
+  nc.face_corners.resize(nc.face_offset.back());
+  nc.corners.resize(nc.corner_offset.back());
+  std::vector<Index> next_face(nc.face_offset.begin(), nc.face_offset.end() - 1);
+  std::vector<Index> next_corner(nc.corner_offset.begin(), nc.corner_offset.end() - 1);
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    for (int l = 0; l < kFacesPerCell; ++l) {
+      for (int n = 0; n < kNodesPerFace; ++n) {
+        const Index p = m.cell_nodes[c][kHexFaceNodes[l][n]];
+        nc.face_corners[next_face[p]++] = c * kFaceCornersPerCell + l * kNodesPerFace + n;
+      }
+    }
+    for (int k = 0; k < kNodesPerCell; ++k) {
+      const Index p = m.cell_nodes[c][k];
+      nc.corners[next_corner[p]++] = c * kNodesPerCell + k;
+    }
+  }
+  nc.order.reserve(m.num_nodes());
+  std::vector<bool> reached(m.num_nodes(), false);
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    for (const Index p : m.cell_nodes[c]) {
+      if (reached[p]) continue;
+      reached[p] = true;
+      nc.order.push_back(p);
+    }
+  }
+  // A node in no cell has no corners; it still gets its (empty) gather.
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    if (!reached[p]) nc.order.push_back(p);
+  }
+  return nc;
 }
 
 void apply_saltzman_skew(Mesh& m, const StructuredMeshSpec& spec) {

@@ -23,29 +23,7 @@ namespace hydro::lagrangian {
 double barth_jespersen(const std::vector<double>& controls,
                        const std::vector<double>& extrapolated, double reference);
 
-// Node neighborhood C(P(c)) of each cell: the cells sharing at least one node
-// with c, c included, in increasing order. Boundary cells just have fewer
-// (no ghost cells). Fixed by the mesh topology, so a run builds it once and
-// hands it to the limiters; stored flat, C(P(c)) being
-// cells[offset[c] .. offset[c + 1]).
-struct NodeNeighborhoods {
-  std::vector<mesh::Index> offset;
-  std::vector<mesh::Index> cells;
-
-  struct Range {
-    const mesh::Index* first;
-    const mesh::Index* last;
-    const mesh::Index* begin() const { return first; }
-    const mesh::Index* end() const { return last; }
-    std::size_t size() const { return static_cast<std::size_t>(last - first); }
-  };
-  // C(P(c)).
-  Range operator[](mesh::Index c) const {
-    return {cells.data() + offset[c], cells.data() + offset[c + 1]};
-  }
-  // Number of cells.
-  std::size_t size() const { return offset.empty() ? 0 : offset.size() - 1; }
-};
+// Node neighborhood C(P(c)) of each cell (NodeNeighborhoods, hydro.hpp).
 NodeNeighborhoods node_neighborhoods(const mesh::Mesh& m);
 
 // chi_c(P) of Eq. 7: Barth-Jespersen with the P_c' of C(P(c)) as controls,

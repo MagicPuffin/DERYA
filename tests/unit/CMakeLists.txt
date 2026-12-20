@@ -18,4 +18,8 @@ target_compile_definitions(unit_tests PRIVATE
 add_dependencies(unit_tests hydro_run)
 
 include(${Catch2_SOURCE_DIR}/extras/Catch.cmake)
-catch_discover_tests(unit_tests)
+# One OpenMP thread per test: ctest runs several tests at once, and their
+# threads would contend for the cores (libgomp's threads spin while waiting,
+# so an oversubscribed run slows down many times over). The thread-count
+# test sets OMP_NUM_THREADS itself for the runs it compares.
+catch_discover_tests(unit_tests PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")

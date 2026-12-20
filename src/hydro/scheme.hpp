@@ -28,8 +28,15 @@ struct Scheme {
 // Prescribed energy source: power per unit volume S(x), added to the total
 // energy equation, m_c dE_c/dt = -sum_p F_cp . V_p + V_c S(x_c), with x_c the
 // node average (cell_centers). Taylor-Green needs one to stay stationary
-// (thesis Eq. 3.6, Appendix B). Empty: no source.
+// (thesis Eq. 3.6, Appendix B). Empty: no source. It is called from OpenMP
+// threads at once (source_power's loop), so it must be safe to call
+// concurrently and must not throw.
 using EnergySource = std::function<double(const Vec3& x)>;
+
+// The StepTopology (hydro.hpp) of a run with this scheme on this mesh: the
+// node corners, and the SP-V limiters' stencils at order 2 with SP-V. The
+// functions below take it as built here.
+StepTopology step_topology(const mesh::Mesh& m, const Scheme& scheme);
 
 // V_c S(x_c) per cell at the current geometry.
 std::vector<double> source_power(const HydroState& s,
@@ -48,8 +55,8 @@ void apply_source(HydroState& s, const std::vector<double>& power, double dt);
 // the stage's time (bc::at_time). previous_velocity is the previous step's
 // mean V_p, one per mesh node, an SP-V velocity control at the nodes of
 // Pressure faces next to the first-order V_p (velocity_limiters); empty on
-// the first step. neighborhoods is node_neighborhoods(s.mesh), built here
-// (with SP-V) if null.
+// the first step. topology is the run's StepTopology (hydro.hpp); if null,
+// what the stage needs is built here.
 struct StageFluxes {
   std::vector<Vec3> node_velocity;
   std::vector<std::array<Vec3, mesh::kNodesPerCell>> forces;
@@ -59,7 +66,7 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
                                 const eos::EOS& eos, Limiter limiter,
                                 const EnergySource& source = {},
                                 const std::vector<Vec3>& previous_velocity = {},
-                                const NodeNeighborhoods* neighborhoods = nullptr);
+                                const StepTopology* topology = nullptr);
 
 // One predictor-corrector step of size dt from time t (thesis Eqs. 2.42-2.49,
 // alpha = 1): the predictor is a forward-Euler step with the fluxes of s^n,
@@ -72,23 +79,23 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
 // (the previous step's return value, empty on the first step) to their
 // limiters. Returns the mean nodal velocity (for the timestep controller's
 // volume criterion, and the next step's previous_velocity). If a stage throws,
-// s is left at s^n or s^(1). neighborhoods as in second_order_fluxes, built
-// once for both stages if null.
+// s is left at s^n or s^(1). topology as in second_order_fluxes, built once
+// for both stages if null.
 std::vector<Vec3> predictor_corrector_step(HydroState& s, const bc::BoundarySet& bcs,
                                            const eos::EOS& eos, double t, double dt,
                                            Limiter limiter,
                                            const EnergySource& source = {},
                                            const std::vector<Vec3>& previous_velocity = {},
-                                           const NodeNeighborhoods* neighborhoods = nullptr);
+                                           const StepTopology* topology = nullptr);
 
 // One step of the given scheme from time t: lagrangian_step at order 1 (the
 // boundaries at t, the source, if any, at t^n's geometry, forward Euler),
-// predictor_corrector_step at order 2 (previous_velocity and neighborhoods
-// used there only).
+// predictor_corrector_step at order 2 (previous_velocity used there only).
+// topology as in second_order_fluxes, for either order.
 std::vector<Vec3> scheme_step(HydroState& s, const bc::BoundarySet& bcs,
                               const eos::EOS& eos, double t, double dt,
                               const Scheme& scheme, const EnergySource& source = {},
                               const std::vector<Vec3>& previous_velocity = {},
-                              const NodeNeighborhoods* neighborhoods = nullptr);
+                              const StepTopology* topology = nullptr);
 
 }  // namespace hydro::lagrangian

@@ -345,3 +345,74 @@ Taylor-Green (unlimited) and Sod at order 1 least. Sedov 120 at order 2,
 90.6 min before v0.3.5, would be ~47 min serial at 1.93x, against the ~15
 min target: Task 29's threads give at most ~2x on this machine, so ~1.6x is
 still missing.
+
+## Task 29 — OpenMP threads (2026-12-20)
+
+Every dump bit-identical to Task 26's reference: the whole benchmark, 3
+repeats each, deterministic, from the build without OpenMP
+(`build-serial`, `-DHYDRO_OPENMP=OFF`) and from the OpenMP build at 1, 2
+and 4 threads (also in runs under outside load, below). ctest green (126)
+in both builds. No loop needed bisecting.
+
+**What changed** (`decisions.md`, "OpenMP threads keep the serial
+arithmetic"): the cell and node loops of the step in
+`#pragma omp parallel for schedule(static)`; the node sums of the nodal
+solve (the Newton assembly, the initial guess) as gathers over
+`mesh::node_corners` in the serial order; min/max reductions only;
+`cell_thermo`'s errors thrown after its loop, for the lowest failing cell;
+the SP-V limiters without a vector of controls per cell. The topology
+(`StepTopology`: node corners and SP-V stencils) built once by the driver.
+
+**Step 1, the gathers serially** (no pragmas; wall s, best of 3, against
+the Task 28 build run in the same session): 0.82x on Sod and Noh (both
+orders), 1.00x on Sedov, Kidder and Guderley, 0.98x on Taylor-Green. The
+thin meshes lose: their nodes are numbered by z layers, so in node order a
+gather over a 200x2x2 mesh passes over the whole strip four times, out of
+L2. Visiting the nodes in the order a loop over the cells first reaches
+them (`NodeCorners::order`; no sum changes) brings Sod and Noh to
+0.86-0.93x. The rest of the cost is the gather itself (a variable number
+of terms per node instead of the scatter's fixed 6x4 loops).
+
+**Step 3, wall time** (s, best of 3, on a quiet machine; the speedup
+columns against the serial build and against the Task 28 build of this
+session):
+
+| Deck | Task 28 | serial build | 1 thread | 2 threads | 4 threads | best vs serial | best vs Task 28 | vs reference |
+|---|---|---|---|---|---|---|---|---|
+| sod_200_o1 | 2.18 | 2.44 | 2.37 | 1.37 | 1.55 | 1.78 | 1.59 | 2.34 |
+| sod_200_o2 | 7.50 | 8.68 | 8.24 | 4.63 | 5.18 | 1.87 | 1.62 | 3.05 |
+| noh_200_o1 | 2.65 | 2.90 | 2.88 | 1.69 | 1.98 | 1.72 | 1.57 | 2.69 |
+| noh_200_o2 | 10.48 | 11.23 | 11.74 | 6.38 | 7.32 | 1.76 | 1.64 | 3.07 |
+| sedov_60_o2 | 168.71 | 172.43 | 175.92 | 97.97 | 100.07 | 1.76 | 1.72 | 3.39 |
+| kidder_20_o2 | 15.91 | 16.39 | 16.55 | 9.95 | 9.72 | 1.69 | 1.64 | 3.00 |
+| guderley_50_o2 (t = 0.6) | 12.47 | 12.89 | 13.00 | 7.98 | 7.65 | 1.69 | 1.63 | 3.14 |
+| taylor_green_80_o2 | 78.09 | 79.81 | 80.73 | 48.49 | 46.26 | 1.73 | 1.69 | 2.98 |
+
+Two threads give 1.6-1.9x over the serial build on the machine's 2
+cores; the hyperthreads add nothing (within 5% of 2 threads on the 2D
+decks, 11-17% slower on the small Sod and Noh ones, where a step is short
+and the barriers count). Net of the gathers' serial cost, 1.57-1.72x over
+Task 28 and 2.3-3.4x over the reference.
+
+**Outside load.** A first pass at 2 and 4 threads ran while a browser
+played a video (about half a core): 4 threads became 2-3x slower than 2
+on most decks (Taylor-Green 127 s, Sod 200 o2 13.9 s, CPU time 3x the
+wall time), and even 2 threads lost 10-40%. libgomp's threads spin
+while waiting for each other, and one descheduled thread holds up every
+barrier; dozens of parallel regions per Newton solve make that frequent.
+`OMP_WAIT_POLICY=passive` degraded far less under the same load (Sod 200
+o2 at 4 threads 8.0 s instead of 13.8). The same effect slowed ctest from
+70 s to over 10 min (4 jobs x 4 threads): ctest now runs at one thread.
+The table above is from the re-run with the browser paused.
+
+**Memory.** Sedov 320 (order 2, SP-V) at 2 and 4 threads: 287 MB of peak
+RSS after both 30 and 72 steps (flat: no arena growth from the threads),
+against Task 28's 267 MB serially; the node corners take 128 B/cell
+(~13 MB here), the rest is thread stacks and the runtime.
+
+**Sedov 120 at order 2**, estimated from Sedov 60: Task 28 estimated ~47
+min serially; at 2 threads ~47 x 97.97 / 168.71 = **~27 min** (from 90.6
+min before v0.3.5, 3.3x), against the ~15 min target: ~1.8x short. The
+threads gave what 2 cores can (1.76x on Sedov); the rest would have to be
+serial work.
+

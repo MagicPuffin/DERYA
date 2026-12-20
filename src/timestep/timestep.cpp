@@ -41,6 +41,7 @@ double stable_dt(const lagrangian::HydroState& s, const eos::EOS& eos,
   const auto faces = lagrangian::cell_face_vectors(m);
   const auto thermo = lagrangian::cell_thermo(s, faces, eos);
   double dt = std::min(params.max_growth * dt_prev, params.dt_max);
+#pragma omp parallel for schedule(static) reduction(min : dt)
   for (Index c = 0; c < m.num_cells(); ++c) {
     const double volume = lagrangian::cell_volume(m, c, faces[c]);
     const double a = thermo.sound_speed[c];

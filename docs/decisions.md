@@ -551,6 +551,49 @@ stop and report rather than deciding to override it.
   larger. Not used: removing the small allocations fixed the cause.
   Topology-only data (the limiters' stencils) is built once per run, by
   the driver.
+- **OpenMP threads keep the serial arithmetic** (v0.3.5, Task 29). The
+  dumps are bit-identical at any thread count and from the build without
+  OpenMP (`-DHYDRO_OPENMP=OFF`: the same sources, pragmas only; the
+  thread count from `OMP_NUM_THREADS`, no deck key). The rules:
+  - Loops over cells that write only cell c's entries, and loops over
+    nodes, run as `#pragma omp parallel for schedule(static)`, one
+    parallel region per loop, none nested.
+  - A sum into a node from its cells (the Newton assembly of M_p, J_p and
+    B_p and its nodal flux, the initial guess) is a **gather**: each node
+    sums its own terms over `mesh::node_corners`, which lists them in the
+    order the serial loop over cells added them. No atomics, no per-thread
+    copies summed afterwards. The nodes themselves are visited in
+    `NodeCorners::order` (first reached by a loop over the cells), which
+    changes no sum and keeps the cells a gather reads close in memory: in
+    the z-layer node numbering a thin mesh (Sod 200x2x2) would otherwise
+    stream its cells four times per pass: serially, the gathers cost 18%
+    on Sod and Noh in node-number order, 7-14% in this one (2-3% on the
+    2D decks).
+  - Reductions are min and max only (Newton residual and step, the flux
+    scale, the speed, `cell_thermo`'s energy scale, `stable_dt`'s dt),
+    exact in any order. No sum over cells or nodes becomes a reduction.
+  - Order-dependent, cheap work stays serial: `bc::wall_constraints`
+    (Gram-Schmidt in face order), the boundary pressure forces (list
+    order), building the topology (once per run), dumps, probes.
+  - No exception leaves a parallel region (it would call
+    `std::terminate`): `cell_thermo` records the failing cells and, after
+    the loop, throws for the lowest, the one the serial loop stopped at,
+    with the same message.
+  - No heap allocation inside a parallel region (each thread allocating
+    would get its own glibc arena, the fragmentation above): arrays are
+    sized before the loop; the SP-V limiters keep the range of their
+    controls as they go (the first smallest and the last largest, as
+    `std::minmax_element`) instead of a vector of controls per cell.
+  - `EnergySource` is called from threads at once: it must be safe to call
+    concurrently and must not throw.
+  libgomp's threads spin while waiting, so an oversubscribed machine slows
+  down many times over (ctest's 4 jobs at 4 threads each: Saltzman from
+  seconds to minutes), and so does any outside load (a browser playing a
+  video made 4 threads 2-3x slower than 2; `OMP_WAIT_POLICY=passive`
+  degrades less). ctest therefore runs every test at
+  `OMP_NUM_THREADS=1`; the thread-count test sets its own. On this 2-core
+  machine, 2 threads: 4 (the hyperthreads) are within 5% of 2 on the 2D
+  decks and 11-17% slower on the small Sod and Noh ones.
 
 ## Testing
 - **Tier 1 — unit tests (Catch2):** one function/equation at a time, test
