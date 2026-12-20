@@ -1340,14 +1340,109 @@ Files: `src/hydro/{hydro,scheme,limiter}.{hpp,cpp}`, `src/bc/bc.{hpp,cpp}`,
       the corner forces)
 
 ## Task 29 — OpenMP threads
-Files: `CMakeLists.txt` (an option, default on if OpenMP is found),
-`src/mesh` (a node-to-corner map), `src/hydro`, `src/timestep`, tests.
-- [ ] Cell loops in parallel (independent per cell); the node assembly as a
-      gather over each node's corners in a fixed order, so every sum keeps
-      its order; min/max reductions (dt, flux scale) are order-free
-- [ ] Test: dumps bit-identical at 1, 2 and 4 threads and to the serial
-      build (a ctest on a small deck, plus Task 26's set by hand)
-- [ ] Speedup at 2 and 4 threads measured on the benchmark set
+Gate: `roadmap.md`, "v0.3.5 and parallelism", item 1 (every benchmark dump
+bit-identical to `tests/reference_dumps/hashes.json` at 1, 2 and 4 threads
+and from the build without OpenMP). Rules: `decisions.md`, "Speedups keep
+every floating-point operation" and "No heap allocation per node or per
+cell in a step". Machine: i7-7500U, **2 cores, 4 hardware threads**, so
+expect at most ~2x; 4 threads are hyperthreads.
+
+Files: `CMakeLists.txt` and the `src/*/CMakeLists.txt` that need OpenMP,
+`src/mesh/mesh.{hpp,cpp}` (the node-corner map), `src/hydro/*`,
+`src/timestep/timestep.cpp`, `src/app/driver.cpp`, `scripts/benchmark.py`
+(`--threads`), `tests/unit/{test_mesh,test_driver}.cpp` (and the test
+files whose call sites change with the interface below),
+`docs/{decisions,NOTES,backlog}.md`, `README.md`. `src/bc` only if a loop
+there is made parallel (none needs to be: see below).
+
+Interface, fixed here so it is not invented mid-task:
+- `CMakeLists.txt`: `option(HYDRO_OPENMP "Use OpenMP threads" ON)`;
+  `find_package(OpenMP)`; when on and found, link `OpenMP::OpenMP_CXX` to
+  the libraries with parallel loops. Off or not found: the same sources
+  build serially (pragmas only, no `omp_*` calls outside `#ifdef _OPENMP`).
+  Thread count from `OMP_NUM_THREADS`, no deck key.
+- `mesh::NodeCorners node_corners(const Mesh& m)`, flat like
+  `NodeNeighborhoods` (`offset` per node, then entries): for node p, every
+  (cell c, local face l, face node n) with `cell_nodes[c][kHexFaceNodes[l][n]]
+  == p`, **in the order the serial loop visits them: c ascending, then l,
+  then n**. Not one entry per (c, corner): each corner is on three faces,
+  and on a polar axis prism two corners of one cell are the same node, so
+  per-corner order would change the sums. Plus, for the initial guess of
+  `nodal_velocities`, the (c, k) corners of each node in (c, k) order.
+- The topology built once per run: replace Task 28's
+  `const NodeNeighborhoods* neighborhoods` parameter (on
+  `second_order_fluxes`, `predictor_corrector_step`, `scheme_step`) with
+  `const StepTopology* topology` (`hydro.hpp`: `NodeNeighborhoods` and
+  `mesh::NodeCorners`), built by the driver; null: built where needed, as
+  now. `lagrangian_step` (order 1) and `nodal_velocities` take it as a
+  trailing optional argument too, so existing call sites (tests) compile
+  unchanged.
+
+What runs in parallel (`schedule(static)`; the results must not depend on
+the schedule):
+- **Cell loops** writing only cell c's entries: `cell_face_vectors`,
+  `cell_thermo`, `corner_impedances`, `nodal_pressures`, `corner_forces`,
+  `update_cells`, `cell_gradients`, `cell_centers`,
+  `reconstructed_corners`, the two limiters, `source_power`, `stable_dt`'s
+  loop, the per-corner-face setup in `nodal_velocities`.
+- **Node loops**: `move_nodes`, the Newton residual and step loops,
+  `nodal_boundary`'s `wall_basis` loop.
+- **Scatters turned into gathers over `node_corners`** (each node summing
+  its own entries in the serial order): the Newton assembly of M/J, B and
+  the flux (all three are sums), and the initial guess's V and count.
+  `assemble_nodal_system` (tests only) may stay serial.
+- **Kept serial**, order-dependent and cheap: `bc::wall_constraints`
+  (Gram-Schmidt in face order), `bc::pressure_bc_forces` and
+  `apply_pressure_forces` (list order), `node_neighborhoods`/
+  `node_corners` (once per run), dumps, probes.
+- **Reductions**: only max/min (Newton residual and step, flux scale,
+  speed, `cell_thermo`'s energy scale, `stable_dt`'s dt), exact in any
+  order. No sum over cells may become a reduction.
+
+Traps:
+- **Exceptions must not leave a parallel region** (`std::terminate`).
+  `cell_thermo` (non-positive volume, negative energy) and any other throw
+  inside a loop: record the failure, and after the loop throw the one the
+  serial loop would have thrown, the **lowest cell index**, with the same
+  message (`test_driver.cpp` checks failing runs' messages).
+- **No allocation inside parallel regions.** Worker threads that allocate
+  get their own glibc arenas, the fragmentation Task 28 removed could come
+  back. Arrays sized before the region; per-thread scratch in fixed
+  arrays (the limiters' `controls`: at most 27 neighbours plus 48 boundary
+  values in 3D, so a fixed capacity, checked). Check: Sedov 320, 30 and 72
+  steps, at 2 and 4 threads, RSS flat (`NOTES.md`, "Task 28", how
+  measured).
+- One parallel region per loop is fine; no nested parallelism.
+
+Steps, each measured (`benchmark.py`, hashes) before the next:
+1. Build option, `--threads N` in `benchmark.py` (sets `OMP_NUM_THREADS`,
+   printed in the header), `node_corners` with its unit test, the
+   `StepTopology` plumbing, the gathers **run serially**: dumps identical
+   and the serial time (the gather may cost; record it).
+2. The parallel loops: dumps identical at 1, 2, 4 threads.
+3. Wall time at 1, 2, 4 threads against the serial build, a second build
+   directory that must not share `build/_deps` (it would overwrite the
+   main build's dependency makefiles, Task 22):
+   `cmake -S . -B build-serial -DCMAKE_BUILD_TYPE=RelWithDebInfo
+   -DHYDRO_OPENMP=OFF -DFETCHCONTENT_SOURCE_DIR_CATCH2=$PWD/build/_deps/catch2-src
+   -DFETCHCONTENT_SOURCE_DIR_JSON=$PWD/build/_deps/json-src`.
+
+- [ ] Cell and node loops in parallel as above; the node sums as gathers in
+      the serial order; only min/max reductions
+- [ ] Test (ctest, in `test_driver.cpp` like the probe test): `hydro_run`
+      with `OMP_NUM_THREADS` = 1, 2, 4 on small decks covering every path
+      (Sod order 1; order 2 SP-V with a pressure boundary and walls, e.g.
+      Kidder at a few cells; a polar axis, e.g. Guderley, a few steps),
+      dumps byte-identical across thread counts. Plus, by hand: the whole
+      benchmark at 1, 2, 4 threads and from the serial build, against the
+      reference hashes
+- [ ] Speedup at 1, 2 and 4 threads on the benchmark set in `NOTES.md`
+      ("Task 29"), and Sedov 120 at order 2 estimated (Task 28: ~47 min
+      serial); RSS flat on Sedov 320 with threads
+- [ ] Stop condition: if a dump differs at some thread count and 2-3
+      attempts do not find why (bisect by turning loops' pragmas off one at
+      a time), stop and report which loop and what was tried. Never
+      rewrite the reference hashes
 
 ## Task 30 — v0.3.5 acceptance
 Files: `docs/{roadmap,vv_catalog,NOTES,backlog}.md`, `README.md`.
