@@ -25,8 +25,28 @@ double barth_jespersen(const std::vector<double>& controls,
 
 // Node neighborhood C(P(c)) of each cell: the cells sharing at least one node
 // with c, c included, in increasing order. Boundary cells just have fewer
-// (no ghost cells).
-std::vector<std::vector<mesh::Index>> node_neighborhoods(const mesh::Mesh& m);
+// (no ghost cells). Fixed by the mesh topology, so a run builds it once and
+// hands it to the limiters; stored flat, C(P(c)) being
+// cells[offset[c] .. offset[c + 1]).
+struct NodeNeighborhoods {
+  std::vector<mesh::Index> offset;
+  std::vector<mesh::Index> cells;
+
+  struct Range {
+    const mesh::Index* first;
+    const mesh::Index* last;
+    const mesh::Index* begin() const { return first; }
+    const mesh::Index* end() const { return last; }
+    std::size_t size() const { return static_cast<std::size_t>(last - first); }
+  };
+  // C(P(c)).
+  Range operator[](mesh::Index c) const {
+    return {cells.data() + offset[c], cells.data() + offset[c + 1]};
+  }
+  // Number of cells.
+  std::size_t size() const { return offset.empty() ? 0 : offset.size() - 1; }
+};
+NodeNeighborhoods node_neighborhoods(const mesh::Mesh& m);
 
 // chi_c(P) of Eq. 7: Barth-Jespersen with the P_c' of C(P(c)) as controls,
 // the extrapolations P_c + (grad P)_c . (x_p - x_c) at c's own nodes, and
@@ -46,6 +66,13 @@ std::vector<double> pressure_limiters(const mesh::Mesh& m,
                                       const std::vector<Vec3>& pressure_gradient,
                                       const std::vector<CornerValues>& nodal_pressure,
                                       const bc::BoundarySet& bcs);
+// The same over a given node_neighborhoods(m).
+std::vector<double> pressure_limiters(const mesh::Mesh& m,
+                                      const std::vector<double>& pressure,
+                                      const std::vector<Vec3>& pressure_gradient,
+                                      const std::vector<CornerValues>& nodal_pressure,
+                                      const bc::BoundarySet& bcs,
+                                      const NodeNeighborhoods& neighborhoods);
 
 // chi_c(V) of Eq. 7: the same on velocities projected onto u_c = V_c / |V_c|,
 // i.e. controls V_c' . u_c, extrapolations (V_c + (grad V)_c (x_p - x_c)) .
@@ -80,5 +107,16 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Vec3>& node_velocity,
                                       const bc::BoundarySet& bcs,
                                       const std::vector<Vec3>& previous_velocity = {});
+// The same over a given node_neighborhoods(m).
+std::vector<double> velocity_limiters(const mesh::Mesh& m,
+                                      const std::vector<double>& vel_x,
+                                      const std::vector<double>& vel_y,
+                                      const std::vector<double>& vel_z,
+                                      const std::vector<Mat3>& velocity_gradient,
+                                      const std::vector<Vec3>& pressure_gradient,
+                                      const std::vector<Vec3>& node_velocity,
+                                      const bc::BoundarySet& bcs,
+                                      const std::vector<Vec3>& previous_velocity,
+                                      const NodeNeighborhoods& neighborhoods);
 
 }  // namespace hydro::lagrangian

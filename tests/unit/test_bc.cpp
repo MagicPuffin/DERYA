@@ -59,7 +59,7 @@ const Vec3 kB = {1.0, -2.0, 0.7};
 
 // The walls a node sees, as a sorted list of axes (0 = x, 1 = y, 2 = z), for
 // walls that are axis-aligned.
-std::vector<int> wall_axes(const std::vector<Vec3>& walls) {
+std::vector<int> wall_axes(const hydro::bc::WallNormals& walls) {
   std::vector<int> axes;
   for (const Vec3& n : walls) {
     int axis = -1;

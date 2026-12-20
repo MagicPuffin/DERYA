@@ -1312,17 +1312,32 @@ Files: `src/hydro/{hydro,scheme}.{hpp,cpp}`, `src/bc/bc.{hpp,cpp}`,
       (124). Speedup per change and overall in `NOTES.md`, "Task 27":
       1.34-1.72x in wall time, Sedov 60 1.72x (332 to 193 s)
 
-## Task 28 — Memory per cell
-Files: `src/hydro/{hydro,scheme,limiter,gradients}.{hpp,cpp}`.
-- [ ] Fewer temporaries per cell (the CornerValues arrays, the
-      predictor's state copy): peak RSS per cell measured before and after
-      (Task 18: ~3.4 KB), and the time, since the 320x320 excess of Task 18
-      was cache misses in the memory-bound parts. The benchmark's meshes
-      are too small for RSS per cell (~18 MB floor): measure on a larger
-      deck (Task 26)
-- [ ] `node_neighborhoods` (limiters) built once per mesh topology, not
-      twice per stage (~2% of Sedov and Kidder, 22k allocations a call)
-- [ ] Dumps bit-identical
+## Task 28 — Memory per cell — ✅ DONE
+Files: `src/hydro/{hydro,scheme,limiter}.{hpp,cpp}`, `src/bc/bc.{hpp,cpp}`,
+`src/app/driver.cpp`, `tests/unit/{test_bc,test_limiter}.cpp`,
+`docs/{decisions,NOTES,backlog}.md`, `README.md`. `gradients` unchanged.
+- [x] Fewer temporaries per cell: the predictor updates the state in place
+      and restores a copy of its moving fields (not a copy of the whole
+      state with its mesh); the gradient stage's arrays freed before the
+      second solve; no S|P| array in the solve; one `bc::WallBasis` per
+      node for the walls and their tangent space. Live memory per cell
+      3357 to 2605 B (-22%) on Sedov, 3381 to 2564 on Taylor-Green
+      (160x160 to 320x320 difference, `NOTES.md`, "Task 28"). Found on the
+      way: on large meshes **RSS grew with every step** (Sedov 320: 4.2 GB
+      after 30 steps for 330 MB of data), glibc fragmentation from ~5
+      million small allocations per step; fixed by allocating none per
+      node or cell (`bc::WallNormals`, fixed arrays; `decisions.md`). RSS
+      per cell is now the live heap, flat in time. A `mallopt` threshold
+      was tried instead and rejected (0.84-0.91x where it bites). Time:
+      1.04-1.19x against Task 27 on the benchmark, Sedov 60 1.12x
+- [x] `node_neighborhoods` built once per run by the driver, flat
+      (`NodeNeighborhoods`, offsets and cells), handed to the limiters
+      through `scheme_step`; the functions without it build their own
+- [x] Dumps bit-identical: the whole benchmark, 3 repeats, deterministic;
+      ctest green (124). Not done: `stable_dt`'s face vectors shared with
+      the next predictor (Task 27's leftover, ~2%, below the benchmark's
+      resolution), and `StageFluxes::forces` as per-cell sums (tests read
+      the corner forces)
 
 ## Task 29 — OpenMP threads
 Files: `CMakeLists.txt` (an option, default on if OpenMP is found),

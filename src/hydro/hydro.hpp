@@ -142,13 +142,13 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
                                    const bc::BoundarySet& bcs);
 
 // The boundary conditions of the nodal solve for one geometry, boundary set
-// and set of cell pressures (one step stage): each node's wall constraints
-// and tangent basis (bc::tangent_basis), and the prescribed-pressure forces
-// (bc::pressure_bc_forces, with thermo.pressure for outflow). The two solves
-// of a second-order stage share them.
+// and set of cell pressures (one step stage): each node's prescribed wall
+// velocity and wall basis (bc::wall_constraints, bc::wall_basis), and the
+// prescribed-pressure forces (bc::pressure_bc_forces, with thermo.pressure
+// for outflow). The two solves of a second-order stage share them.
 struct NodalBoundary {
-  bc::WallConstraints walls;
-  std::vector<bc::TangentBasis> tangents;
+  std::vector<Vec3> wall_velocity;
+  std::vector<bc::WallBasis> wall_bases;
   std::vector<bc::PressureForce> pressure_forces;
 };
 NodalBoundary nodal_boundary(const mesh::Mesh& m, const bc::BoundarySet& bcs,

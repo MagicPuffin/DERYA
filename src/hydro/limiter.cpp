@@ -30,18 +30,32 @@ double barth_jespersen(const std::vector<double>& controls,
   return chi;
 }
 
-std::vector<std::vector<Index>> node_neighborhoods(const mesh::Mesh& m) {
-  std::vector<std::vector<Index>> node_cells(m.num_nodes());
+NodeNeighborhoods node_neighborhoods(const mesh::Mesh& m) {
+  // The cells at each node, flat, in increasing order.
+  std::vector<Index> node_offset(m.num_nodes() + 1, 0);
   for (Index c = 0; c < m.num_cells(); ++c) {
-    for (const Index p : m.cell_nodes[c]) node_cells[p].push_back(c);
+    for (const Index p : m.cell_nodes[c]) ++node_offset[p + 1];
   }
-  std::vector<std::vector<Index>> nbr(m.num_cells());
+  for (Index p = 0; p < m.num_nodes(); ++p) node_offset[p + 1] += node_offset[p];
+  std::vector<Index> node_cells(node_offset.back());
+  std::vector<Index> next(node_offset.begin(), node_offset.end() - 1);
   for (Index c = 0; c < m.num_cells(); ++c) {
+    for (const Index p : m.cell_nodes[c]) node_cells[next[p]++] = c;
+  }
+  NodeNeighborhoods nbr;
+  nbr.offset.reserve(m.num_cells() + 1);
+  nbr.offset.push_back(0);
+  std::vector<Index> around;
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    around.clear();
     for (const Index p : m.cell_nodes[c]) {
-      nbr[c].insert(nbr[c].end(), node_cells[p].begin(), node_cells[p].end());
+      around.insert(around.end(), node_cells.begin() + node_offset[p],
+                    node_cells.begin() + node_offset[p + 1]);
     }
-    std::sort(nbr[c].begin(), nbr[c].end());
-    nbr[c].erase(std::unique(nbr[c].begin(), nbr[c].end()), nbr[c].end());
+    std::sort(around.begin(), around.end());
+    around.erase(std::unique(around.begin(), around.end()), around.end());
+    nbr.cells.insert(nbr.cells.end(), around.begin(), around.end());
+    nbr.offset.push_back(static_cast<Index>(nbr.cells.size()));
   }
   return nbr;
 }
@@ -92,9 +106,9 @@ std::vector<double> limit_pressure(const mesh::Mesh& m,
                                    const std::vector<double>& pressure,
                                    const std::vector<Vec3>& pressure_gradient,
                                    const std::vector<CornerValues>* nodal_pressure,
-                                   const bc::BoundarySet* bcs) {
+                                   const bc::BoundarySet* bcs,
+                                   const NodeNeighborhoods& nbr) {
   const auto xc = cell_centers(m);
-  const auto nbr = node_neighborhoods(m);
   std::vector<double> chi(m.num_cells());
   std::vector<double> controls;
   std::vector<double> extrapolated(kNodesPerCell);
@@ -127,9 +141,9 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
                                    const std::vector<Vec3>& pressure_gradient,
                                    const std::vector<Vec3>* node_velocity,
                                    const bc::BoundarySet* bcs,
-                                   const std::vector<Vec3>& previous_velocity) {
+                                   const std::vector<Vec3>& previous_velocity,
+                                   const NodeNeighborhoods& nbr) {
   const auto xc = cell_centers(m);
-  const auto nbr = node_neighborhoods(m);
   std::vector<double> chi(m.num_cells());
   std::vector<double> controls;
   std::vector<double> extrapolated(kNodesPerCell);
@@ -183,7 +197,8 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
 std::vector<double> pressure_limiters(const mesh::Mesh& m,
                                       const std::vector<double>& pressure,
                                       const std::vector<Vec3>& pressure_gradient) {
-  return limit_pressure(m, pressure, pressure_gradient, nullptr, nullptr);
+  return limit_pressure(m, pressure, pressure_gradient, nullptr, nullptr,
+                        node_neighborhoods(m));
 }
 
 std::vector<double> pressure_limiters(const mesh::Mesh& m,
@@ -191,7 +206,18 @@ std::vector<double> pressure_limiters(const mesh::Mesh& m,
                                       const std::vector<Vec3>& pressure_gradient,
                                       const std::vector<CornerValues>& nodal_pressure,
                                       const bc::BoundarySet& bcs) {
-  return limit_pressure(m, pressure, pressure_gradient, &nodal_pressure, &bcs);
+  return limit_pressure(m, pressure, pressure_gradient, &nodal_pressure, &bcs,
+                        node_neighborhoods(m));
+}
+
+std::vector<double> pressure_limiters(const mesh::Mesh& m,
+                                      const std::vector<double>& pressure,
+                                      const std::vector<Vec3>& pressure_gradient,
+                                      const std::vector<CornerValues>& nodal_pressure,
+                                      const bc::BoundarySet& bcs,
+                                      const NodeNeighborhoods& neighborhoods) {
+  return limit_pressure(m, pressure, pressure_gradient, &nodal_pressure, &bcs,
+                        neighborhoods);
 }
 
 std::vector<double> velocity_limiters(const mesh::Mesh& m,
@@ -201,7 +227,7 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Mat3>& velocity_gradient,
                                       const std::vector<Vec3>& pressure_gradient) {
   return limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
-                        nullptr, nullptr, {});
+                        nullptr, nullptr, {}, node_neighborhoods(m));
 }
 
 std::vector<double> velocity_limiters(const mesh::Mesh& m,
@@ -214,7 +240,21 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const bc::BoundarySet& bcs,
                                       const std::vector<Vec3>& previous_velocity) {
   return limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
-                        &node_velocity, &bcs, previous_velocity);
+                        &node_velocity, &bcs, previous_velocity, node_neighborhoods(m));
+}
+
+std::vector<double> velocity_limiters(const mesh::Mesh& m,
+                                      const std::vector<double>& vel_x,
+                                      const std::vector<double>& vel_y,
+                                      const std::vector<double>& vel_z,
+                                      const std::vector<Mat3>& velocity_gradient,
+                                      const std::vector<Vec3>& pressure_gradient,
+                                      const std::vector<Vec3>& node_velocity,
+                                      const bc::BoundarySet& bcs,
+                                      const std::vector<Vec3>& previous_velocity,
+                                      const NodeNeighborhoods& neighborhoods) {
+  return limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
+                        &node_velocity, &bcs, previous_velocity, neighborhoods);
 }
 
 }  // namespace hydro::lagrangian

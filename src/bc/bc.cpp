@@ -21,8 +21,8 @@ double dot(const Vec3& a, const Vec3& b) {
 // Appends the unit vector n to the orthonormal basis if it is independent of
 // it, with the constraint V . n = value carried along by Gram-Schmidt:
 // V . e = (value - sum_k (n . e_k) values_k) / |n - sum_k (n . e_k) e_k|.
-void add_if_independent(const Vec3& n, double value, std::vector<Vec3>& basis,
-                        std::vector<double>& values) {
+void add_if_independent(const Vec3& n, double value, WallNormals& basis,
+                        std::array<double, 3>& values) {
   Vec3 w = n;
   for (std::size_t k = 0; k < basis.size(); ++k) {
     const double c = dot(n, basis[k]);
@@ -30,9 +30,10 @@ void add_if_independent(const Vec3& n, double value, std::vector<Vec3>& basis,
     value -= c * values[k];
   }
   const double norm = std::sqrt(dot(w, w));
-  if (norm <= kCoplanarTol) return;
+  // A basis of three leaves w at round-off, never a fourth vector.
+  if (norm <= kCoplanarTol || basis.size() == 3) return;
+  values[basis.size()] = value / norm;
   basis.push_back({w[0] / norm, w[1] / norm, w[2] / norm});
-  values.push_back(value / norm);
 }
 
 }  // namespace
@@ -117,7 +118,7 @@ WallConstraints wall_constraints(const mesh::Mesh& m, const BoundarySet& bcs) {
   walls.normals.resize(m.num_nodes());
   walls.velocity.assign(m.num_nodes(), Vec3{0.0, 0.0, 0.0});
   // Per node, V . e_k for the basis vectors e_k in walls.normals.
-  std::vector<std::vector<double>> values(m.num_nodes());
+  std::vector<std::array<double, 3>> values(m.num_nodes());
   for (mesh::Index f = 0; f < m.num_faces(); ++f) {
     const int side = m.face_boundary[f];
     if (side == mesh::kInteriorFace) continue;
@@ -139,24 +140,22 @@ WallConstraints wall_constraints(const mesh::Mesh& m, const BoundarySet& bcs) {
     }
   }
   for (mesh::Index p = 0; p < m.num_nodes(); ++p) {
-    for (std::size_t k = 0; k < values[p].size(); ++k) {
+    for (std::size_t k = 0; k < walls.normals[p].size(); ++k) {
       for (int d = 0; d < 3; ++d) walls.velocity[p][d] += values[p][k] * walls.normals[p][k][d];
     }
   }
   return walls;
 }
 
-std::vector<std::vector<Vec3>> wall_normals(const mesh::Mesh& m,
-                                            const BoundarySet& bcs) {
+std::vector<WallNormals> wall_normals(const mesh::Mesh& m, const BoundarySet& bcs) {
   return wall_constraints(m, bcs).normals;
 }
 
-Vec3 solve_nodal_velocity(const Mat3& M, const Vec3& B,
-                          const std::vector<Vec3>& walls) {
-  return solve_tangential(M, B, tangent_basis(walls));
+Vec3 solve_nodal_velocity(const Mat3& M, const Vec3& B, const WallNormals& walls) {
+  return solve_tangential(M, B, wall_basis(walls));
 }
 
-TangentBasis tangent_basis(const std::vector<Vec3>& walls) {
+WallBasis wall_basis(const WallNormals& walls) {
   // Complete the walls to an orthonormal basis of R^3, greedily taking the
   // coordinate axis with the largest part orthogonal to what is there; the
   // added vectors span the tangent space T.
@@ -182,15 +181,15 @@ TangentBasis tangent_basis(const std::vector<Vec3>& walls) {
     }
     basis[size] = {best[0] / best_norm, best[1] / best_norm, best[2] / best_norm};
   }
-  TangentBasis T;
-  T.size = 3 - num_walls;
-  for (int i = 0; i < T.size; ++i) T.vectors[i] = basis[num_walls + i];
-  return T;
+  WallBasis result;
+  result.vectors = basis;
+  result.walls = num_walls;
+  return result;
 }
 
-Vec3 solve_tangential(const Mat3& M, const Vec3& B, const TangentBasis& basis) {
-  const auto& T = basis.vectors;
-  const int k = basis.size;
+Vec3 solve_tangential(const Mat3& M, const Vec3& B, const WallBasis& basis) {
+  const Vec3* T = basis.vectors.data() + basis.walls;
+  const int k = 3 - basis.walls;
 
   // Reduced SPD system (T^T M T) x = T^T B, solved by Gaussian elimination.
   double A[3][3];

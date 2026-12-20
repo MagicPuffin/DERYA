@@ -28,7 +28,9 @@ bound met. The gate's wording is still marked proposed in
 progress** (performance on one machine): gate agreed, baseline recorded
 (Task 26); `scripts/benchmark.py` times a fixed deck set and checks every
 dump bit-identical to the pre-v0.3.5 build. The Newton loop of the nodal
-solver is 1.3-1.7x faster serially, every dump bit-identical (Task 27).
+solver is 1.3-1.7x faster serially, every dump bit-identical (Task 27);
+memory per cell is down 22% and no longer grows with the step count on
+large meshes, the benchmark 1.5-1.9x faster than before v0.3.5 (Task 28).
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)

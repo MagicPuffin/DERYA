@@ -73,10 +73,11 @@ TEST_CASE("barth_jespersen: Eq. 8 by hand", "[limiter]") {
 TEST_CASE("node_neighborhoods: cells sharing a node, c included", "[limiter]") {
   const Mesh m = structured(3, 3, 1);
   const auto nbr = node_neighborhoods(m);
+  const auto cells = [&](Index c) { return std::vector<Index>(nbr[c].begin(), nbr[c].end()); };
   REQUIRE(nbr.size() == 9);
-  CHECK(nbr[4] == std::vector<Index>{0, 1, 2, 3, 4, 5, 6, 7, 8});
-  CHECK(nbr[0] == std::vector<Index>{0, 1, 3, 4});
-  CHECK(nbr[1] == std::vector<Index>{0, 1, 2, 3, 4, 5});
+  CHECK(cells(4) == std::vector<Index>{0, 1, 2, 3, 4, 5, 6, 7, 8});
+  CHECK(cells(0) == std::vector<Index>{0, 1, 3, 4});
+  CHECK(cells(1) == std::vector<Index>{0, 1, 2, 3, 4, 5});
 
   // 3D: the centre cell of a 3x3x3 block touches all 27.
   const auto nbr3 = node_neighborhoods(structured(3, 3, 3));

@@ -535,6 +535,22 @@ stop and report rather than deciding to override it.
   (MSVC lacks it); the scalar code before it (M_p, then J_p in a second
   pass) is the portable fallback, bit-identical and ~18% slower overall.
   GCC 13 at -O2 does not vectorize the scalar version by itself.
+- **No heap allocation per node or per cell in a step** (v0.3.5, Task 28).
+  A step allocates whole arrays, a few dozen of them, never a small block
+  per node or cell: per-entity data of bounded size goes in fixed arrays
+  (`bc::WallNormals`, at most three normals; `bc::WallBasis`), and
+  variable-length data in one flat array with offsets
+  (`NodeNeighborhoods`). Glibc carves such small blocks out of the freed
+  per-stage arrays, the next array no longer fits in the gaps, and the
+  heap grows at its top: Sedov at 320x320 reached 4.2 GB of RSS in 30
+  steps for 330 MB of live data (before: ~5 million allocations per step,
+  `wall_constraints`' and `node_neighborhoods`' `vector<vector<...>>`).
+  A fixed `M_MMAP_THRESHOLD` (`mallopt`) also stops the growth, but at
+  glibc's 128 KiB default it maps and faults in every array of every
+  stage, 13-16% slower; at 4 MiB it costs ~10% on meshes whose arrays are
+  larger. Not used: removing the small allocations fixed the cause.
+  Topology-only data (the limiters' stencils) is built once per run, by
+  the driver.
 
 ## Testing
 - **Tier 1 — unit tests (Catch2):** one function/equation at a time, test

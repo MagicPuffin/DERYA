@@ -255,3 +255,93 @@ of its step outside the solves (Task 26: 79%). Sedov 120 at order 2,
 90.6 min before v0.3.5, would be ~53 min serial at 1.72x, against the
 ~15 min target: Task 28 and the threads of Task 29 have ~3.5x to find.
 
+
+## Task 28 — memory per cell (2026-12-19)
+
+Every change bit-identical (benchmark hashes, all 8 decks, 3 repeats each,
+deterministic; ctest 124 green).
+
+**How measured.** The benchmark's meshes sit on the executable's ~18 MB
+floor, so memory per cell is the difference between two meshes, 160x160 and
+320x320, run a few steps (Sedov at order 2 with SP-V, 8 and 30 steps;
+Taylor-Green unlimited, 1 and 2): peak RSS (`ru_maxrss`), and the peak of
+the live heap from an `LD_PRELOAD` shim that sums `malloc_usable_size` over
+`malloc`/`calloc`/`realloc`/`free` (scratchpad, not in the repo). Task 18's
+~3.4 KB/cell is this live peak (3357 B on Sedov, 3381 on Taylor-Green).
+
+**The finding: RSS grew with every step on large meshes.** On the Task 27
+build, Sedov at 320x320 had 800 MB of RSS after 3 steps, 1422 after 8, 2517
+after 16 and 4197 after 30, for a live heap of 328 MB (44 KB/cell of RSS
+against 3.4 of data); at 160x160 nothing grew. `mallinfo2` at exit: a 1.2 GB
+heap, all free, 20 MB of it releasable at the top. Not a leak but
+fragmentation: each step made ~4.9 million small allocations
+(`wall_constraints`' per-node `vector<vector<Vec3>>` and its values, every
+stage; `node_neighborhoods`' per-cell `vector<vector<int>>`, twice per
+stage), glibc carved them out of the freed per-stage arrays, and the next
+array then fitted only at the heap's top. A full Sedov 320 run (thousands of
+steps) would have run out of memory. Fixed in the code: no small allocations
+per node or cell (`decisions.md`, "No heap allocation per node or per cell
+in a step"). After change F below, Sedov 320 stays at 381 MB from step 30
+to step 72, with ~4100 allocations in the whole 30-step run (148 million
+before).
+
+Tried and rejected, the allocator instead of the code (`mallopt` in
+`main`, which also stops the growth): a fixed `M_MMAP_THRESHOLD` at glibc's
+128 KiB default maps every per-stage array and faults it in, 0.87x on Sod
+200 o2, 0.84x on Kidder 20 o2 and Taylor-Green 80; at 4 MiB the trim
+threshold, fixed with it at 128 KiB, returns the heap's top every stage
+(0.90x on Kidder); 4 MiB with the trim at 8 MiB is neutral on the benchmark
+but 0.91x on Sedov 160, whose arrays are mapped.
+
+**Changes**, one at a time; memory per cell (live heap / RSS, the 160-320
+difference) and wall time against the previous build, interleaved, best of
+3, Sod 200 o2 and Kidder 20 o2:
+
+| Change | Sedov heap | Sedov RSS | TG heap | TG RSS | Sod | Kidder |
+|---|---|---|---|---|---|---|
+| Task 27 build | 3357 | 44220 (growing) | 3381 | 3555 | | |
+| B: predictor in place, a copy of the moving fields only, not of the state with its mesh; E: `node_neighborhoods` flat (`NodeNeighborhoods`), built once by the driver | 3246 | 4651 (still growing, ~17 MB/step) | 3205 | 3288 | 1.12x | 1.13x |
+| F: wall normals in fixed arrays (`bc::WallNormals`) | 3310 | 4013 (flat) | 3269 | 3156 | 1.09x | 1.02x |
+| C: the gradient stage's arrays (V1, P1, gradients, limiters) freed before the second solve; D: no S\|P\| per corner face in the solve (computed in the loop; 192 B/cell alone, 0.98x and 1.00x alone) | 2766 | 3164 | 2724 | 2510 | 0.93x | 0.98x |
+| G: one basis per node for the walls and their tangent space (`bc::WallBasis`, was the walls plus a `TangentBasis`) | 2605 | 2598 | 2564 | 2157 | 1.08x | 1.02x |
+
+So -22% of live memory per cell (3357 to 2605 B on Sedov) and, on large
+meshes, RSS equal to it instead of growing without bound. On Sedov 320, 30
+steps, Task 27 build against the final one, interleaved, 2 runs each:
+118.4 to 106.8 s (1.11x, the benchmark's gain), 4197 to 267 MB of RSS,
+the same dump. C+D's 0.93x on Sod is most likely noise: C does no
+arithmetic, D alone measured 0.98x and 1.00x, and the next build (G) gained
+it back against C+D; the noise between sessions is ~5% (Task 26). Not done: sharing `stable_dt`'s
+face vectors with the next predictor (Task 27's leftover, ~2% of a step,
+below the benchmark's resolution), which would keep a 576 B/cell array
+alive across the driver and `timestep`; and `StageFluxes::forces` as
+per-cell sums (192 to 32 B/cell, bit-identical, but tests read the corner
+forces).
+
+Where the remaining ~2.6 KB/cell goes, estimated from the array sizes at
+the peak (the second solve of the corrector stage, a 2D slab having ~2
+nodes per cell; the sum matches the measured peak): face vectors 576
+B, the solve's per-corner-face S and normal velocity 384 and per-node
+arrays ~450 (M and J pairs 288), corner values 256, the state 256, the
+predictor stage's results 248, wall bases and velocities 208, the
+predictor's saved fields 80, the rest under 50 each.
+
+**Benchmark, final build** (`benchmark.py`, best of 3, serial, wall s,
+against Task 26's reference; every dump identical in all 3 repeats):
+
+| Deck | Wall s | Speedup vs reference | Task 27 vs final, interleaved |
+|---|---|---|---|
+| sod_200_o1 | 2.18 | 1.47 | 1.04 |
+| sod_200_o2 | 7.85 | 1.80 | 1.19 |
+| noh_200_o1 | 2.73 | 1.66 | 1.12 |
+| noh_200_o2 | 10.85 | 1.80 | 1.17 |
+| sedov_60_o2 | 171.88 | 1.93 | 1.12 |
+| kidder_20_o2 | 15.98 | 1.82 | 1.15 |
+| guderley_50_o2 (t = 0.6) | 12.58 | 1.91 | 1.12 |
+| taylor_green_80_o2 | 78.62 | 1.75 | 1.05 |
+
+The order-2 SP-V decks gain most (no stencils rebuilt, fewer allocations);
+Taylor-Green (unlimited) and Sod at order 1 least. Sedov 120 at order 2,
+90.6 min before v0.3.5, would be ~47 min serial at 1.93x, against the ~15
+min target: Task 29's threads give at most ~2x on this machine, so ~1.6x is
+still missing.

@@ -239,6 +239,10 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
   const bool probing =
       probes.out != nullptr && !(probes.cells.empty() && probes.nodes.empty());
   std::vector<Vec3> node_velocity;  // of the last step; none before the first
+  // The SP-V limiters' stencils, fixed by the mesh topology.
+  const bool limited = deck.scheme.order == 2 && deck.scheme.limiter == lagrangian::Limiter::SpV;
+  const lagrangian::NodeNeighborhoods neighborhoods =
+      limited ? lagrangian::node_neighborhoods(r.state.mesh) : lagrangian::NodeNeighborhoods{};
   double dt_prev = deck.dt_initial;
   double dt = 0.0;
   if (probing) write_probes(probes, r.state, eos, node_velocity, 0, r.t, 0.0);
@@ -260,7 +264,8 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
       const bool last = dt >= target - r.t;
       if (last) dt = target - r.t;
       node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
-                                               deck.scheme, source, node_velocity);
+                                               deck.scheme, source, node_velocity,
+                                               limited ? &neighborhoods : nullptr);
       r.t = last ? target : r.t + dt;
     } catch (const std::runtime_error& e) {
       std::ostringstream msg;

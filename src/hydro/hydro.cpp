@@ -54,9 +54,10 @@ constexpr double kNewtonRegularization = 1e-8;
 constexpr double kMinJacobianTrace =
     std::numeric_limits<double>::min() / kNewtonRegularization;
 
-// Component of x tangent to the (orthonormal) wall normals.
-Vec3 tangential(Vec3 x, const std::vector<Vec3>& walls) {
-  for (const Vec3& w : walls) {
+// Component of x tangent to the (orthonormal) wall normals of the basis.
+Vec3 tangential(Vec3 x, const bc::WallBasis& basis) {
+  for (int k = 0; k < basis.walls; ++k) {
+    const Vec3& w = basis.vectors[k];
     const double xn = dot(x, w);
     for (int d = 0; d < 3; ++d) x[d] -= xn * w[d];
   }
@@ -280,10 +281,11 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
 NodalBoundary nodal_boundary(const mesh::Mesh& m, const bc::BoundarySet& bcs,
                              const CellThermo& thermo) {
   NodalBoundary boundary;
-  boundary.walls = bc::wall_constraints(m, bcs);
-  boundary.tangents.resize(m.num_nodes());
+  bc::WallConstraints walls = bc::wall_constraints(m, bcs);
+  boundary.wall_velocity = std::move(walls.velocity);
+  boundary.wall_bases.resize(m.num_nodes());
   for (Index p = 0; p < m.num_nodes(); ++p) {
-    boundary.tangents[p] = bc::tangent_basis(boundary.walls.normals[p]);
+    boundary.wall_bases[p] = bc::wall_basis(walls.normals[p]);
   }
   boundary.pressure_forces = bc::pressure_bc_forces(m, bcs, thermo.pressure);
   return boundary;
@@ -301,9 +303,7 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
   // the gradient of the convex rho (a s^2/2 + Gamma |s|^3/3) - P s, and the
   // Jacobian is J_p = sum S_pf rho_c (a_c + 2 Gamma_c |s_cfp|) (n_pf x n_pf).
   const mesh::Mesh& m = s.mesh;
-  const auto& constraints = boundary.walls;
-  const auto& walls = constraints.normals;
-  const auto& tangents = boundary.tangents;
+  const auto& bases = boundary.wall_bases;
 
   // Initial guess: the mean corner velocity of the cells at each node, moved
   // onto its walls (normal part as prescribed). The Newton steps are tangent
@@ -320,8 +320,8 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
   }
   for (Index p = 0; p < m.num_nodes(); ++p) {
     for (int d = 0; d < 3; ++d) V[p][d] /= count[p];
-    V[p] = tangential(V[p], walls[p]);
-    for (int d = 0; d < 3; ++d) V[p][d] += constraints.velocity[p][d];
+    V[p] = tangential(V[p], bases[p]);
+    for (int d = 0; d < 3; ++d) V[p][d] += boundary.wall_velocity[p][d];
   }
 
   double speed = 0.0;
@@ -330,12 +330,11 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
     speed = std::max(speed, std::sqrt(dot(v, v)) + thermo.sound_speed[c]);
   }
 
-  // Per corner face, fixed within the solve: S_pf, the corner velocity's
-  // normal component and S_pf |P_c| of the flux scale.
+  // Per corner face, fixed within the solve: S_pf and the corner velocity's
+  // normal component.
   struct CornerFace {
     double area;
     double normal_velocity;
-    double pressure_flux;
   };
   using CornerFaces =
       std::array<std::array<CornerFace, kNodesPerFace>, kFacesPerCell>;
@@ -348,7 +347,6 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
         CornerFace& f = corner_faces[c][l][n];
         f.area = std::sqrt(dot(Sn, Sn));
         f.normal_velocity = f.area == 0.0 ? 0.0 : dot(Sn, corners.velocity[c][corner]) / f.area;
-        f.pressure_flux = f.area * std::abs(corners.pressure[c][corner]);
       }
     }
   }
@@ -385,11 +383,11 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
           const double sn = std::abs(dot(dv, Sn));
           const double jump = f.area == 0.0 ? 0.0 : sn / f.area;
           const double Z = rho * (a + gamma * jump);
-          flux[p] += f.pressure_flux + Z * sn;
+          const double P = corners.pressure[c][corner];
+          flux[p] += f.area * std::abs(P) + Z * sn;
           // With Sn = S_pf n_pf: S_pf (n x n) = (Sn x Sn) / S_pf.
           if (f.area == 0.0) continue;
           const Pair Zpair = {Z, rho * (a + 2.0 * gamma * jump)};
-          const double P = corners.pressure[c][corner];
           for (int i = 0; i < 3; ++i) {
             for (int j = 0; j < 3; ++j) MJ[p][i][j] += Zpair * Sn[i] * Sn[j] / f.area;
             B[p][i] += (P + Z * f.normal_velocity) * Sn[i];
@@ -405,7 +403,7 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
         const auto& row = MJ[p][d];
         r[d] = row[0][0] * V[p][0] + row[1][0] * V[p][1] + row[2][0] * V[p][2] - B[p][d];
       }
-      R[p] = tangential(r, walls[p]);
+      R[p] = tangential(r, bases[p]);
       residual = std::max(residual, std::sqrt(dot(R[p], R[p])));
     }
     const double flux_scale =
@@ -421,7 +419,7 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
       const double trace = A[0][0] + A[1][1] + A[2][2];
       if (!(trace >= kMinJacobianTrace)) continue;
       for (int d = 0; d < 3; ++d) A[d][d] += kNewtonRegularization * trace;
-      const Vec3 step = bc::solve_tangential(A, R[p], tangents[p]);
+      const Vec3 step = bc::solve_tangential(A, R[p], bases[p]);
       for (int d = 0; d < 3; ++d) V[p][d] -= step[d];
       max_step = std::max(max_step, std::sqrt(dot(step, step)));
     }

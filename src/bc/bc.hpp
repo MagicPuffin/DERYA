@@ -1,7 +1,9 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <functional>
+#include <initializer_list>
 #include <vector>
 
 #include "mesh.hpp"
@@ -84,13 +86,39 @@ std::vector<PressureForce> pressure_bc_forces(const mesh::Mesh& m, const Boundar
                                               const std::vector<double>& cell_pressure);
 void apply_pressure_forces(const std::vector<PressureForce>& forces, std::vector<Vec3>& B);
 
+// The wall normals of one node: at most three vectors (orthonormal, from
+// wall_normals), stored in place, since a step builds them for every node.
+class WallNormals {
+ public:
+  WallNormals() = default;
+  WallNormals(std::initializer_list<Vec3> normals) {
+    for (const Vec3& n : normals) push_back(n);
+  }
+  void push_back(const Vec3& n) { vectors_[size_++] = n; }
+  std::size_t size() const { return static_cast<std::size_t>(size_); }
+  bool empty() const { return size_ == 0; }
+  const Vec3& operator[](std::size_t i) const { return vectors_[i]; }
+  const Vec3* begin() const { return vectors_.data(); }
+  const Vec3* end() const { return vectors_.data() + size_; }
+  friend bool operator==(const WallNormals& a, const WallNormals& b) {
+    if (a.size_ != b.size_) return false;
+    for (int i = 0; i < a.size_; ++i) {
+      if (a.vectors_[i] != b.vectors_[i]) return false;
+    }
+    return true;
+  }
+
+ private:
+  std::array<Vec3, 3> vectors_{};
+  int size_ = 0;
+};
+
 // Per node, an orthonormal basis of the normals of the wall faces (symmetry
 // or piston) at that node: empty off walls, one vector on a wall, two on an
 // edge where walls meet, three at a corner. Coplanar faces count once. A
 // face's normal is its total area vector, normalized; a face of zero area
 // (a polar mesh's axis side) is skipped.
-std::vector<std::vector<Vec3>> wall_normals(const mesh::Mesh& m,
-                                            const BoundarySet& bcs);
+std::vector<WallNormals> wall_normals(const mesh::Mesh& m, const BoundarySet& bcs);
 
 // The wall constraints of every node: normals as from wall_normals, and
 // velocity, the part of V_p they prescribe, sum_k (V_p . e_k) e_k over the
@@ -98,7 +126,7 @@ std::vector<std::vector<Vec3>> wall_normals(const mesh::Mesh& m,
 // V_p satisfies its walls exactly when its normal part equals velocity, so
 // V_p = velocity + (any vector tangent to the walls).
 struct WallConstraints {
-  std::vector<std::vector<Vec3>> normals;
+  std::vector<WallNormals> normals;
   std::vector<Vec3> velocity;
 };
 WallConstraints wall_constraints(const mesh::Mesh& m, const BoundarySet& bcs);
@@ -109,19 +137,18 @@ WallConstraints wall_constraints(const mesh::Mesh& m, const BoundarySet& bcs);
 // computed as V_p = T (T^T M_p T)^{-1} T^T B over an orthonormal basis T of the
 // wall tangent space. M_p must be symmetric positive definite. With no walls
 // this is the plain solve of Eq. 4; with three it is V_p = 0.
-Vec3 solve_nodal_velocity(const Mat3& M, const Vec3& B,
-                          const std::vector<Vec3>& walls);
+Vec3 solve_nodal_velocity(const Mat3& M, const Vec3& B, const WallNormals& walls);
 
-// The orthonormal basis T of a node's wall tangent space used by
-// solve_nodal_velocity: the walls completed greedily to a basis of R^3, the
-// added vectors kept (3 off walls, 0 at a corner). Fixed for a given
-// geometry, so a Newton solve builds it once per node.
-struct TangentBasis {
+// A node's walls completed greedily to an orthonormal basis of R^3: the wall
+// normals first, then the added vectors, an orthonormal basis T of the wall
+// tangent space used by solve_nodal_velocity (3 off walls, 0 at a corner).
+// Fixed for a given geometry, so a Newton solve builds it once per node.
+struct WallBasis {
   std::array<Vec3, 3> vectors;
-  int size = 0;
+  int walls = 0;  // vectors[0, walls) are the wall normals, the rest span T
 };
-TangentBasis tangent_basis(const std::vector<Vec3>& walls);
-// solve_nodal_velocity over a basis from tangent_basis (the same arithmetic).
-Vec3 solve_tangential(const Mat3& M, const Vec3& B, const TangentBasis& T);
+WallBasis wall_basis(const WallNormals& walls);
+// solve_nodal_velocity over a basis from wall_basis (the same arithmetic).
+Vec3 solve_tangential(const Mat3& M, const Vec3& B, const WallBasis& basis);
 
 }  // namespace hydro::bc

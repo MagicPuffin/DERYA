@@ -2,11 +2,38 @@
 
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "gradients.hpp"
 #include "limiter.hpp"
 
 namespace hydro::lagrangian {
+
+namespace {
+
+// What a step changes in a HydroState: the node positions and the cells'
+// velocities and total energies (not the masses, nor the connectivity).
+struct MovingParts {
+  std::vector<double> node_x, node_y, node_z;
+  std::vector<double> vel_x, vel_y, vel_z, total_energy;
+};
+
+MovingParts moving_parts(const HydroState& s) {
+  return {s.mesh.node_x, s.mesh.node_y, s.mesh.node_z,
+          s.vel_x,       s.vel_y,       s.vel_z,       s.total_energy};
+}
+
+void restore(HydroState& s, MovingParts&& p) {
+  s.mesh.node_x = std::move(p.node_x);
+  s.mesh.node_y = std::move(p.node_y);
+  s.mesh.node_z = std::move(p.node_z);
+  s.vel_x = std::move(p.vel_x);
+  s.vel_y = std::move(p.vel_y);
+  s.vel_z = std::move(p.vel_z);
+  s.total_energy = std::move(p.total_energy);
+}
+
+}  // namespace
 
 std::vector<double> source_power(const HydroState& s,
                                  const std::vector<CellFaceVectors>& faces,
@@ -29,28 +56,35 @@ void apply_source(HydroState& s, const std::vector<double>& power, double dt) {
 StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
                                 const eos::EOS& eos, Limiter limiter,
                                 const EnergySource& source,
-                                const std::vector<Vec3>& previous_velocity) {
+                                const std::vector<Vec3>& previous_velocity,
+                                const NodeNeighborhoods* neighborhoods) {
   const mesh::Mesh& m = s.mesh;
   const auto faces = cell_face_vectors(m);
   const CellThermo thermo = cell_thermo(s, faces, eos);
 
   const NodalBoundary boundary = nodal_boundary(m, bcs, thermo);
 
-  // Gradients from a first-order solve at the same state (decisions.md).
-  const auto V1 =
-      nodal_velocities(s, faces, thermo, first_order_corners(s, thermo), boundary);
-  const auto P1 =
-      nodal_pressures(s, faces, thermo, corner_impedances(s, faces, thermo, V1), V1);
-  const CellGradients g = cell_gradients(m, faces, P1, V1);
+  // Gradients from a first-order solve at the same state (decisions.md),
+  // scoped so that their arrays are freed before the second solve.
+  CornerState corners;
+  {
+    const auto V1 =
+        nodal_velocities(s, faces, thermo, first_order_corners(s, thermo), boundary);
+    const auto P1 =
+        nodal_pressures(s, faces, thermo, corner_impedances(s, faces, thermo, V1), V1);
+    const CellGradients g = cell_gradients(m, faces, P1, V1);
 
-  std::vector<double> chi_P(m.num_cells(), 1.0);
-  std::vector<double> chi_V(m.num_cells(), 1.0);
-  if (limiter == Limiter::SpV) {
-    chi_P = pressure_limiters(m, thermo.pressure, g.pressure, P1, bcs);
-    chi_V = velocity_limiters(m, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure, V1, bcs,
-                              previous_velocity);
+    std::vector<double> chi_P(m.num_cells(), 1.0);
+    std::vector<double> chi_V(m.num_cells(), 1.0);
+    if (limiter == Limiter::SpV) {
+      const NodeNeighborhoods own = neighborhoods ? NodeNeighborhoods{} : node_neighborhoods(m);
+      const NodeNeighborhoods& nbr = neighborhoods ? *neighborhoods : own;
+      chi_P = pressure_limiters(m, thermo.pressure, g.pressure, P1, bcs, nbr);
+      chi_V = velocity_limiters(m, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure, V1, bcs,
+                                previous_velocity, nbr);
+    }
+    corners = reconstructed_corners(s, thermo, g, chi_P, chi_V);
   }
-  const CornerState corners = reconstructed_corners(s, thermo, g, chi_P, chi_V);
 
   StageFluxes result;
   result.node_velocity = nodal_velocities(s, faces, thermo, corners, boundary);
@@ -64,20 +98,30 @@ std::vector<Vec3> predictor_corrector_step(HydroState& s, const bc::BoundarySet&
                                            const eos::EOS& eos, double t, double dt,
                                            Limiter limiter,
                                            const EnergySource& source,
-                                           const std::vector<Vec3>& previous_velocity) {
-  // Predictor (Eqs. 2.45-2.46): forward Euler to s^(1), F(t^n, U^n).
+                                           const std::vector<Vec3>& previous_velocity,
+                                           const NodeNeighborhoods* neighborhoods) {
+  NodeNeighborhoods own;
+  if (!neighborhoods && limiter == Limiter::SpV) {
+    own = node_neighborhoods(s.mesh);
+    neighborhoods = &own;
+  }
+  // Predictor (Eqs. 2.45-2.46): forward Euler to s^(1), F(t^n, U^n). s
+  // itself becomes s^(1), its moving parts kept to be restored (a copy of the
+  // whole state would copy the mesh connectivity too).
   const StageFluxes stage0 =
-      second_order_fluxes(s, bc::at_time(bcs, t), eos, limiter, source, previous_velocity);
-  HydroState predicted = s;
-  update_cells(predicted, stage0.forces, stage0.node_velocity, dt);
-  apply_source(predicted, stage0.source_power, dt);
-  move_nodes(predicted.mesh, stage0.node_velocity, dt);
+      second_order_fluxes(s, bc::at_time(bcs, t), eos, limiter, source, previous_velocity,
+                          neighborhoods);
+  MovingParts saved = moving_parts(s);
+  update_cells(s, stage0.forces, stage0.node_velocity, dt);
+  apply_source(s, stage0.source_power, dt);
+  move_nodes(s.mesh, stage0.node_velocity, dt);
 
   // Corrector (Eqs. 2.47-2.49): from s^n, each stage's fluxes over dt / 2, the
   // second F(t^n + dt, U^(1)) (Eq. 2.42).
   const StageFluxes stage1 =
-      second_order_fluxes(predicted, bc::at_time(bcs, t + dt), eos, limiter, source,
-                          previous_velocity);
+      second_order_fluxes(s, bc::at_time(bcs, t + dt), eos, limiter, source,
+                          previous_velocity, neighborhoods);
+  restore(s, std::move(saved));
   const double half = 0.5 * dt;
   update_cells(s, stage0.forces, stage0.node_velocity, half);
   update_cells(s, stage1.forces, stage1.node_velocity, half);
@@ -98,7 +142,8 @@ std::vector<Vec3> predictor_corrector_step(HydroState& s, const bc::BoundarySet&
 std::vector<Vec3> scheme_step(HydroState& s, const bc::BoundarySet& bcs,
                               const eos::EOS& eos, double t, double dt,
                               const Scheme& scheme, const EnergySource& source,
-                              const std::vector<Vec3>& previous_velocity) {
+                              const std::vector<Vec3>& previous_velocity,
+                              const NodeNeighborhoods* neighborhoods) {
   switch (scheme.order) {
     case 1: {
       const bc::BoundarySet now = bc::at_time(bcs, t);
@@ -110,7 +155,7 @@ std::vector<Vec3> scheme_step(HydroState& s, const bc::BoundarySet& bcs,
     }
     case 2:
       return predictor_corrector_step(s, bcs, eos, t, dt, scheme.limiter, source,
-                                      previous_velocity);
+                                      previous_velocity, neighborhoods);
     default:
       throw std::invalid_argument("scheme_step: order must be 1 or 2, not " +
                                   std::to_string(scheme.order));
