@@ -13,8 +13,8 @@ Update the checkboxes as tasks land.
   and OpenMP; MPI comes with p4est in v0.4 (`roadmap.md`). Gate met
   (Task 30); Sedov 120's ~15 min target missed (19.5 min), reason in
   `roadmap.md`.
-- **v0.4** (Tasks 31-39, below, a backlog to break down at its start):
-  p4est, Lagrange-AMR and Euler-AMR, MPI.
+- **v0.4** (Tasks 31-41, below; setups decided in Task 31, gate proposed):
+  p4est, single-material remap, Lagrange-AMR and Euler-AMR, MPI.
 
 ## Task 0 — Repo & toolchain bootstrap — ✅ DONE
 - [x] CMake skeleton, Catch2 v3.7.1 + nlohmann::json v3.11.3 via FetchContent
@@ -1510,55 +1510,117 @@ machine (Task 29's slowdown). Numbers in `NOTES.md`, "Task 30".
       stays 50 and 100 to t = 0.9, 200 to t = 0.6 only (`GUDERLEY_SHORT`
       and the gate's wording unchanged).
 
-## v0.4 — p4est, AMR, MPI (to be broken down at its start)
-Roadmap: + p4est, Lagrange-AMR, Euler-AMR, thin-slab; MPI through
-p4est/libsc; gate "paper's Sod-AMR/triple-point-AMR parity; MPI runs match
-one rank". Written in Task 25 from paper Secs. 4-6 (headings and the
-test list read, not the algorithms), so a backlog, not task prompts:
-each task gets its files, tests and stop condition when v0.4 starts.
+## v0.4 — p4est, AMR, MPI
+Roadmap: + p4est, single-material remap, Lagrange-AMR, Euler-AMR,
+thin-slab; MPI through p4est/libsc. Gate proposed in `roadmap.md` ("v0.4
+gate"), setups in `decisions.md` ("v0.4 setups"), both from Task 31.
+First written in Task 25 from the headings of paper Secs. 4-6; re-cut in
+Task 31 from their algorithms (a CSR mesh task and a remap task added,
+the AMR tasks renumbered). Still a backlog: each task gets its files,
+tests and stop condition as a task prompt when it starts.
 
-Open questions for Luca before Task 31 closes, both from the paper:
-- **Remap is needed.** The paper's Lagrange-AMR remaps the solution onto
-  the refined and coarsened cells (Sec. 5.2, "AMR remapping", built on the
-  second-order remap of Sec. 3), and its indirect Euler-AMR is a
-  Lagrangian step plus a remap back. v1.0 excludes "multi-material/ALE
-  remap" (`roadmap.md`): so single-material remap is in scope for AMR, and
-  multi-material remap and free ALE (Part II) stay out? To be written down
-- **Triple point is multi-material** (paper Sec. 6.5), "Tier B, defer" in
-  `vv_catalog.md`, yet in v0.4's gate. Replace it in the gate (e.g. the
-  Woodward-Colella blast wave of Sec. 6.3, single-material, or Sedov on
-  an AMR mesh, Sec. 6.4), or bring multi-material in?
+## Task 31 — Decide the v0.4 setups — ✅ DONE (gate wording pending Luca)
+Files: `docs/{decisions,roadmap,vv_catalog,backlog}.md`. No code. Read:
+paper Secs. 4-6 and 7 in full (algorithms, Figs. 3-34; Fig. 20's
+plateaus read off the rendered page), p4est and libsc v2.8.8's CMake and
+`p8est_connectivity`/`p8est_lnodes` headers (shallow clones in the
+scratchpad, not in the repo). Not read: Part II (the ALE rezoning and
+the disentangler), not available.
+- [x] The two open questions, settled by Luca (2026-12-20), each the
+      recommended option:
+  - *Remap:* single-material remap is in scope (Secs. 3.2, 3.4-3.7 and
+    5.2); multi-material remap and free ALE rezoning stay out. Found
+    on reading: the paper's Lagrange-AMR is really ALE-AMR (its
+    conclusion says so). Refining needs an ALE step first, and
+    coarsening needs Part II's disentangler, which we don't have. So
+    **guarded coarsening**: a group of 8 whose repositioned cells would
+    tangle stays fine.
+  - *Triple point* leaves the gate (multi-material, and Euler-AMR only in
+    the paper). In its place: Sod-AMR and Woodward-Colella-AMR, both
+    modes, plus cylindrical Sedov on an AMR quarter plane. Spherical
+    Sedov (Sec. 6.4) moves to v0.5.
+- [x] Two more questions for Luca, raised by the reading, settled the same
+      day:
+  - *Mesh layout:* the solver hard-codes hexahedra (about 170 uses),
+    while hanging nodes make polyhedra with 6-24 faces of 4-8 nodes
+    (Sec. 4.2.3). So "the solver untouched" can't hold. The Mesh goes
+    CSR first, on the hand-rolled mesh, with every dump bit-identical
+    (Task 32 below).
+  - *The hand-rolled mesh* stays as a second producer of `Mesh`: the
+    Task 26 hashes, and Guderley's axis, which stays there.
+- [x] p4est/libsc: v2.8.8 both, FetchContent by tag, libsc first (p4est
+      then skips its submodule), `ENABLE_MPI=OFF` first, 3D only, their
+      tests off; `src/forest/` the only module that includes p4est
+- [x] The forest behind `Mesh`: a brick of trees, one per base cell, so
+      the v0.3 mappings carry over node for node; `p8est_iterate` for
+      the node numbering (`p8est_lnodes` interpolates hanging nodes
+      instead of numbering them); Kidder on the forest, Guderley not
+- [x] The gate's problems, meshes and bounds: `roadmap.md`, "v0.4 gate"
+      (proposed). AMR parameters as the paper's (Ao2, T = 0.02, eps_T =
+      1/5, 1-cell buffer, stride 10, lmax 2). Woodward-Colella's base
+      is 125, from the paper's captions (its text says 250)
+- [x] Ordering and the new bit-identity rule: across the switch, a cell
+      by cell match by centroid to 1e-10 or traced to a discrete
+      switch; threads still bit-identical; MPI ranks bit-identical to one
+      rank (node gathers in global cell order); a separate forest
+      reference hash file, written once
+- [ ] Gate wording: **proposed**, awaiting Luca's agreement. The factors
+      (1.2x, 50% of the cells, 0.5x on Woodward-Colella) are ours; the
+      paper gives curves, not bounds. Fixed once agreed, before the runs
 
 Tasks:
-- **Task 31 — Decide the v0.4 setups** (as Task 16 did for v0.3): read
-  paper Secs. 4-6; settle the two questions above; the p4est/libsc
-  versions and build (FetchContent, `--enable-mpi=no` first,
-  `decisions.md`); how the forest replaces `src/mesh` behind the same
-  interface (`Mesh`, nodes, faces, `face_boundary`) so the solver is
-  untouched; the gate's problems, meshes and bounds; the ordering
-  question (p4est numbers cells in Morton order, so v0.3's dumps can match
-  only up to a permutation and round-off, and the bit-identity rule ends
-  at the switch: state the new rule)
-- **Task 32 — p4est and libsc in the build**, single rank: a smoke test
-  that builds a brick forest and iterates over it
-- **Task 33 — A uniform forest as the mesh**: Sec. 4.2's conversion of
-  octants to cells and nodes; every v0.3 deck runs on it, its results
-  equal to the hand-rolled mesh's to round-off (sorted by position), at
-  both orders. Polar mapping included (Kidder, Guderley) or kept on the
-  hand-rolled mesh: Task 31 decides
-- **Task 34 — Hanging nodes**: non-conforming faces between levels in the
-  nodal solver and the corner geometry (Sec. 4.2.3); a static refined
-  patch, conservation to round-off; the uneven-mesh Sod of Sec. 6.1
-  (Fig. 17) as its check
-- **Task 35 — Refinement and coarsening**: volume-conservative node
-  placement (Sec. 5.1), the remap onto the new cells (Sec. 5.2, first
-  order, then second), conservation tests; static criteria first
-- **Task 36 — AMR criteria and Lagrange-AMR** (Sec. 5.3: thresholds, the
-  1-cell buffer of Sec. 6.1): Sod-AMR against the paper's Sec. 6.2
-- **Task 37 — Indirect Euler-AMR**: Lagrangian step, remap back to the
-  reference forest; Sod-AMR in Euler mode
-- **Task 38 — MPI**: libsc with MPI, the ghost layer, `sync_ghosts` and
-  `global_reduce` as the only MPI-aware layer (`decisions.md`), the Tier 3
-  parallel smoke tests; runs on 1, 2, 4 ranks match one rank
-- **Task 39 — v0.4 acceptance**: the gate as Task 31 words it; the
-  thin-slab mode (`roadmap.md`) checked on the forest
+- **Task 32 — Polyhedral `Mesh` (CSR)**, on the hand-rolled mesh: cell
+  to nodes, cell to faces and face to nodes as flat arrays with offsets,
+  first 8 nodes of a cell its octant corners in p4est order; the hex
+  constants removed from hydro, limiter, gradients, timestep, bc, io and
+  the driver. Test: `scripts/benchmark.py` against Task 26's hashes,
+  every dump bit-identical, serially and at 1, 2 and 4 threads; speed
+  measured (a slowdown is reported, not traded against bit-identity).
+  Stop if a dump differs and 2-3 attempts don't find the reordered
+  operation
+- **Task 33 — p4est and libsc in the build**, single rank: FetchContent
+  as decided, `C` enabled, `src/forest/` target; a smoke test that
+  builds a brick forest (e.g. 3 x 2 x 1), refines one tree, balances,
+  and iterates over it, checking the octant and hanging-face counts
+- **Task 34 — A uniform forest as the mesh**: the brick of trees to
+  `Mesh` (Sec. 4.2.3 with no hanging nodes), the deck's `mesh` section
+  choosing the producer; every v0.3 deck but Guderley on it, matched
+  to the hand-rolled runs by centroid (the rule in `decisions.md`, at
+  both orders); the forest reference hashes written once
+- **Task 35 — Hanging nodes**: a static refined patch (a deck key for
+  initial refinement), Sec. 4.2.3's conversion with face- and
+  edge-hanging nodes; the node average x_c with hanging nodes decided by
+  a linear-field test of the Green gradient; a uniform state at rest
+  stays at rest across levels, conservation to round-off, the GCL; the
+  uneven-mesh Sod of Sec. 6.1 (Fig. 17), reported
+- **Task 36 — Single-material remap and indirect Euler**: the swept-face
+  remap (Sec. 3.2, 3.4-3.7: least-squares gradients on the nodal
+  stencil, Barth-Jespersen, the ALE CFL, flux correction, the
+  total-energy correction) on a fixed topology, first then second
+  order; indirect Euler without AMR (Lagrangian step, remap back to the
+  initial mesh every step). Tests: a uniform state unchanged by a remap,
+  a linear field exact at second order, conservation to round-off; Sod
+  uniform 200 x 4 x 4 in Euler mode against the Lagrangian run (paper
+  Fig. 19)
+- **Task 37 — Refinement and coarsening**: Sec. 5.1's node placement
+  (Alg. 1), the ALE pre-processing for refinement and Alg. 2 for
+  coarsening (both through Task 36's remap), guarded coarsening, the AMR
+  remap of Sec. 5.2 (first, then second order); static criteria first
+  (flags by region and time). Tests: mesh volume unchanged by a refine
+  and by a coarsen, to round-off; refine then coarsen gives back a
+  uniform state; conservation; a refused coarsening logged
+- **Task 38 — AMR criteria and Lagrange-AMR**: Ao2 and Adiff (Sec.
+  5.3), eps_T = 1/5, the 1-cell buffer, the stride; Sod-AMR,
+  Woodward-Colella-AMR and Sedov-AMR in Lagrange mode against the gate;
+  the stride-10 check against no striding
+- **Task 39 — Indirect Euler-AMR**: regridding on the Euler mesh; the
+  same three problems in Euler mode against the gate
+- **Task 40 — MPI**: libsc with MPI (`ENABLE_MPI=ON`, the system MPI
+  flagged as the one system package), the ghost layer of Sec. 4.2.2,
+  node ownership, `sync_ghosts` and `global_reduce` the only MPI-aware
+  layer; node gathers in global cell order; repartition after each
+  regrid with families kept on one rank (Sec. 4.1.2); the Tier 3 smoke
+  tests: every forest deck, AMR included, bit-identical on 1, 2, 4 ranks
+- **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
+  check (v_z and the z layers at round-off) on the AMR runs; the report
+  (`make_report.py`) extended with the v0.4 tables and figures

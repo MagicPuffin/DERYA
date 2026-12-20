@@ -10,9 +10,9 @@ and the **Kamm-Timmes Sedov solver** (their method, LA-UR-07-2849). Generate via
 |---|---|---|
 | Sod | shock/contact/rarefaction | v0.2: 3 resolutions, both orders (table below) |
 | Noh | wall-heating, stagnation shock | planar, v0.2: 3 resolutions, both orders (table below) |
-| Woodward-Colella blast wave | shock-shock interaction | Tier A/AMR-adjacent, defer |
-| Sedov | spherical/cylindrical symmetry | cylindrical, v0.3 (Tasks 22-22b): both orders at 30/60/120, shock within 0.05 of 1, order 2 below order 1 (table below); spherical is v0.4/v0.5 |
-| Triple point | multi-material vortex | Tier B, defer |
+| Woodward-Colella blast wave | shock-shock interaction | v0.4 gate (Task 31): Lagrange-AMR and Euler-AMR against our uniform 500 x 4 x 4 run (no exact solution), setup in `decisions.md`, "v0.4 setups" |
+| Sedov | spherical/cylindrical symmetry | cylindrical, v0.3 (Tasks 22-22b): both orders at 30/60/120, shock within 0.05 of 1, order 2 below order 1 (table below); on an AMR quarter plane in v0.4's gate (Task 31); spherical on the paper's eighth sphere is v0.5 |
+| Triple point | multi-material vortex | Tier B, defer: multi-material, and Euler-AMR only in the paper; out of v0.4's gate (Task 31, Luca 2026-12-20) |
 
 ## Additional standard tests (not in the paper)
 | Test | Stresses | Priority |

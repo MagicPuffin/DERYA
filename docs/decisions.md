@@ -595,6 +595,193 @@ stop and report rather than deciding to override it.
   machine, 2 threads: 4 (the hyperthreads) are within 5% of 2 on the 2D
   decks and 11-17% slower on the small Sod and Noh ones.
 
+- **v0.4 setups**, decided in Task 31 from paper Secs. 4-6 (the
+  algorithms, not only the headings) and the p4est/libsc v2.8.8 sources.
+  The four questions marked "Luca" were his choices on 2026-12-20, each
+  the recommended option; the rest are ours. The gate is proposed in
+  `roadmap.md` ("v0.4 gate").
+  - *Remap scope (Luca).* The paper has no Lagrange-AMR without remap.
+    Refining needs an ALE step first: the edge-hanging nodes of a face
+    are moved to the midpoints of their octant corners, and the state is
+    remapped onto the moved mesh with the swept-face remap of Sec. 3.
+    Coarsening moves the nodes of the 8 cells to where refinement would
+    have put them (Alg. 2), and the same remap follows. Both then use the
+    AMR remap of Sec. 5.2 onto the new cells. The paper's conclusion
+    says it outright: "a pure Lagrangian-AMR method does not actually
+    exist, and is really an ALE-AMR method". The indirect Euler-AMR is a
+    Lagrangian step plus the swept-face remap back to the reference mesh.
+    So **single-material remap is in scope** for v0.4: Sec. 3.2's swept
+    faces, 3.4-3.7 (conservative remap, the ALE CFL, flux correction,
+    total-energy correction) and Sec. 5.2, with one material.
+    **Out of scope**, as before: multi-material remap (Sec. 2.4, 3.1,
+    3.3, the masked gradients of Sec. 5.2) and free ALE rezoning (Part
+    II). The paper iterates coarsening with a line-sweep disentangler
+    from Part II, which we don't have. Instead, **guarded coarsening**: a
+    group of 8 is coarsened only if every cell the repositioning touches
+    stays valid (each corner volume `(x_p - x_c) . n_cp / 3` positive).
+    Otherwise the 8 stay fine, and the run logs the group and its step.
+    Euler-AMR never needs the guard, since its reference cells are
+    regular, but the check runs there too.
+  - *Gate problems (Luca).* The paper's triple point (Sec. 6.5) is
+    multi-material and run in Euler-AMR only, so it leaves the gate. In
+    its place: **Sod-AMR** (Sec. 6.2) and the **Woodward-Colella blast**
+    (Sec. 6.3), in both AMR modes, for parity with the paper; and our
+    v0.3 **cylindrical Sedov on an AMR quarter plane**, a 2D AMR check
+    with an exact solution. The paper's spherical Sedov on an eighth
+    sphere (Sec. 6.4, a 4-tree connectivity refined to level 3 at t = 0)
+    is 3D and goes to v0.5. Setups:
+    - *Sod-AMR:* our Sod (gamma = 1.4, (1, 1) and (0.125, 0.1) split at
+      x = 0.5, outflow ends, symmetry walls on the sides, t = 0.2) on
+      [0, 1] x [0, 0.02]^2. The AMR base is 50 x 1 x 1 cubic cells with
+      lmax = 2, so the finest level is 200 x 4 x 4 (the paper's grid,
+      with cubic cells). The comparator is the same domain refined
+      everywhere, uniform 200 x 4 x 4.
+    - *Woodward-Colella:* gamma = 1.4, rho = 1, P = 1000 on x < 0.1,
+      0.01 on [0.1, 0.9], 100 beyond, at rest, on [0, 1] x [0, 0.008]^2,
+      walls at both ends (the original setup; the paper doesn't say),
+      t = 0.038. The AMR base is 125 x 1 x 1, lmax = 2, finest 500 x 4 x
+      4. The paper's text says "1x1x250" for the base; its Fig. 24 and 26
+      captions say 1 x 1 x 125, which is also "4x coarser" than 500. We
+      follow the captions. With no exact solution, the reference is our
+      uniform 500 x 4 x 4 Lagrangian run at order 2, as the paper's. The
+      paper excludes [0.7635, 0.7645] around its density spike from the
+      error. We exclude a window of the same width (0.001) centred on our
+      reference's own spike, since the spike's position is not ours to
+      assume.
+    - *Sedov-AMR:* v0.3's quarter plane (`decks/convergence/sedov_*`,
+      E = 0.246019 per unit length, t = 1). The AMR base is 30 x 30 x 1,
+      lmax = 2, so the finest in-plane cell is v0.3's 120 mesh. The
+      comparator is v0.3's uniform 120 at order 2 (L1 1.896e-2, shock
+      0.999). In Lagrange-AMR it is gated, in Euler-AMR reported: at
+      lmax = 2 the paper's own Euler-AMR under-resolves the shock (Fig.
+      29).
+    - *AMR parameters,* the paper's: criterion **Ao2** (Sec. 5.3.2) at
+      **T = 0.02**, the value its conclusion settles on, with Adiff at
+      0.05 reported next to it. Coarsening threshold `eps_T T`, eps_T =
+      1/5 (Sec. 5.3.3). A 1-cell buffer of refined cells (Sec. 6.1), and
+      regridding every 10 steps. Second-order hydro (SP-V) and
+      second-order remap. The paper checked a 10-step stride against no
+      striding on Sod; we do the same check before relying on it.
+    - *Error metric:* our L1 (v0.2/v0.3: per unit cross-section, or per
+      unit length of slab for Sedov), so the tables stay comparable. The
+      paper's metric (RMS on the oracle's grid, in %) is reported next to
+      it for parity with its Fig. 20: its Lagrange-AMR Sod plateaus at
+      ~3.9% and Euler-AMR at ~4.9%, from ~400 cells (read off the
+      figure).
+  - *Mesh layout (Luca).* The solver hard-codes hexahedra:
+    `kNodesPerCell`, `kFacesPerCell`, `kNodesPerFace`, `kHexFaceNodes`,
+    about 170 uses across hydro, limiter, gradients, timestep, bc, io and
+    the driver. With hanging nodes, a cell is a polyhedron with 6-24
+    faces of 4-8 nodes (Sec. 4.2.3). A coarse face next to 4 fine cells
+    becomes 4 faces, and a face with refined edges gains edge-hanging
+    nodes. So the backlog's "the solver untouched" cannot hold. The
+    **Mesh goes CSR first**, as its own task before the forest: cell to
+    nodes, cell to faces and face to nodes as flat arrays with offsets
+    (the `NodeCorners` layout). A cell keeps its first 8 nodes as its
+    octant corners, in the p4est order (Sec. 4.2.3; the hand-rolled
+    generator's order maps onto it once), and the hex constants go. This
+    is done on the hand-rolled mesh, where every dump must stay
+    **bit-identical** to Task 26's reference (`scripts/benchmark.py`).
+    The hex case must visit the same operations in the same order, so
+    bit-identity ends at the forest switch, not before. Eq. 5 is already
+    written for N_f nodes. Padded fixed arrays (24 x 8) were rejected:
+    4-6x the connectivity memory, and every loop still skips padding.
+  - *The hand-rolled mesh (Luca)* stays as a second producer of `Mesh`
+    next to the forest. It keeps the Task 26 reference dumps
+    reproducible, and it keeps Guderley's merged axis nodes, which have
+    no clean forest equivalent (a forest node on the axis would need
+    merging by position, and again after every refinement there). Every
+    other v0.3 deck moves to the forest, Kidder included (r in [0.9,
+    1], no axis). AMR needs the forest. Guderley has no AMR in v0.4.
+  - *p4est and libsc:* both at **v2.8.8** (the latest tags on
+    2026-12-20), through `FetchContent` by git tag, libsc declared first.
+    p4est's CMake skips its bundled libsc submodule when an `SC::SC`
+    target already exists, so one libsc serves both. 3D only:
+    `enable_p8est` on, `enable_p6est` off. Their tests and examples off
+    (`SC_BUILD_TESTING`, `SC_BUILD_EXAMPLES`, `P4EST_BUILD_TESTING`,
+    `P4EST_BUILD_EXAMPLES`). `SC_ENABLE_MPI` follows the existing
+    `ENABLE_MPI` option, **OFF** until the MPI task. p4est is C, so the
+    project enables `C` too. zlib: libsc uses the system's if
+    `find_package(ZLIB)` finds it (installed here), else builds its own;
+    jansson is optional and left off. MPI itself is a system package
+    (OpenMPI 4.1.6 here). It is the one exception to "nothing beyond the
+    compiler and CMake", flagged when MPI is switched on, and the
+    `ENABLE_MPI=OFF` build never needs it. A new module `src/forest/`
+    (CMake target `forest`) is the only code that includes p4est
+    headers. It links `mesh` and `P4EST::P4EST` and produces a
+    `mesh::Mesh`; `hydro`, `bc`, `timestep` and `io` never link p4est.
+    No p4est call inside an OpenMP region.
+  - *The forest behind `Mesh`:* the base mesh is a **brick of trees**,
+    one tree per base cell (`p8est_connectivity_new_brick(nx, ny, nz)`),
+    not one tree refined to a power of 2. The decks' counts (30, 50, 225)
+    are not powers of 2, and the paper's mesh blocks are bricks of trees
+    too (Sec. 4). A tree's corner (i, j, k) gets the hand-rolled
+    generator's position for node (i, j, k). So every v0.3 mapping
+    (graded x, Saltzman's skew, polar without an axis) carries over
+    unchanged. Nodes created by refinement are placed by Sec. 5.1 (edge
+    midpoints of the parent's corners, face and cell barycenters). An
+    initial refinement at t = 0, with no state yet to remap, may place
+    them by the mapping instead (as the paper's eighth sphere). Node
+    numbering follows Sec. 4.2.3, from `p8est_iterate` over faces,
+    edges and corners (their `is_hanging` flags). `p8est_lnodes` doesn't
+    fit: it numbers only independent nodes and interpolates hanging
+    ones, while a Lagrangian hanging node is a real node that moves.
+    `face_boundary` comes from the brick's outer tree faces, the same
+    six side tags. The forest hands back `Mesh` plus, per cell, its
+    tree, octant level and global index, and per node, whether it hangs.
+    The ghost layer (one layer of cells sharing a node, Sec. 4.2.2)
+    arrives with MPI.
+  - *Thin slab on the forest:* p8est refines isotropically, so a 2D
+    problem refined to level l has 2^l cells in z, as the paper's Sod
+    (1 x 1 x 50 refined into a 4 x 4 x 200 slab). The z walls are
+    symmetry, so the solution stays z-independent to round-off. That is
+    the "thin-slab mode checked on the forest" of the acceptance task.
+    It costs 2^l in z where refined, accepted (the paper's way); p6est
+    (2D refinement over columns) was not taken, since it would be a
+    second mesh path to drop again in v0.5.
+  - *Ordering, and the bit-identity rule after the switch.* p4est numbers
+    a brick's trees along a space-filling curve
+    (`brick_linear_to_xyz`) and octants in Morton order within a tree.
+    So even a uniform forest numbers cells differently from the
+    hand-rolled mesh, every node gather sums in a different order, and
+    the dumps match only up to a permutation and round-off. The rules:
+    1. *Across the switch:* a v0.3 deck on a uniform forest is compared
+       with the hand-rolled run cell by cell, matched by centroid. ctest
+       holds the small decks (Sod, Noh, Saltzman, Kidder 10,
+       Taylor-Green, Sedov 30, LeBlanc layer 225) to a relative density
+       difference of **1e-10**. Any larger difference must be traced
+       (with `--probe`) to a discrete switch, such as SP-V's near-rest
+       test or a Newton iteration count, before it is accepted; an
+       untraced one is a bug. The gated v0.3 quantities (L1, shock
+       radii, entropy) must agree to the digits `vv_catalog.md` prints,
+       at both orders.
+    2. *Threads:* unchanged. Every forest dump stays bit-identical at 1,
+       2 and 4 threads and from the build without OpenMP (Task 29's
+       rules carry over to the CSR loops).
+    3. *Ranks:* MPI runs **bit-identical to one rank**, AMR runs
+       included, stricter than the roadmap's "where the reductions
+       allow". The only reductions are min and max (exact in any
+       order). Each node's gather sums its corners in **global cell
+       order**, not in local order. Dumps are written in global cell
+       order. With identical values, the AMR flags and the 2:1 balance
+       are identical too. If an operation can't keep this, the task
+       stops and reports; the rule is not loosened in passing.
+    4. *References:* Task 26's hashes stay valid for the hand-rolled
+       producer and are never rewritten. The forest gets its own
+       reference, `tests/reference_dumps/forest/hashes.json`, written
+       once when the uniform-forest task is done, and never rewritten
+       after that.
+  - *Open where the paper is silent*, decided in the task that meets
+    them: the node average x_c of a cell with hanging nodes (all of its
+    nodes, or its 8 octant corners: the thesis's Eq. 2.3 predates
+    hanging nodes; settled by a linear-field test of the Green
+    gradient); the least-squares gradients of the remap at domain
+    boundaries (the paper blames its Euler-AMR's loss of 1D-ness on
+    them, Sec. 6.2); how the timestep's previous-step V_p (Task 23d)
+    and `node_velocity` carry across a regrid (new nodes take the
+    parent's corner average, our default); and the refinement criterion
+    on the first steps, before any V_p exists.
+
 ## Testing
 - **Tier 1 — unit tests (Catch2):** one function/equation at a time, test
   written before or alongside implementation, never after.
@@ -602,13 +789,15 @@ stop and report rather than deciding to override it.
   ExactPack (`pip install git+https://github.com/lanl/ExactPack.git` — NOT on
   PyPI under `exactpack`) and the Kamm-Timmes Sedov solver, checked into
   `tests/oracle_data/`, regenerated via `scripts/gen_oracle_data.py`.
-- **Tier 3 — parallel structural smoke tests:** deferred until v0.4 (no
-  parallelism to smoke-test before then).
+- **Tier 3 — parallel structural smoke tests:** deferred until v0.4's MPI
+  task (no parallelism to smoke-test before then): the same decks on 1, 2
+  and 4 ranks, dumps bit-identical to one rank ("v0.4 setups").
 - Deck format: `nlohmann::json`.
 
 ## Scope
-- **Hydro operator only.** No multi-material/ALE remap (Tier B), no
-  radiation, no drive coupling, no burn physics for v1.0. MPI is in scope
+- **Hydro operator only.** No multi-material remap or free ALE rezoning
+  (Tier B), no radiation, no drive coupling, no burn physics for v1.0.
+  Single-material remap is in, as part of AMR (v0.4, "v0.4 setups"). MPI is in scope
   since 2026-11-30 (through p4est, v0.4; was excluded). See `roadmap.md`
   for the explicit out-of-scope list and why.
 - **Personal project**, not a First Light Fusion deliverable or publication

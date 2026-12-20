@@ -17,8 +17,10 @@
 6. One command regenerates every V&V plot/table (`scripts/make_report.py`,
    since Task 25: v0.2, Taylor-Green and v0.3; extend it as tests land).
 
-**v1.0 explicitly excludes:** multi-material/ALE remap, radiation,
-drive coupling, burn physics, any formal documentation/review process.
+**v1.0 explicitly excludes:** multi-material remap and free ALE rezoning,
+radiation, drive coupling, burn physics, any formal documentation/review
+process. Single-material remap is in, as part of AMR (v0.4; Task 31,
+`decisions.md`, "v0.4 setups").
 
 ## Milestones
 | Version | Contains | Gate |
@@ -27,8 +29,8 @@ drive coupling, burn physics, any formal documentation/review process.
 | v0.2 | + second-order (MUSCL/SP-V, paper Sec. 2.3) | Sod/Noh/Saltzman at 3 resolutions, second-order errors below first-order ones, rates documented; order ~2 on one smooth problem |
 | v0.3 | + Sedov, Kidder, Guderley, LeBlanc (cylindrical, thin slab) | all pass, convergence documented; "pass" per problem below (proposed in Task 16, not yet agreed). **Met** (Task 25) |
 | v0.3.5 | Performance on one machine: serial hot spots, OpenMP threads (no MPI, no p4est) | dumps bit-identical to Task 26's reference at 1, 2, 4 threads; speedup measured; Sedov 120 order 2 in ~15 min wall (below, agreed 2026-12-14). **Met** (Task 30); Sedov 120 19.5 min, the target missed, reason below |
-| v0.4 | + p4est, Lagrange-AMR, Euler-AMR, thin-slab; MPI through p4est/libsc | paper's Sod-AMR/triple-point-AMR parity; MPI runs match one rank (below) |
-| v0.5 | + genuinely 3D problems, cylindrical geometry | DoD item 2 |
+| v0.4 | + p4est, single-material remap, Lagrange-AMR, Euler-AMR, thin-slab; MPI through p4est/libsc | Sod-AMR and Woodward-Colella-AMR parity with the paper, cylindrical Sedov-AMR, MPI runs bit-identical to one rank (below; proposed in Task 31, awaiting Luca's agreement). Triple point left the gate (multi-material, Task 31) |
+| v0.5 | + genuinely 3D problems, cylindrical geometry; the paper's spherical Sedov on an eighth sphere (Sec. 6.4) | DoD item 2 |
 | v1.0 | + science demo, restart, report generation | DoD fully met |
 
 ## v0.3 gate (proposed in Task 16, awaiting Luca's agreement)
@@ -103,6 +105,58 @@ If SP-V cannot meet this on Sedov or Kidder, that is a finding that leads
 to the MM limiter (thesis Sec. 2.4) as its own task. The gate is not
 loosened to pass.
 
+## v0.4 gate (proposed in Task 31, awaiting Luca's agreement)
+Setups, parameters and the reasons for them in `decisions.md` ("v0.4
+setups"). Every AMR run: second-order hydro (SP-V), second-order remap,
+Ao2 at T = 0.02 (Adiff at 0.05 reported), eps_T = 1/5, a 1-cell buffer,
+regridding every 10 steps, lmax = 2 above the base mesh. Bounds are set
+before any run, as for v0.3, and are not changed after seeing results.
+The factors (1.2, 50%, 0.5) are this proposal's choices, not the
+paper's: it reports curves, not bounds.
+1. *Conservation:* in every AMR run, total mass, momentum and total
+   energy are conserved to round-off (relative 1e-12) across every
+   regrid, and the mesh volume is unchanged by every refinement and
+   coarsening. Coarsenings the guard refuses are counted and reported.
+2. *Sod-AMR* (Sec. 6.2), base 50 x 1 x 1, finest 200 x 4 x 4:
+   - Lagrange-AMR: L1 density at most 1.2x the uniform 200 x 4 x 4
+     Lagrangian run's, with at most 50% of its 3200 cells at every
+     regrid.
+   - Euler-AMR: L1 density at most 1.2x the uniform 200 x 4 x 4 indirect
+     Euler run's (second-order remap), at most 50% of its cells.
+   - Reported: the uniform Euler run's L1 above the Lagrangian one's
+     (the paper's Fig. 19), the paper's RMS metric against its Fig. 20
+     (~3.9% and ~4.9%), and the 10-step stride against no striding.
+3. *Woodward-Colella* (Sec. 6.3), against our uniform 500 x 4 x 4
+   Lagrangian run, a window 0.001 wide around its density spike
+   excluded:
+   - Parity: the reference's density spike within 0.005 of the paper's
+     x = 0.764 (Fig. 23).
+   - Lagrange-AMR (base 125 x 1 x 1): L1 at most 0.5x the uniform 125
+     Lagrangian run's L1, at most 50% of 8000 cells at every regrid.
+   - Euler-AMR: L1 below the uniform 125 indirect Euler run's (AMR
+     helps). Its gap to Lagrange-AMR is reported (the paper: "much
+     higher").
+4. *Sedov-AMR* (cylindrical quarter plane, base 30 x 30 x 1, finest
+   in-plane 120):
+   - Lagrange-AMR: shock radius (densest cell) within 0.05 of 1, the
+     v0.3 bound; L1 at most 1.2x v0.3's uniform 120 at order 2 (1.896e-2).
+     Reported: the diagonal symmetry, the cell count over time, the
+     runtime against the uniform 120's 19.5 min.
+   - Euler-AMR: reported, not gated (at lmax = 2 the paper's own
+     under-resolves the shock, Fig. 29).
+5. *The switch to the forest:* every v0.3 deck except Guderley runs on
+   a uniform forest. The ctest decks agree with the hand-rolled mesh to
+   1e-10 in density cell by cell (or the difference is traced to a
+   discrete switch), and the gated v0.3 quantities agree to their
+   printed digits, both orders. The hand-rolled mesh still reproduces
+   Task 26's hashes after the CSR refactor.
+6. *Thin slab on the forest:* in the AMR runs of items 2-4, v_z stays at
+   round-off and the z layers of every refined column are equal to
+   round-off.
+7. *Threads and ranks:* every forest dump bit-identical at 1, 2 and 4
+   threads, from the build without OpenMP, and on 1, 2 and 4 MPI ranks
+   (AMR runs included), against the forest reference hashes.
+
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).
 Split in two so no work is thrown away when p4est replaces the
@@ -143,7 +197,10 @@ hand-rolled mesh (`decisions.md`, "Parallelism"):
 - **v0.4, MPI:** libsc built with MPI, `sync_ghosts`/`global_reduce` as
   the only MPI-aware layer, the Tier 3 parallel smoke tests. Gate adds:
   runs on several ranks match one rank (bit-identical where the
-  reductions allow, else to a stated round-off bound).
+  reductions allow, else to a stated round-off bound). Tightened in
+  Task 31 to bit-identical outright: the reductions are min and max
+  only, and each node gathers in global cell order (`decisions.md`,
+  "v0.4 setups", and the v0.4 gate above, item 7).
 
 ## Known design gaps (not yet built, tracked so they aren't forgotten)
 - **Second-order rollout** — done (Tasks 9-15 in `backlog.md`; v0.2 gate
@@ -171,6 +228,9 @@ hand-rolled mesh (`decisions.md`, "Parallelism"):
   when it's first hit rather than leaving to whatever the first crash does.
 - **p4est Part II gap (rezoning/disentangling)** — NOT blocking v1.0 (Tier B
   is out of scope). Revisit only if/when a Tier B decision is made later.
+  Lagrange-AMR's coarsening uses the disentangler in the paper (Sec.
+  5.1.2); v0.4 refuses any coarsening that would tangle a cell instead
+  (Task 31, "guarded coarsening").
   Author outreach (emailing Colaïtis/Guisset/Breil) still an open,
   low-urgency action item.
 
