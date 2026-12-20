@@ -3,12 +3,28 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace hydro::mesh {
 
 namespace {
 
 enum LocalFace { kXMinus = 0, kXPlus, kYMinus, kYPlus, kZMinus, kZPlus };
+
+// The generator's hex: local face l's corners (positions among the cell's 8
+// nodes), faces ordered -x, +x, -y, +y, -z, +z, each face's corners by the
+// right-hand rule with the normal out of the cell (mesh.hpp).
+constexpr int kHexCorners = 8;
+constexpr int kHexFaces = 6;
+constexpr int kQuadNodes = 4;
+constexpr std::array<std::array<int, kQuadNodes>, kHexFaces> kHexFaceCorners = {{
+    {0, 4, 7, 3},  // -x
+    {1, 2, 6, 5},  // +x
+    {0, 1, 5, 4},  // -y
+    {3, 7, 6, 2},  // +y
+    {0, 3, 2, 1},  // -z
+    {4, 5, 6, 7},  // +z
+}};
 
 // (cos, sin) of theta degrees, exact at multiples of 90 and with cos and sin
 // swapped between theta and 90 - theta within a quadrant: theta = 90 q + phi
@@ -122,25 +138,44 @@ Mesh generate_structured_mesh(const StructuredMeshSpec& spec) {
   }
 
   const Index num_cells = nx * ny * nz;
-  m.cell_nodes.reserve(num_cells);
-  m.cell_faces.reserve(num_cells);
+  // The flat face-corner indices, 24 per cell, must fit in Index.
+  if (num_cells > std::numeric_limits<Index>::max() / (kHexFaces * kQuadNodes)) {
+    throw std::invalid_argument("generate_structured_mesh: too many cells for Index");
+  }
+  m.cell_node_offset.reserve(num_cells + 1);
+  m.cell_nodes.reserve(static_cast<std::size_t>(num_cells) * kHexCorners);
+  m.cell_face_offset.reserve(num_cells + 1);
+  m.cell_faces.reserve(static_cast<std::size_t>(num_cells) * kHexFaces);
+  m.cell_face_corner_offset.reserve(static_cast<std::size_t>(num_cells) * kHexFaces + 1);
+  m.cell_face_corners.reserve(static_cast<std::size_t>(num_cells) * kHexFaces * kQuadNodes);
   for (Index k = 0; k < nz; ++k) {
     for (Index j = 0; j < ny; ++j) {
       for (Index i = 0; i < nx; ++i) {
-        m.cell_nodes.push_back({node_id(i, j, k), node_id(i + 1, j, k),
-                                node_id(i + 1, j + 1, k), node_id(i, j + 1, k),
-                                node_id(i, j, k + 1), node_id(i + 1, j, k + 1),
-                                node_id(i + 1, j + 1, k + 1),
-                                node_id(i, j + 1, k + 1)});
-        m.cell_faces.push_back({x_face_id(i, j, k), x_face_id(i + 1, j, k),
-                                y_face_id(i, j, k), y_face_id(i, j + 1, k),
-                                z_face_id(i, j, k), z_face_id(i, j, k + 1)});
+        const Index first_corner = static_cast<Index>(m.cell_nodes.size());
+        for (const Index p : {node_id(i, j, k), node_id(i + 1, j, k),
+                              node_id(i + 1, j + 1, k), node_id(i, j + 1, k),
+                              node_id(i, j, k + 1), node_id(i + 1, j, k + 1),
+                              node_id(i + 1, j + 1, k + 1), node_id(i, j + 1, k + 1)}) {
+          m.cell_nodes.push_back(p);
+        }
+        m.cell_node_offset.push_back(static_cast<Index>(m.cell_nodes.size()));
+        for (const Index f : {x_face_id(i, j, k), x_face_id(i + 1, j, k),
+                              y_face_id(i, j, k), y_face_id(i, j + 1, k),
+                              z_face_id(i, j, k), z_face_id(i, j, k + 1)}) {
+          m.cell_faces.push_back(f);
+        }
+        m.cell_face_offset.push_back(static_cast<Index>(m.cell_faces.size()));
+        for (const auto& face : kHexFaceCorners) {
+          for (const int corner : face) m.cell_face_corners.push_back(first_corner + corner);
+          m.cell_face_corner_offset.push_back(static_cast<Index>(m.cell_face_corners.size()));
+        }
       }
     }
   }
 
   const Index num_faces = fx_count + fy_count + nx * ny * (nz + 1);
-  m.face_nodes.reserve(num_faces);
+  m.face_node_offset.reserve(num_faces + 1);
+  m.face_nodes.reserve(static_cast<std::size_t>(num_faces) * kQuadNodes);
   m.face_owner.reserve(num_faces);
   m.face_neighbor.reserve(num_faces);
   m.face_boundary.reserve(num_faces);
@@ -151,16 +186,14 @@ Mesh generate_structured_mesh(const StructuredMeshSpec& spec) {
   // unless the face is on the high boundary. A boundary face's side is the
   // owner's local face it was seen through.
   auto add_face = [&](Index owner, int local_face, Index neighbor) {
-    std::array<Index, kNodesPerFace> nodes;
-    for (int n = 0; n < kNodesPerFace; ++n) {
-      nodes[n] = m.cell_nodes[owner][kHexFaceNodes[local_face][n]];
+    for (const int corner : kHexFaceCorners[local_face]) {
+      m.face_nodes.push_back(m.cell_nodes[m.cell_node_offset[owner] + corner]);
     }
-    m.face_nodes.push_back(nodes);
+    m.face_node_offset.push_back(static_cast<Index>(m.face_nodes.size()));
     m.face_owner.push_back(owner);
     m.face_neighbor.push_back(neighbor);
     m.face_boundary.push_back(neighbor == kNoCell ? local_face : kInteriorFace);
   };
-
   for (Index k = 0; k < nz; ++k) {
     for (Index j = 0; j < ny; ++j) {
       for (Index i = 0; i <= nx; ++i) {
@@ -201,85 +234,87 @@ Mesh generate_structured_mesh(const StructuredMeshSpec& spec) {
   return m;
 }
 
-std::array<Vec3, kNodesPerFace> face_area_vectors(const Mesh& m, Index f) {
-  using Vec = Vec3;
-  const auto& fn = m.face_nodes[f];
+void face_area_vectors(const Mesh& m, Index f, Vec3* out) {
+  const IndexRange fn = m.face_nodes_of(f);
+  const Index count = fn.size();
+  const auto position = [&](Index n) -> Vec3 {
+    return {m.node_x[fn[n]], m.node_y[fn[n]], m.node_z[fn[n]]};
+  };
 
-  std::array<Vec, kNodesPerFace> x;
-  Vec center = {0.0, 0.0, 0.0};
-  for (int n = 0; n < kNodesPerFace; ++n) {
-    x[n] = {m.node_x[fn[n]], m.node_y[fn[n]], m.node_z[fn[n]]};
-    for (int d = 0; d < 3; ++d) center[d] += x[n][d] / kNodesPerFace;
+  Vec3 center = {0.0, 0.0, 0.0};
+  for (Index n = 0; n < count; ++n) {
+    const Vec3 x = position(n);
+    for (int d = 0; d < 3; ++d) center[d] += x[d] / count;
   }
 
-  // tri[n]: area vector of triangle (p*_f, x[n], x[n+1]).
-  std::array<Vec, kNodesPerFace> tri;
-  Vec total = {0.0, 0.0, 0.0};
-  for (int n = 0; n < kNodesPerFace; ++n) {
-    const Vec& b = x[n];
-    const Vec& c = x[(n + 1) % kNodesPerFace];
-    const Vec u = {b[0] - center[0], b[1] - center[1], b[2] - center[2]};
-    const Vec v = {c[0] - center[0], c[1] - center[1], c[2] - center[2]};
-    tri[n] = {0.5 * (u[1] * v[2] - u[2] * v[1]),
+  // out[n] first holds the area vector of triangle (p*_f, x[n], x[n+1]).
+  Vec3 total = {0.0, 0.0, 0.0};
+  for (Index n = 0; n < count; ++n) {
+    const Vec3 b = position(n);
+    const Vec3 c = position((n + 1) % count);
+    const Vec3 u = {b[0] - center[0], b[1] - center[1], b[2] - center[2]};
+    const Vec3 v = {c[0] - center[0], c[1] - center[1], c[2] - center[2]};
+    out[n] = {0.5 * (u[1] * v[2] - u[2] * v[1]),
               0.5 * (u[2] * v[0] - u[0] * v[2]),
               0.5 * (u[0] * v[1] - u[1] * v[0])};
-    for (int d = 0; d < 3; ++d) total[d] += tri[n][d];
+    for (int d = 0; d < 3; ++d) total[d] += out[n][d];
   }
 
-  // Node n touches triangles n-1 and n.
-  std::array<Vec, kNodesPerFace> result;
-  for (int n = 0; n < kNodesPerFace; ++n) {
-    const Vec& before = tri[(n + kNodesPerFace - 1) % kNodesPerFace];
+  // Node n touches triangles n-1 and n; downwards, so out[n-1] still holds
+  // its triangle when node n reads it.
+  const Vec3 last = out[count - 1];
+  for (Index n = count - 1; n >= 0; --n) {
+    const Vec3 before = n > 0 ? out[n - 1] : last;
     for (int d = 0; d < 3; ++d) {
-      result[n][d] =
-          (before[d] + tri[n][d] + total[d] / kNodesPerFace) / 3.0;
+      out[n][d] = (before[d] + out[n][d] + total[d] / count) / 3.0;
     }
   }
+}
+
+std::vector<Vec3> face_area_vectors(const Mesh& m, Index f) {
+  std::vector<Vec3> result(m.face_nodes_of(f).size());
+  face_area_vectors(m, f, result.data());
   return result;
 }
 
 NodeCorners node_corners(const Mesh& m) {
-  if (m.num_cells() > std::numeric_limits<Index>::max() / kFaceCornersPerCell) {
-    throw std::invalid_argument("node_corners: too many cells for packed corner indices");
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    if (m.corners(c).size() > kMaxCellNodes) {
+      throw std::invalid_argument("node_corners: cell " + std::to_string(c) + " has more than " +
+                                  std::to_string(kMaxCellNodes) + " nodes");
+    }
   }
   NodeCorners nc;
   // Counts, offsets, then the entries in the order of the scatter loops.
   nc.face_offset.assign(m.num_nodes() + 1, 0);
   nc.corner_offset.assign(m.num_nodes() + 1, 0);
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      for (const int k : kHexFaceNodes[l]) ++nc.face_offset[m.cell_nodes[c][k] + 1];
-    }
-    for (const Index p : m.cell_nodes[c]) ++nc.corner_offset[p + 1];
-  }
+  for (const Index g : m.cell_face_corners) ++nc.face_offset[m.cell_nodes[g] + 1];
+  for (const Index p : m.cell_nodes) ++nc.corner_offset[p + 1];
   for (Index p = 0; p < m.num_nodes(); ++p) {
     nc.face_offset[p + 1] += nc.face_offset[p];
     nc.corner_offset[p + 1] += nc.corner_offset[p];
   }
   nc.face_corners.resize(nc.face_offset.back());
+  nc.face_corner_cells.resize(nc.face_offset.back());
   nc.corners.resize(nc.corner_offset.back());
   std::vector<Index> next_face(nc.face_offset.begin(), nc.face_offset.end() - 1);
   std::vector<Index> next_corner(nc.corner_offset.begin(), nc.corner_offset.end() - 1);
   for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        const Index p = m.cell_nodes[c][kHexFaceNodes[l][n]];
-        nc.face_corners[next_face[p]++] = c * kFaceCornersPerCell + l * kNodesPerFace + n;
-      }
+    for (const Index e : m.face_corners(c)) {
+      const Index p = m.cell_nodes[m.cell_face_corners[e]];
+      nc.face_corners[next_face[p]] = e;
+      nc.face_corner_cells[next_face[p]++] = c;
     }
-    for (int k = 0; k < kNodesPerCell; ++k) {
-      const Index p = m.cell_nodes[c][k];
-      nc.corners[next_corner[p]++] = c * kNodesPerCell + k;
-    }
+  }
+  for (Index g = 0; g < m.num_corners(); ++g) {
+    nc.corners[next_corner[m.cell_nodes[g]]++] = g;
   }
   nc.order.reserve(m.num_nodes());
   std::vector<bool> reached(m.num_nodes(), false);
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    for (const Index p : m.cell_nodes[c]) {
-      if (reached[p]) continue;
-      reached[p] = true;
-      nc.order.push_back(p);
-    }
+  for (const Index p : m.cell_nodes) {
+    if (reached[p]) continue;
+    reached[p] = true;
+    nc.order.push_back(p);
   }
   // A node in no cell has no corners; it still gets its (empty) gather.
   for (Index p = 0; p < m.num_nodes(); ++p) {

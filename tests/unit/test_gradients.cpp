@@ -12,7 +12,7 @@
 using Catch::Matchers::WithinAbs;
 using hydro::bc::Mat3;
 using hydro::eos::IdealGasEOS;
-using hydro::lagrangian::CornerValues;
+using hydro::lagrangian::FaceCornerValues;
 using hydro::lagrangian::Vec3;
 using hydro::lagrangian::cell_centers;
 using hydro::lagrangian::cell_face_vectors;
@@ -22,9 +22,6 @@ using hydro::lagrangian::corner_impedances;
 using hydro::lagrangian::make_state;
 using hydro::lagrangian::nodal_pressures;
 using hydro::mesh::Index;
-using hydro::mesh::kFacesPerCell;
-using hydro::mesh::kHexFaceNodes;
-using hydro::mesh::kNodesPerFace;
 using hydro::mesh::Mesh;
 using hydro::mesh::StructuredMeshSpec;
 using hydro::mesh::generate_structured_mesh;
@@ -75,16 +72,12 @@ Mesh box_cell() {
   return generate_structured_mesh(spec);
 }
 
-// Corner values P_cfp = f(x_p) for every cell, face and node.
+// Corner values P_cfp = f(x_p) for every face corner.
 template <class F>
-std::vector<CornerValues> corner_values_at_nodes(const Mesh& m, F f) {
-  std::vector<CornerValues> v(m.num_cells());
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        v[c][l][n] = f(node_position(m, m.cell_nodes[c][kHexFaceNodes[l][n]]));
-      }
-    }
+FaceCornerValues corner_values_at_nodes(const Mesh& m, F f) {
+  FaceCornerValues v(m.num_face_corners());
+  for (Index e = 0; e < m.num_face_corners(); ++e) {
+    v[e] = f(node_position(m, m.cell_nodes[m.cell_face_corners[e]]));
   }
   return v;
 }
@@ -99,7 +92,7 @@ TEST_CASE("cell_centers: mean of the cell's nodes", "[gradients]") {
   REQUIRE(x.size() == static_cast<std::size_t>(m.num_cells()));
   for (Index c = 0; c < m.num_cells(); ++c) {
     Vec3 mean{};
-    for (const Index p : m.cell_nodes[c]) {
+    for (const Index p : m.cell_nodes_of(c)) {
       const Vec3 xp = node_position(m, p);
       for (int d = 0; d < 3; ++d) mean[d] += xp[d] / 8.0;
     }
@@ -155,10 +148,10 @@ TEST_CASE("cell_gradients: hand-computed values on a box cell", "[gradients]") {
 
   // P_cfp constant per face (faces -x, +x, -y, +y, -z, +z): (grad P)_j =
   // A_j (P_+j - P_-j).
-  const double face_P[kFacesPerCell] = {1.0, 3.0, 2.0, 5.0, 0.0, 0.25};
-  std::vector<CornerValues> P(1);
-  for (int l = 0; l < kFacesPerCell; ++l) {
-    for (int n = 0; n < kNodesPerFace; ++n) P[0][l][n] = face_P[l];
+  const double face_P[6] = {1.0, 3.0, 2.0, 5.0, 0.0, 0.25};
+  FaceCornerValues P(m.num_face_corners());
+  for (int l = 0; l < 6; ++l) {
+    for (const Index e : m.cell_face_corners_of(l)) P[e] = face_P[l];
   }
 
   // V_x = x y at the nodes, bilinear: dV_x/dx = mean of y over the +x face
@@ -185,12 +178,12 @@ TEST_CASE("nodal_pressures: Eq. 3 at given nodal velocities", "[gradients]") {
   const auto P = nodal_pressures(s, faces, thermo, Z, V);
   const double Pc = thermo.pressure[0];
   REQUIRE_THAT(Pc, WithinAbs(1.0, 1e-14));
-  const double sign[kFacesPerCell] = {1.0, -1.0, 0.0, 0.0, 0.0, 0.0};
-  for (int l = 0; l < kFacesPerCell; ++l) {
-    for (int n = 0; n < kNodesPerFace; ++n) {
-      INFO("face " << l << ", node " << n);
-      CHECK(Z[0][l][n] > 0.0);
-      CHECK_THAT(P[0][l][n], WithinAbs(Pc + sign[l] * Z[0][l][n], 1e-14));
+  const double sign[6] = {1.0, -1.0, 0.0, 0.0, 0.0, 0.0};
+  for (int l = 0; l < 6; ++l) {
+    for (const Index e : m.cell_face_corners_of(l)) {
+      INFO("face " << l << ", face corner " << e);
+      CHECK(Z[e] > 0.0);
+      CHECK_THAT(P[e], WithinAbs(Pc + sign[l] * Z[e], 1e-14));
     }
   }
 }

@@ -21,7 +21,6 @@ namespace hydro::app {
 using lagrangian::HydroState;
 using lagrangian::Vec3;
 using mesh::Index;
-using mesh::kNodesPerCell;
 
 namespace {
 
@@ -43,12 +42,11 @@ void deposit_energy_spike(const io::Deck& deck, HydroState& s) {
   std::vector<Index> cells;
   double mass = 0.0;
   for (Index c = 0; c < m.num_cells(); ++c) {
-    const bool touches = std::any_of(m.cell_nodes[c].begin(), m.cell_nodes[c].end(),
-                                     [&](Index p) {
-                                       return std::hypot(m.node_x[p] - spike.at[0],
-                                                         m.node_y[p] - spike.at[1],
-                                                         m.node_z[p] - spike.at[2]) <= tol;
-                                     });
+    const mesh::IndexRange nodes = m.cell_nodes_of(c);
+    const bool touches = std::any_of(nodes.begin(), nodes.end(), [&](Index p) {
+      return std::hypot(m.node_x[p] - spike.at[0], m.node_y[p] - spike.at[1],
+                        m.node_z[p] - spike.at[2]) <= tol;
+    });
     if (!touches) continue;
     cells.push_back(c);
     mass += s.mass[c];
@@ -86,10 +84,11 @@ void write_probes(const Probes& probes, const HydroState& s, const eos::EOS& eos
     const auto thermo = lagrangian::cell_thermo(s, faces, eos);
     for (const Index c : probes.cells) {
       Vec3 centroid = {0.0, 0.0, 0.0};
-      for (const Index p : m.cell_nodes[c]) {
-        centroid[0] += m.node_x[p] / kNodesPerCell;
-        centroid[1] += m.node_y[p] / kNodesPerCell;
-        centroid[2] += m.node_z[p] / kNodesPerCell;
+      const mesh::IndexRange nodes = m.cell_nodes_of(c);
+      for (const Index p : nodes) {
+        centroid[0] += m.node_x[p] / nodes.size();
+        centroid[1] += m.node_y[p] / nodes.size();
+        centroid[2] += m.node_z[p] / nodes.size();
       }
       const double eps =
           s.total_energy[c] - 0.5 * (s.vel_x[c] * s.vel_x[c] + s.vel_y[c] * s.vel_y[c] +
@@ -100,7 +99,7 @@ void write_probes(const Probes& probes, const HydroState& s, const eos::EOS& eos
           {"t", t},
           {"dt", dt},
           {"centroid", centroid},
-          {"volume", lagrangian::cell_volume(m, c, faces[c])},
+          {"volume", lagrangian::cell_volume(m, c, faces)},
           {"mass", s.mass[c]},
           {"density", thermo.density[c]},
           {"velocity", {s.vel_x[c], s.vel_y[c], s.vel_z[c]}},
@@ -192,10 +191,11 @@ HydroState initial_state(const io::Deck& deck) {
   std::vector<double> rho(n), vx(n), vy(n), vz(n), eps(n);
   for (Index c = 0; c < m.num_cells(); ++c) {
     Vec3 centroid = {0.0, 0.0, 0.0};
-    for (const Index p : m.cell_nodes[c]) {
-      centroid[0] += m.node_x[p] / kNodesPerCell;
-      centroid[1] += m.node_y[p] / kNodesPerCell;
-      centroid[2] += m.node_z[p] / kNodesPerCell;
+    const mesh::IndexRange nodes = m.cell_nodes_of(c);
+    for (const Index p : nodes) {
+      centroid[0] += m.node_x[p] / nodes.size();
+      centroid[1] += m.node_y[p] / nodes.size();
+      centroid[2] += m.node_z[p] / nodes.size();
     }
     io::RegionState st = deck.background;
     if (deck.taylor_green) {

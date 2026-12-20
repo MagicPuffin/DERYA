@@ -45,14 +45,14 @@ StepTopology step_topology(const mesh::Mesh& m, const Scheme& scheme) {
 }
 
 std::vector<double> source_power(const HydroState& s,
-                                 const std::vector<CellFaceVectors>& faces,
+                                 const FaceVectors& faces,
                                  const EnergySource& source) {
   const mesh::Mesh& m = s.mesh;
   const auto centers = cell_centers(m);
   std::vector<double> power(m.num_cells());
 #pragma omp parallel for schedule(static)
   for (mesh::Index c = 0; c < m.num_cells(); ++c) {
-    power[c] = cell_volume(m, c, faces[c]) * source(centers[c]);
+    power[c] = cell_volume(m, c, faces) * source(centers[c]);
   }
   return power;
 }

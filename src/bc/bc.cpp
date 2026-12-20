@@ -89,6 +89,7 @@ std::vector<PressureForce> pressure_bc_forces(const mesh::Mesh& m, const Boundar
     }
   }
   std::vector<PressureForce> forces;
+  std::vector<Vec3> vecs;
   for (mesh::Index f = 0; f < m.num_faces(); ++f) {
     const int side = m.face_boundary[f];
     if (side == mesh::kInteriorFace) continue;
@@ -96,10 +97,12 @@ std::vector<PressureForce> pressure_bc_forces(const mesh::Mesh& m, const Boundar
     if (type != BoundaryType::Outflow && type != BoundaryType::Pressure) continue;
     const double p_star =
         type == BoundaryType::Outflow ? cell_pressure[m.face_owner[f]] : bcs[side].pressure;
-    const auto vecs = mesh::face_area_vectors(m, f);
-    for (int n = 0; n < mesh::kNodesPerFace; ++n) {
+    const mesh::IndexRange nodes = m.face_nodes_of(f);
+    vecs.resize(nodes.size());
+    mesh::face_area_vectors(m, f, vecs.data());
+    for (mesh::Index n = 0; n < nodes.size(); ++n) {
       PressureForce& pf = forces.emplace_back();
-      pf.node = m.face_nodes[f][n];
+      pf.node = nodes[n];
       for (int d = 0; d < 3; ++d) pf.force[d] = p_star * vecs[n][d];
     }
   }
@@ -119,13 +122,16 @@ WallConstraints wall_constraints(const mesh::Mesh& m, const BoundarySet& bcs) {
   walls.velocity.assign(m.num_nodes(), Vec3{0.0, 0.0, 0.0});
   // Per node, V . e_k for the basis vectors e_k in walls.normals.
   std::vector<std::array<double, 3>> values(m.num_nodes());
+  std::vector<Vec3> vecs;
   for (mesh::Index f = 0; f < m.num_faces(); ++f) {
     const int side = m.face_boundary[f];
     if (side == mesh::kInteriorFace) continue;
     const BoundaryType type = bcs[side].type;
     if (type == BoundaryType::Outflow || type == BoundaryType::Pressure) continue;
+    vecs.resize(m.face_nodes_of(f).size());
+    mesh::face_area_vectors(m, f, vecs.data());
     Vec3 normal = {0.0, 0.0, 0.0};
-    for (const auto& v : mesh::face_area_vectors(m, f)) {
+    for (const Vec3& v : vecs) {
       for (int d = 0; d < 3; ++d) normal[d] += v[d];
     }
     const double norm = std::sqrt(dot(normal, normal));
@@ -135,7 +141,7 @@ WallConstraints wall_constraints(const mesh::Mesh& m, const BoundarySet& bcs) {
     for (int d = 0; d < 3; ++d) normal[d] /= norm;
     const double value =
         bcs[side].type == BoundaryType::Piston ? dot(bcs[side].velocity, normal) : 0.0;
-    for (mesh::Index p : m.face_nodes[f]) {
+    for (const mesh::Index p : m.face_nodes_of(f)) {
       add_if_independent(normal, value, walls.normals[p], values[p]);
     }
   }

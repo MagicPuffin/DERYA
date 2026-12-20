@@ -19,53 +19,123 @@ inline constexpr int kInteriorFace = -1;
 // Point or vector in 3D.
 using Vec3 = std::array<double, 3>;
 
-inline constexpr int kNodesPerCell = 8;
-inline constexpr int kFacesPerCell = 6;
-inline constexpr int kNodesPerFace = 4;
+// Number of domain sides (-x, +x, -y, +y, -z, +z), the values of
+// face_boundary on boundary faces.
+inline constexpr int kNumSides = 6;
 
-// Local face l of a hex, as local corner indices (positions in cell_nodes).
-// Faces are ordered -x, +x, -y, +y, -z, +z; each face's nodes follow the
-// right-hand rule with the normal pointing out of the cell.
-inline constexpr std::array<std::array<int, kNodesPerFace>, kFacesPerCell>
-    kHexFaceNodes = {{
-        {0, 4, 7, 3},  // -x
-        {1, 2, 6, 5},  // +x
-        {0, 1, 5, 4},  // -y
-        {3, 7, 6, 2},  // +y
-        {0, 3, 2, 1},  // -z
-        {4, 5, 6, 7},  // +z
-    }};
+// Largest number of nodes of a cell the solver's per-cell buffers hold: an
+// octant whose 12 edges and 6 faces all carry hanging nodes has 8 + 12 + 6.
+// node_corners checks it.
+inline constexpr int kMaxCellNodes = 26;
 
-// 3D unstructured hexahedral mesh: node coordinates (SoA) plus connectivity.
-// "2D" problems run as a one-cell-thick slab (nz = 1), see decisions.md.
+// The entries [first, last) of a flat (CSR) array, as a range.
+struct IndexRange {
+  const Index* first;
+  const Index* last;
+  const Index* begin() const { return first; }
+  const Index* end() const { return last; }
+  Index size() const { return static_cast<Index>(last - first); }
+  Index operator[](Index i) const { return first[i]; }
+};
+
+// The integers [first, last), as a range: the flat indices of one cell's
+// entries in a CSR array.
+struct Interval {
+  Index first;
+  Index last;
+  struct iterator {
+    Index i;
+    Index operator*() const { return i; }
+    iterator& operator++() {
+      ++i;
+      return *this;
+    }
+    bool operator!=(const iterator& o) const { return i != o.i; }
+  };
+  iterator begin() const { return {first}; }
+  iterator end() const { return {last}; }
+  Index size() const { return last - first; }
+};
+
+// 3D unstructured polyhedral mesh: node coordinates (SoA) plus connectivity,
+// stored flat with offsets (CSR). "2D" problems run as a one-cell-thick slab
+// (nz = 1), see decisions.md.
 //
-// Conventions (the structured generator and everything downstream rely on
-// these):
-//   - cell_nodes lists a hex's 8 corners: the bottom (-z) quad
-//     counter-clockwise seen from +z, then the top quad in the same order.
-//   - cell_faces[l] is the face on local face l of kHexFaceNodes.
-//   - Every face has an owner cell; face_nodes is ordered so the right-hand
-//     normal points out of the owner, into the neighbor. Boundary faces have
-//     neighbor kNoCell.
-//   - face_boundary is the domain side of a boundary face, numbered like the
-//     local faces of kHexFaceNodes (-x, +x, -y, +y, -z, +z), and kInteriorFace
-//     for an interior face.
+// Entities and their flat indices:
+//   - corner g: one node of one cell. Cell c's corners are
+//     g in [cell_node_offset[c], cell_node_offset[c + 1]), its local corner k
+//     being g - cell_node_offset[c]; cell_nodes[g] is the node. The first 8
+//     are the cell's octant corners (on the hand-rolled mesh, every cell is a
+//     hex with only those 8).
+//   - cell face j: one face as seen from one cell. Cell c's are j in
+//     [cell_face_offset[c], cell_face_offset[c + 1]), local face l being
+//     j - cell_face_offset[c]; cell_faces[j] is the mesh face.
+//   - face corner e: one node of one cell face. Cell face j's are e in
+//     [cell_face_corner_offset[j], cell_face_corner_offset[j + 1]), ordered
+//     by the right-hand rule with the normal out of the cell;
+//     cell_face_corners[e] is the corner g it is at. A cell's face corners
+//     are contiguous, local face by local face (face_corners).
+//   - face node: face f's nodes are face_nodes[face_node_offset[f] ..
+//     face_node_offset[f + 1]).
+//
+// Conventions:
+//   - Every face has an owner cell; its face_nodes are ordered so the
+//     right-hand normal points out of the owner, into the neighbor. Boundary
+//     faces have neighbor kNoCell.
+//   - face_boundary is the domain side of a boundary face, numbered -x, +x,
+//     -y, +y, -z, +z (kNumSides of them), and kInteriorFace for an interior
+//     face.
+//   - The node lists of a cell or a face may repeat a node (a polar mesh's
+//     axis prisms, below).
 struct Mesh {
   std::vector<double> node_x;
   std::vector<double> node_y;
   std::vector<double> node_z;
 
-  std::vector<std::array<Index, kNodesPerCell>> cell_nodes;
-  std::vector<std::array<Index, kFacesPerCell>> cell_faces;
+  std::vector<Index> cell_node_offset = {0};
+  std::vector<Index> cell_nodes;
+  std::vector<Index> cell_face_offset = {0};
+  std::vector<Index> cell_faces;
+  std::vector<Index> cell_face_corner_offset = {0};
+  std::vector<Index> cell_face_corners;
 
-  std::vector<std::array<Index, kNodesPerFace>> face_nodes;
+  std::vector<Index> face_node_offset = {0};
+  std::vector<Index> face_nodes;
   std::vector<Index> face_owner;
   std::vector<Index> face_neighbor;
   std::vector<int> face_boundary;
 
   Index num_nodes() const { return static_cast<Index>(node_x.size()); }
-  Index num_cells() const { return static_cast<Index>(cell_nodes.size()); }
-  Index num_faces() const { return static_cast<Index>(face_nodes.size()); }
+  Index num_cells() const { return static_cast<Index>(cell_node_offset.size()) - 1; }
+  Index num_faces() const { return static_cast<Index>(face_owner.size()); }
+  // Total corners and face corners, the sizes of per-corner and
+  // per-face-corner arrays.
+  Index num_corners() const { return static_cast<Index>(cell_nodes.size()); }
+  Index num_face_corners() const { return static_cast<Index>(cell_face_corners.size()); }
+
+  // Cell c's nodes, in local corner order.
+  IndexRange cell_nodes_of(Index c) const {
+    return {cell_nodes.data() + cell_node_offset[c], cell_nodes.data() + cell_node_offset[c + 1]};
+  }
+  // Cell c's faces, in local face order.
+  IndexRange cell_faces_of(Index c) const {
+    return {cell_faces.data() + cell_face_offset[c], cell_faces.data() + cell_face_offset[c + 1]};
+  }
+  // Face f's nodes, in the owner's orientation.
+  IndexRange face_nodes_of(Index f) const {
+    return {face_nodes.data() + face_node_offset[f], face_nodes.data() + face_node_offset[f + 1]};
+  }
+  // Cell c's corners g.
+  Interval corners(Index c) const { return {cell_node_offset[c], cell_node_offset[c + 1]}; }
+  // Cell c's face corners e, all its faces'.
+  Interval face_corners(Index c) const {
+    return {cell_face_corner_offset[cell_face_offset[c]],
+            cell_face_corner_offset[cell_face_offset[c + 1]]};
+  }
+  // Cell face j's face corners e.
+  Interval cell_face_corners_of(Index j) const {
+    return {cell_face_corner_offset[j], cell_face_corner_offset[j + 1]};
+  }
 };
 
 // How the structured box maps to space. Polar: the box's x is the radius r
@@ -102,8 +172,12 @@ struct StructuredMeshSpec {
 //   - node (i, j, k), 0 <= i <= nx, 0 <= j <= ny, 0 <= k <= nz:
 //     k*(ny+1)*(nx+1) + j*(nx+1) + i
 //   - cell (i, j, k), 0 <= i < nx, 0 <= j < ny, 0 <= k < nz:
-//     k*ny*nx + j*nx + i, corners (i,j,k), (i+1,j,k), (i+1,j+1,k), (i,j+1,k),
-//     then the same four at k+1
+//     k*ny*nx + j*nx + i, a hex of 8 corners (i,j,k), (i+1,j,k), (i+1,j+1,k),
+//     (i,j+1,k), then the same four at k+1 (the bottom (-z) quad
+//     counter-clockwise seen from +z, then the top), and 6 local faces
+//     ordered -x, +x, -y, +y, -z, +z, with the corners
+//     {0, 4, 7, 3}, {1, 2, 6, 5}, {0, 1, 5, 4}, {3, 7, 6, 2}, {0, 3, 2, 1},
+//     {4, 5, 6, 7}, each counter-clockwise seen from outside the cell
 //   - x-normal faces first, face (i, j, k) on x = x_i, i <= nx:
 //     k*ny*(nx+1) + j*(nx+1) + i
 //   - then y-normal faces, face (i, j, k) on y = y_j, j <= ny:
@@ -114,7 +188,8 @@ struct StructuredMeshSpec {
 // The polar mapping keeps this numbering, except on the axis (r = x_min = 0):
 // there the nodes (0, j, k) of one k are a single node, so the cells at i = 0
 // are triangular prisms (corners 0 and 3, and 4 and 7, are the same node) and
-// their x_min faces have zero area. Node (0, 0, k) keeps its id, the ids
+// their x_min faces have zero area (the cell and face node lists keep all 8
+// and 4 entries, repeats included). Node (0, 0, k) keeps its id, the ids
 // (0, j > 0, k) are dropped and the later nodes renumbered in the same order.
 // The axis node is on both radial planes, so walls there pin it in x and y.
 Mesh generate_structured_mesh(const StructuredMeshSpec& spec);
@@ -132,31 +207,30 @@ void apply_saltzman_skew(Mesh& m, const StructuredMeshSpec& spec);
 // (gathers, which threads can run node by node). Stored flat, like the
 // limiters' NodeNeighborhoods; built once per run.
 //   - Face corners: node p's entries are face_corners[face_offset[p] ..
-//     face_offset[p + 1]), each (cell c, local face l, face node n) with
-//     cell_nodes[c][kHexFaceNodes[l][n]] == p, packed as
-//     c * kFaceCornersPerCell + l * kNodesPerFace + n, in the order a loop
-//     over c, then l, then n visits them, so a gather adds them in the order
-//     a scatter over the cells does. A corner is on three faces, and on a
+//     face_offset[p + 1]), each a face corner e (Mesh) of a cell c, c in
+//     face_corner_cells at the same position, with
+//     cell_nodes[cell_face_corners[e]] == p, in the order a loop over c, then
+//     its face corners, visits them, so a gather adds them in the order a
+//     scatter over the cells does. A hex corner is on three faces, and on a
 //     polar axis prism two corners of one cell are the same node, so this is
-//     not one entry per (c, corner).
+//     not one entry per corner.
 //   - Corners: node p's entries are corners[corner_offset[p] ..
-//     corner_offset[p + 1]), each (cell c, local corner k) with
-//     cell_nodes[c][k] == p, packed as c * kNodesPerCell + k, in (c, k)
-//     order.
-//   - order: every node once, in the order a loop over c, then k first
-//     reaches it. A gather may visit the nodes in any order, its sums being
-//     per node; in this one, the cells it reads stay close together in
+//     corner_offset[p + 1]), each a corner g with cell_nodes[g] == p, in
+//     increasing order (a loop over c, then its corners).
+//   - order: every node once, in the order a loop over c, then its corners
+//     first reaches it. A gather may visit the nodes in any order, its sums
+//     being per node; in this one, the cells it reads stay close together in
 //     memory (the node numbering is by layers in z, so on a thin mesh
 //     consecutive nodes would take turns over the whole mesh's cells).
-inline constexpr int kFaceCornersPerCell = kFacesPerCell * kNodesPerFace;
 struct NodeCorners {
   std::vector<Index> face_offset;
   std::vector<Index> face_corners;
+  std::vector<Index> face_corner_cells;
   std::vector<Index> corner_offset;
   std::vector<Index> corners;
   std::vector<Index> order;
 };
-// Throws std::invalid_argument if the packed entries overflow Index.
+// Throws std::invalid_argument if a cell has more than kMaxCellNodes nodes.
 NodeCorners node_corners(const Mesh& m);
 
 // Nodal face area vectors S_pf n_pf of face f (Colaïtis, Guisset & Breil,
@@ -165,8 +239,11 @@ NodeCorners node_corners(const Mesh& m);
 //   S_pf n_pf = 1/3 [ sum_{tr in T(f,p)} S_tr n_tr
 //                     + 1/N_f sum_{tr in T(f)} S_tr n_tr ],
 // with N_f the number of face nodes; the entries sum to the face area vector.
-// Entry n belongs to node face_nodes[f][n]. Vectors point out of the owner
-// cell; the neighbor cell uses their negatives.
-std::array<Vec3, kNodesPerFace> face_area_vectors(const Mesh& m, Index f);
+// Entry n belongs to node face_nodes_of(f)[n], and out has room for N_f.
+// Vectors point out of the owner cell; the neighbor cell uses their
+// negatives.
+void face_area_vectors(const Mesh& m, Index f, Vec3* out);
+// The same, returned (allocates; for set-up code and tests).
+std::vector<Vec3> face_area_vectors(const Mesh& m, Index f);
 
 }  // namespace hydro::mesh

@@ -47,8 +47,10 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
 ## What it does today
 
 - Ideal-gas EOS
-- Structured hexahedral mesh (`nz = 1` is the "2D" thin-slab mode), with
-  nodal face-area vectors (paper Eq. 5)
+- Polyhedral mesh stored flat with offsets (CSR; Task 32), ready for the
+  hanging nodes of AMR, produced today by a structured hexahedral
+  generator (`nz = 1` is the "2D" thin-slab mode), with nodal face-area
+  vectors (paper Eq. 5) for faces of any node count
 - Saltzman's skewed mesh as an optional perturbation of the structured mesh
 - Polar mapping of the structured mesh (`"mesh": {"mapping": "polar"}`):
   x is the radius, y the angle in degrees, for quarter shells and quarter

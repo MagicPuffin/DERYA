@@ -10,10 +10,6 @@
 namespace hydro::lagrangian {
 
 using mesh::Index;
-using mesh::kFacesPerCell;
-using mesh::kHexFaceNodes;
-using mesh::kNodesPerCell;
-using mesh::kNodesPerFace;
 
 namespace {
 
@@ -56,8 +52,8 @@ constexpr double kMinJacobianTrace =
 
 // The error cell_thermo throws for cell c, which failed one of its checks.
 std::runtime_error thermo_failure(const HydroState& s,
-                                  const std::vector<CellFaceVectors>& faces, Index c) {
-  const double volume = cell_volume(s.mesh, c, faces[c]);
+                                  const FaceVectors& faces, Index c) {
+  const double volume = cell_volume(s.mesh, c, faces);
   if (!(volume > 0.0)) {
     return std::runtime_error("cell " + std::to_string(c) + " has non-positive volume " +
                               std::to_string(volume));
@@ -80,45 +76,58 @@ Vec3 tangential(Vec3 x, const bc::WallBasis& basis) {
 
 }  // namespace
 
-std::vector<CellFaceVectors> cell_face_vectors(const mesh::Mesh& m) {
-  std::vector<CellFaceVectors> result(m.num_cells());
+FaceVectors cell_face_vectors(const mesh::Mesh& m) {
+  // Each face's vectors once, in its node order, then each cell's copy.
+  std::vector<Vec3> per_face(m.face_nodes.size());
+#pragma omp parallel for schedule(static)
+  for (Index f = 0; f < m.num_faces(); ++f) {
+    mesh::face_area_vectors(m, f, per_face.data() + m.face_node_offset[f]);
+  }
+  FaceVectors result(m.num_face_corners());
 #pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      const Index f = m.cell_faces[c][l];
+    for (Index j = m.cell_face_offset[c]; j < m.cell_face_offset[c + 1]; ++j) {
+      const Index f = m.cell_faces[j];
       const double sign = m.face_owner[f] == c ? 1.0 : -1.0;
-      const auto vecs = mesh::face_area_vectors(m, f);
+      const mesh::IndexRange fn = m.face_nodes_of(f);
       // The face's node order is the owner's; match by node id.
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        const Index p = m.cell_nodes[c][kHexFaceNodes[l][n]];
-        int k = 0;
-        while (m.face_nodes[f][k] != p) ++k;
-        for (int d = 0; d < 3; ++d) result[c][l][n][d] = sign * vecs[k][d];
+      for (const Index e : m.cell_face_corners_of(j)) {
+        const Index p = m.cell_nodes[m.cell_face_corners[e]];
+        Index k = 0;
+        while (fn[k] != p) ++k;
+        const Vec3& v = per_face[m.face_node_offset[f] + k];
+        for (int d = 0; d < 3; ++d) result[e][d] = sign * v[d];
       }
     }
   }
   return result;
 }
 
-std::array<Vec3, kNodesPerCell> corner_vectors(const CellFaceVectors& s) {
-  std::array<Vec3, kNodesPerCell> result{};
-  for (int l = 0; l < kFacesPerCell; ++l) {
-    for (int n = 0; n < kNodesPerFace; ++n) {
-      Vec3& r = result[kHexFaceNodes[l][n]];
-      for (int d = 0; d < 3; ++d) r[d] += s[l][n][d];
-    }
+void corner_vectors(const mesh::Mesh& m, Index c, const FaceVectors& faces, Vec3* n) {
+  const Index first = m.cell_node_offset[c];
+  for (const Index g : m.corners(c)) n[g - first] = {0.0, 0.0, 0.0};
+  for (const Index e : m.face_corners(c)) {
+    Vec3& r = n[m.cell_face_corners[e] - first];
+    for (int d = 0; d < 3; ++d) r[d] += faces[e][d];
   }
-  return result;
 }
 
-double cell_volume(const mesh::Mesh& m, Index c, const CellFaceVectors& s) {
+std::vector<Vec3> corner_vectors(const mesh::Mesh& m, Index c, const FaceVectors& faces) {
+  std::vector<Vec3> n(m.corners(c).size());
+  corner_vectors(m, c, faces, n.data());
+  return n;
+}
+
+double cell_volume(const mesh::Mesh& m, Index c, const FaceVectors& faces) {
   // The corner vectors sum to zero, so positions may be taken relative to a
   // corner, which keeps round-off proportional to the cell size.
-  const auto corners = corner_vectors(s);
-  const Vec3 origin = node_position(m, m.cell_nodes[c][0]);
+  std::array<Vec3, mesh::kMaxCellNodes> corners;
+  corner_vectors(m, c, faces, corners.data());
+  const mesh::IndexRange nodes = m.cell_nodes_of(c);
+  const Vec3 origin = node_position(m, nodes[0]);
   double volume = 0.0;
-  for (int k = 1; k < kNodesPerCell; ++k) {
-    const Vec3 x = node_position(m, m.cell_nodes[c][k]);
+  for (Index k = 1; k < nodes.size(); ++k) {
+    const Vec3 x = node_position(m, nodes[k]);
     const Vec3 r = {x[0] - origin[0], x[1] - origin[1], x[2] - origin[2]};
     volume += dot(r, corners[k]);
   }
@@ -135,7 +144,7 @@ HydroState make_state(mesh::Mesh m, const std::vector<double>& density,
   s.mass.resize(m.num_cells());
   s.total_energy.resize(m.num_cells());
   for (Index c = 0; c < m.num_cells(); ++c) {
-    s.mass[c] = density[c] * cell_volume(m, c, faces[c]);
+    s.mass[c] = density[c] * cell_volume(m, c, faces);
     s.total_energy[c] =
         internal_energy[c] +
         0.5 * (vel_x[c] * vel_x[c] + vel_y[c] * vel_y[c] + vel_z[c] * vel_z[c]);
@@ -148,7 +157,7 @@ HydroState make_state(mesh::Mesh m, const std::vector<double>& density,
 }
 
 CellThermo cell_thermo(const HydroState& s,
-                       const std::vector<CellFaceVectors>& faces,
+                       const FaceVectors& faces,
                        const eos::EOS& eos) {
   const Index num_cells = s.mesh.num_cells();
   CellThermo t;
@@ -167,7 +176,7 @@ CellThermo cell_thermo(const HydroState& s,
   Index failed = num_cells;
 #pragma omp parallel for schedule(static) reduction(min : failed)
   for (Index c = 0; c < num_cells; ++c) {
-    const double volume = cell_volume(s.mesh, c, faces[c]);
+    const double volume = cell_volume(s.mesh, c, faces);
     if (!(volume > 0.0)) {
       failed = std::min(failed, c);
       continue;
@@ -197,94 +206,91 @@ CellThermo cell_thermo(const HydroState& s,
 }
 
 CornerState first_order_corners(const HydroState& s, const CellThermo& thermo) {
-  const Index num_cells = s.mesh.num_cells();
+  const mesh::Mesh& m = s.mesh;
   CornerState corners;
-  corners.pressure.resize(num_cells);
-  corners.velocity.resize(num_cells);
+  corners.pressure.resize(m.num_corners());
+  corners.velocity.resize(m.num_corners());
 #pragma omp parallel for schedule(static)
-  for (Index c = 0; c < num_cells; ++c) {
-    corners.pressure[c].fill(thermo.pressure[c]);
-    corners.velocity[c].fill(cell_velocity(s, c));
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    const Vec3 v = cell_velocity(s, c);
+    for (const Index g : m.corners(c)) {
+      corners.pressure[g] = thermo.pressure[c];
+      corners.velocity[g] = v;
+    }
   }
   return corners;
 }
 
-std::vector<CornerValues> corner_impedances(const HydroState& s,
-                                            const std::vector<CellFaceVectors>& faces,
-                                            const CellThermo& thermo,
-                                            const std::vector<Vec3>& node_velocity) {
+FaceCornerValues corner_impedances(const HydroState& s,
+                                   const FaceVectors& faces,
+                                   const CellThermo& thermo,
+                                   const std::vector<Vec3>& node_velocity) {
   return corner_impedances(s, faces, thermo, first_order_corners(s, thermo),
                            node_velocity);
 }
 
-std::vector<CornerValues> corner_impedances(const HydroState& s,
-                                            const std::vector<CellFaceVectors>& faces,
-                                            const CellThermo& thermo,
-                                            const CornerState& corners,
-                                            const std::vector<Vec3>& node_velocity) {
+FaceCornerValues corner_impedances(const HydroState& s,
+                                   const FaceVectors& faces,
+                                   const CellThermo& thermo,
+                                   const CornerState& corners,
+                                   const std::vector<Vec3>& node_velocity) {
   const mesh::Mesh& m = s.mesh;
-  std::vector<CornerValues> Z(m.num_cells());
+  FaceCornerValues Z(m.num_face_corners());
 #pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     const double rho = thermo.density[c];
     const double a = thermo.sound_speed[c];
     const double gamma = thermo.shock_coefficient[c];
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        const int corner = kHexFaceNodes[l][n];
-        const Vec3& v = corners.velocity[c][corner];
-        const Vec3& Vp = node_velocity[m.cell_nodes[c][corner]];
-        const Vec3& Sn = faces[c][l][n];
-        const double S = std::sqrt(dot(Sn, Sn));
-        const Vec3 dv = {Vp[0] - v[0], Vp[1] - v[1], Vp[2] - v[2]};
-        const double jump = S == 0.0 ? 0.0 : std::abs(dot(dv, Sn)) / S;
-        Z[c][l][n] = rho * (a + gamma * jump);
-      }
+    for (const Index e : m.face_corners(c)) {
+      const Index g = m.cell_face_corners[e];
+      const Vec3& v = corners.velocity[g];
+      const Vec3& Vp = node_velocity[m.cell_nodes[g]];
+      const Vec3& Sn = faces[e];
+      const double S = std::sqrt(dot(Sn, Sn));
+      const Vec3 dv = {Vp[0] - v[0], Vp[1] - v[1], Vp[2] - v[2]};
+      const double jump = S == 0.0 ? 0.0 : std::abs(dot(dv, Sn)) / S;
+      Z[e] = rho * (a + gamma * jump);
     }
   }
   return Z;
 }
 
 NodalSystem assemble_nodal_system(const HydroState& s,
-                                  const std::vector<CellFaceVectors>& faces,
+                                  const FaceVectors& faces,
                                   const CellThermo& thermo,
-                                  const std::vector<CornerValues>& impedance) {
+                                  const FaceCornerValues& impedance) {
   return assemble_nodal_system(s, faces, first_order_corners(s, thermo), impedance);
 }
 
 NodalSystem assemble_nodal_system(const HydroState& s,
-                                  const std::vector<CellFaceVectors>& faces,
+                                  const FaceVectors& faces,
                                   const CornerState& corners,
-                                  const std::vector<CornerValues>& impedance) {
+                                  const FaceCornerValues& impedance) {
   const mesh::Mesh& m = s.mesh;
   NodalSystem sys;
   sys.M.assign(m.num_nodes(), Mat3{});
   sys.B.assign(m.num_nodes(), Vec3{});
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        const int corner = kHexFaceNodes[l][n];
-        const double P = corners.pressure[c][corner];
-        const Vec3& v = corners.velocity[c][corner];
-        const Index p = m.cell_nodes[c][corner];
-        const double Z = impedance[c][l][n];
-        // With Sn = S_pf n_pf: S_pf (n x n) = (Sn x Sn) / S_pf.
-        const Vec3& Sn = faces[c][l][n];
-        const double S = std::sqrt(dot(Sn, Sn));
-        if (S == 0.0) continue;
-        const double vn = dot(Sn, v) / S;
-        for (int i = 0; i < 3; ++i) {
-          for (int j = 0; j < 3; ++j) sys.M[p][i][j] += Z * Sn[i] * Sn[j] / S;
-          sys.B[p][i] += (P + Z * vn) * Sn[i];
-        }
-      }
+  for (Index e = 0; e < m.num_face_corners(); ++e) {
+    const Index g = m.cell_face_corners[e];
+    const double P = corners.pressure[g];
+    const Vec3& v = corners.velocity[g];
+    const Index p = m.cell_nodes[g];
+    const double Z = impedance[e];
+    // With Sn = S_pf n_pf: S_pf (n x n) = (Sn x Sn) / S_pf.
+    const Vec3& Sn = faces[e];
+    const double S = std::sqrt(dot(Sn, Sn));
+    if (S == 0.0) continue;
+    const double vn = dot(Sn, v) / S;
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) sys.M[p][i][j] += Z * Sn[i] * Sn[j] / S;
+      sys.B[p][i] += (P + Z * vn) * Sn[i];
     }
   }
   return sys;
 }
 
 std::vector<Vec3> nodal_velocities(const HydroState& s,
-                                   const std::vector<CellFaceVectors>& faces,
+                                   const FaceVectors& faces,
                                    const CellThermo& thermo,
                                    const bc::BoundarySet& bcs,
                                    const StepTopology* topology) {
@@ -292,7 +298,7 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
 }
 
 std::vector<Vec3> nodal_velocities(const HydroState& s,
-                                   const std::vector<CellFaceVectors>& faces,
+                                   const FaceVectors& faces,
                                    const CellThermo& thermo,
                                    const CornerState& corners,
                                    const bc::BoundarySet& bcs,
@@ -316,7 +322,7 @@ NodalBoundary nodal_boundary(const mesh::Mesh& m, const bc::BoundarySet& bcs,
 }
 
 std::vector<Vec3> nodal_velocities(const HydroState& s,
-                                   const std::vector<CellFaceVectors>& faces,
+                                   const FaceVectors& faces,
                                    const CellThermo& thermo,
                                    const CornerState& corners,
                                    const NodalBoundary& boundary,
@@ -346,8 +352,7 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
     const Index p = nc.order[i];
     Vec3 sum{};
     for (Index e = nc.corner_offset[p]; e < nc.corner_offset[p + 1]; ++e) {
-      const Index c = nc.corners[e] / kNodesPerCell;
-      const Vec3& v = corners.velocity[c][nc.corners[e] % kNodesPerCell];
+      const Vec3& v = corners.velocity[nc.corners[e]];
       for (int d = 0; d < 3; ++d) sum[d] += v[d];
     }
     const int count = nc.corner_offset[p + 1] - nc.corner_offset[p];
@@ -369,20 +374,14 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
     double area;
     double normal_velocity;
   };
-  using CornerFaces =
-      std::array<std::array<CornerFace, kNodesPerFace>, kFacesPerCell>;
-  std::vector<CornerFaces> corner_faces(m.num_cells());
+  std::vector<CornerFace> corner_faces(m.num_face_corners());
 #pragma omp parallel for schedule(static)
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        const int corner = kHexFaceNodes[l][n];
-        const Vec3& Sn = faces[c][l][n];
-        CornerFace& f = corner_faces[c][l][n];
-        f.area = std::sqrt(dot(Sn, Sn));
-        f.normal_velocity = f.area == 0.0 ? 0.0 : dot(Sn, corners.velocity[c][corner]) / f.area;
-      }
-    }
+  for (Index e = 0; e < m.num_face_corners(); ++e) {
+    const Vec3& Sn = faces[e];
+    CornerFace& f = corner_faces[e];
+    f.area = std::sqrt(dot(Sn, Sn));
+    f.normal_velocity =
+        f.area == 0.0 ? 0.0 : dot(Sn, corners.velocity[m.cell_face_corners[e]]) / f.area;
   }
 
   // Kept across the iterations: the system M_p V_p = B_p at the current V
@@ -407,22 +406,21 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
       Vec3 b{};
       double flux = 0.0;
       const Vec3& Vp = V[p];
-      for (Index e = nc.face_offset[p]; e < nc.face_offset[p + 1]; ++e) {
-        const Index c = nc.face_corners[e] / mesh::kFaceCornersPerCell;
-        const int l = nc.face_corners[e] % mesh::kFaceCornersPerCell / kNodesPerFace;
-        const int n = nc.face_corners[e] % kNodesPerFace;
+      for (Index i_e = nc.face_offset[p]; i_e < nc.face_offset[p + 1]; ++i_e) {
+        const Index e = nc.face_corners[i_e];
+        const Index c = nc.face_corner_cells[i_e];
         const double rho = thermo.density[c];
         const double a = thermo.sound_speed[c];
         const double gamma = thermo.shock_coefficient[c];
-        const int corner = kHexFaceNodes[l][n];
-        const Vec3& v = corners.velocity[c][corner];
-        const Vec3& Sn = faces[c][l][n];
-        const CornerFace& f = corner_faces[c][l][n];
+        const Index corner = m.cell_face_corners[e];
+        const Vec3& v = corners.velocity[corner];
+        const Vec3& Sn = faces[e];
+        const CornerFace& f = corner_faces[e];
         const Vec3 dv = {Vp[0] - v[0], Vp[1] - v[1], Vp[2] - v[2]};
         const double sn = std::abs(dot(dv, Sn));
         const double jump = f.area == 0.0 ? 0.0 : sn / f.area;
         const double Z = rho * (a + gamma * jump);
-        const double P = corners.pressure[c][corner];
+        const double P = corners.pressure[corner];
         flux += f.area * std::abs(P) + Z * sn;
         // With Sn = S_pf n_pf: S_pf (n x n) = (Sn x Sn) / S_pf.
         if (f.area == 0.0) continue;
@@ -470,80 +468,72 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
                            std::to_string(kMaxNewtonIterations) + " iterations");
 }
 
-std::vector<CornerValues> nodal_pressures(const HydroState& s,
-                                          const std::vector<CellFaceVectors>& faces,
-                                          const CellThermo& thermo,
-                                          const std::vector<CornerValues>& impedance,
-                                          const std::vector<Vec3>& node_velocity) {
+FaceCornerValues nodal_pressures(const HydroState& s,
+                                 const FaceVectors& faces,
+                                 const CellThermo& thermo,
+                                 const FaceCornerValues& impedance,
+                                 const std::vector<Vec3>& node_velocity) {
   return nodal_pressures(s, faces, first_order_corners(s, thermo), impedance,
                          node_velocity);
 }
 
-std::vector<CornerValues> nodal_pressures(const HydroState& s,
-                                          const std::vector<CellFaceVectors>& faces,
-                                          const CornerState& corners,
-                                          const std::vector<CornerValues>& impedance,
-                                          const std::vector<Vec3>& node_velocity) {
+FaceCornerValues nodal_pressures(const HydroState& s,
+                                 const FaceVectors& faces,
+                                 const CornerState& corners,
+                                 const FaceCornerValues& impedance,
+                                 const std::vector<Vec3>& node_velocity) {
   const mesh::Mesh& m = s.mesh;
-  std::vector<CornerValues> P_cfp(m.num_cells());
+  FaceCornerValues P_cfp(m.num_face_corners());
 #pragma omp parallel for schedule(static)
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        const int corner = kHexFaceNodes[l][n];
-        const double P = corners.pressure[c][corner];
-        const Vec3& v = corners.velocity[c][corner];
-        const Vec3& Vp = node_velocity[m.cell_nodes[c][corner]];
-        const Vec3& Sn = faces[c][l][n];
-        const double S = std::sqrt(dot(Sn, Sn));
-        const Vec3 dv = {v[0] - Vp[0], v[1] - Vp[1], v[2] - Vp[2]};
-        P_cfp[c][l][n] = S == 0.0 ? P : P + impedance[c][l][n] * dot(dv, Sn) / S;
-      }
-    }
+  for (Index e = 0; e < m.num_face_corners(); ++e) {
+    const Index g = m.cell_face_corners[e];
+    const double P = corners.pressure[g];
+    const Vec3& v = corners.velocity[g];
+    const Vec3& Vp = node_velocity[m.cell_nodes[g]];
+    const Vec3& Sn = faces[e];
+    const double S = std::sqrt(dot(Sn, Sn));
+    const Vec3 dv = {v[0] - Vp[0], v[1] - Vp[1], v[2] - Vp[2]};
+    P_cfp[e] = S == 0.0 ? P : P + impedance[e] * dot(dv, Sn) / S;
   }
   return P_cfp;
 }
 
-std::vector<std::array<Vec3, kNodesPerCell>> corner_forces(
-    const HydroState& s, const std::vector<CellFaceVectors>& faces,
-    const CellThermo& thermo, const std::vector<CornerValues>& impedance,
-    const std::vector<Vec3>& node_velocity) {
+CornerVectors corner_forces(const HydroState& s, const FaceVectors& faces,
+                            const CellThermo& thermo, const FaceCornerValues& impedance,
+                            const std::vector<Vec3>& node_velocity) {
   return corner_forces(s, faces, first_order_corners(s, thermo), impedance,
                        node_velocity);
 }
 
-std::vector<std::array<Vec3, kNodesPerCell>> corner_forces(
-    const HydroState& s, const std::vector<CellFaceVectors>& faces,
-    const CornerState& corners, const std::vector<CornerValues>& impedance,
-    const std::vector<Vec3>& node_velocity) {
+CornerVectors corner_forces(const HydroState& s, const FaceVectors& faces,
+                            const CornerState& corners, const FaceCornerValues& impedance,
+                            const std::vector<Vec3>& node_velocity) {
   const mesh::Mesh& m = s.mesh;
   const auto P_cfp = nodal_pressures(s, faces, corners, impedance, node_velocity);
-  std::vector<std::array<Vec3, kNodesPerCell>> F(m.num_cells());
+  CornerVectors F(m.num_corners(), Vec3{});
 #pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        const int k = kHexFaceNodes[l][n];
-        const Vec3& Sn = faces[c][l][n];
-        for (int d = 0; d < 3; ++d) F[c][k][d] += P_cfp[c][l][n] * Sn[d];
-      }
+    for (const Index e : m.face_corners(c)) {
+      Vec3& f = F[m.cell_face_corners[e]];
+      const Vec3& Sn = faces[e];
+      for (int d = 0; d < 3; ++d) f[d] += P_cfp[e] * Sn[d];
     }
   }
   return F;
 }
 
 void update_cells(HydroState& s,
-                  const std::vector<std::array<Vec3, kNodesPerCell>>& forces,
+                  const CornerVectors& forces,
                   const std::vector<Vec3>& node_velocity, double dt) {
   const mesh::Mesh& m = s.mesh;
 #pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     Vec3 force = {0.0, 0.0, 0.0};
     double power = 0.0;
-    for (int k = 0; k < kNodesPerCell; ++k) {
-      const Vec3& F = forces[c][k];
+    for (const Index g : m.corners(c)) {
+      const Vec3& F = forces[g];
       for (int d = 0; d < 3; ++d) force[d] += F[d];
-      power += dot(F, node_velocity[m.cell_nodes[c][k]]);
+      power += dot(F, node_velocity[m.cell_nodes[g]]);
     }
     const double scale = dt / s.mass[c];
     s.vel_x[c] -= scale * force[0];

@@ -14,7 +14,7 @@ using hydro::bc::BoundarySet;
 using hydro::bc::BoundaryType;
 using hydro::bc::Mat3;
 using hydro::bc::pressure_boundary;
-using hydro::lagrangian::CornerValues;
+using hydro::lagrangian::FaceCornerValues;
 using hydro::lagrangian::Vec3;
 using hydro::lagrangian::barth_jespersen;
 using hydro::lagrangian::cell_centers;
@@ -22,9 +22,6 @@ using hydro::lagrangian::node_neighborhoods;
 using hydro::lagrangian::pressure_limiters;
 using hydro::lagrangian::velocity_limiters;
 using hydro::mesh::Index;
-using hydro::mesh::kFacesPerCell;
-using hydro::mesh::kHexFaceNodes;
-using hydro::mesh::kNodesPerFace;
 using hydro::mesh::Mesh;
 using hydro::mesh::StructuredMeshSpec;
 using hydro::mesh::generate_structured_mesh;
@@ -208,13 +205,9 @@ TEST_CASE("limiters: pressure-boundary nodal values bound a boundary cell's extr
   A[0][0] = 0.5;
   const std::vector<Mat3> grad_v(m.num_cells(), A);
 
-  std::vector<CornerValues> P_cfp(m.num_cells());
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        P_cfp[c][l][n] = p_of(m.node_x[m.cell_nodes[c][kHexFaceNodes[l][n]]]);
-      }
-    }
+  FaceCornerValues P_cfp(m.num_face_corners());
+  for (Index e = 0; e < m.num_face_corners(); ++e) {
+    P_cfp[e] = p_of(m.node_x[m.cell_nodes[m.cell_face_corners[e]]]);
   }
   std::vector<Vec3> V_p(m.num_nodes());
   for (Index p = 0; p < m.num_nodes(); ++p) V_p[p] = v_of(m.node_x[p]);
@@ -243,8 +236,9 @@ TEST_CASE("limiters: pressure-boundary nodal values bound a boundary cell's extr
 
   // Only the pressure faces' values count: an interior face's P_cfp far out
   // of range changes nothing, and an extremum stays an extremum.
-  std::vector<CornerValues> wild = P_cfp;
-  for (int n = 0; n < kNodesPerFace; ++n) wild[5][1][n] = 100.0;  // +x, interior
+  FaceCornerValues wild = P_cfp;
+  // Cell 5's +x face (local face 1), interior.
+  for (const Index e : m.cell_face_corners_of(m.cell_face_offset[5] + 1)) wild[e] = 100.0;
   CHECK(pressure_limiters(m, P, grad_p, wild, bcs) == chi_p);
   std::vector<double> bump = P;
   bump[5] = 10.0;  // interior cell (1, 1), a maximum of its neighbourhood

@@ -21,9 +21,11 @@ struct TimestepParams {
   double dt_max = std::numeric_limits<double>::infinity();
 };
 
-// lambda_c = V_c / (largest face area), the face area being the sum of its
-// nodal areas S_pf: the shortest edge of a box cell.
-double characteristic_length(const lagrangian::CellFaceVectors& faces, double volume);
+// lambda_c = V_c / (largest face area) of cell c, the face area being the
+// sum of its nodal areas S_pf (faces, lagrangian::cell_face_vectors): the
+// shortest edge of a box cell.
+double characteristic_length(const mesh::Mesh& m, mesh::Index c,
+                             const lagrangian::FaceVectors& faces, double volume);
 
 // Largest stable dt for the state s, given the nodal velocities of the step
 // just taken (dV_c/dt = sum_p n_cp . V_p, by the GCL) and its dt^n. Cells

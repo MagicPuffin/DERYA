@@ -27,8 +27,8 @@ struct CellGradients {
   std::vector<Mat3> velocity;
 };
 CellGradients cell_gradients(const mesh::Mesh& m,
-                             const std::vector<CellFaceVectors>& faces,
-                             const std::vector<CornerValues>& nodal_pressure,
+                             const FaceVectors& faces,
+                             const FaceCornerValues& nodal_pressure,
                              const std::vector<Vec3>& node_velocity);
 
 // Limited reconstruction at the cell's nodes (thesis Eq. 2.1, with the SP-V

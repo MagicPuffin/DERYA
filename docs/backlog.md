@@ -1570,7 +1570,7 @@ the disentangler), not available.
       run, and not changed after seeing results
 
 Tasks:
-- **Task 32 — Polyhedral `Mesh` (CSR)**, on the hand-rolled mesh: cell
+- **Task 32 — Polyhedral `Mesh` (CSR)** — ✅ DONE (below), on the hand-rolled mesh: cell
   to nodes, cell to faces and face to nodes as flat arrays with offsets,
   first 8 nodes of a cell its octant corners in p4est order; the hex
   constants removed from hydro, limiter, gradients, timestep, bc, io and
@@ -1625,3 +1625,32 @@ Tasks:
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
   check (v_z and the z layers at round-off) on the AMR runs; the report
   (`make_report.py`) extended with the v0.4 tables and figures
+
+## Task 32 — Polyhedral `Mesh` (CSR) — ✅ DONE
+Files: `src/mesh/mesh.{hpp,cpp}`, `src/hydro/*`, `src/timestep/*`,
+`src/bc/bc.{hpp,cpp}`, `src/io/{deck,dump}.cpp`, `src/app/driver.cpp`,
+`tests/unit/test_{mesh,hydro,gradients,limiter,timestep,driver}.cpp`,
+`docs/{decisions,NOTES,backlog}.md`, `README.md`. The test files changed
+with the interface (no test's expected value changed). Two test cases
+were added to `test_mesh.cpp`: the generator's CSR layout, and Eq. 5 on a
+triangle and a pentagon.
+- [x] `Mesh` as flat arrays with offsets: cell to nodes (corners g),
+      cell to faces (cell faces j), cell face to its corners (face
+      corners e), face to nodes. `kNodesPerCell`, `kFacesPerCell`,
+      `kNodesPerFace`, `kHexFaceNodes` and `kFaceCornersPerCell` removed.
+      `kNumSides` (6 domain sides) for `BoundarySet` and the deck, and
+      `kMaxCellNodes` (26) for per-cell stack buffers, checked by
+      `node_corners`. `CellFaceVectors`/`CornerValues` became the flat
+      `FaceVectors`/`FaceCornerValues`, and `CornerState` and the corner
+      forces became per corner. `face_area_vectors` works for any N_f
+      (tested on N_f = 3 and 5)
+- [x] `benchmark.py`: every dump bit-identical to Task 26's reference,
+      all 8 decks, 3 rounds, from the build without OpenMP and at 1, 2
+      and 4 threads (96 runs, all identical); ctest 128 green
+- [x] Speed measured against the previous commit, interleaved (outside
+      load ~1 core): order-2 decks 5-11% faster, first-order Sod/Noh
+      about even (noh_200_o1 at 2 threads 10% slower, 2 s; `NOTES.md`)
+- [x] **Deviation, flagged:** the generator's corners keep their order,
+      not p4est's. In p4est's order the dumps differ: four sums run over
+      a cell's corners in storage order. The forest will store p4est's
+      order. `decisions.md`, "Mesh layout", has the reasoning

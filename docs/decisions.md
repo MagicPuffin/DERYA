@@ -26,7 +26,8 @@ stop and report rather than deciding to override it.
   each `src/<module>/` is its own CMake target; a module linking against
   something it shouldn't is a build failure.
 - **Mesh is 3D-native from Task 2 onward** — hexahedral cells, `(i,j,k)`
-  indexing, `nz` defaults to 1. There is no separate 2D mesh implementation.
+  indexing, `nz` defaults to 1 (since Task 32 the `Mesh` itself is
+  polyhedral, CSR, and the structured generator one producer of it). There is no separate 2D mesh implementation.
   "2D" test setups (Sod, etc.) run as a thin extrusion (`nz=1`, later
   possibly `nz=2` for symmetry checks) with symmetry/periodic BCs on the two
   thin faces — this matches the reference paper's own approach exactly
@@ -687,6 +688,26 @@ stop and report rather than deciding to override it.
     bit-identity ends at the forest switch, not before. Eq. 5 is already
     written for N_f nodes. Padded fixed arrays (24 x 8) were rejected:
     4-6x the connectivity memory, and every loop still skips padding.
+    *Done in Task 32* (layout in `mesh.hpp`): flat corners g (a cell's
+    nodes), cell faces j and face corners e (a cell face's nodes, outward
+    from the cell, each naming its corner g), so per-corner and
+    per-face-corner data are flat arrays too (`FaceVectors`,
+    `FaceCornerValues`, `CornerState`, the corner forces). **One change
+    from the above: the hand-rolled generator keeps its own corner order**
+    (the bottom quad counter-clockwise, then the top), not p4est's. In
+    p4est's order (corners 2 and 3, 6 and 7 swapped) the dumps differ
+    (tried: Sod 200 at both orders). Four sums run over a cell's corners
+    in storage order: the volume (sum of r_k . n_cp), `update_cells`'
+    force and power, the node average x_c (and the dumps' centroids), and
+    `stable_dt`'s dV/dt. Eight terms added in another order round
+    differently. The solver never reads the corner order. In both
+    producers a cell's first 8 nodes are its octant corners, in the
+    producer's order: p4est's on the forest (Task 34), where the code that
+    needs octant geometry (Sec. 5.1's node placement) lives, and runs on
+    forest meshes only. Per-cell buffers are sized by
+    `mesh::kMaxCellNodes` = 26 (an octant with all 12 edges and 6 faces
+    hanging), checked by `node_corners`. Faces have no bound:
+    `face_area_vectors` works in the caller's array.
   - *The hand-rolled mesh (Luca)* stays as a second producer of `Mesh`
     next to the forest. It keeps the Task 26 reference dumps
     reproducible, and it keeps Guderley's merged axis nodes, which have

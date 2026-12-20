@@ -73,7 +73,7 @@ TEST_CASE("characteristic_length: volume over the largest face area", "[timestep
   const Mesh m = box_cell();
   const auto faces = cell_face_vectors(m);
   // V = 1, largest face 2 x 1: lambda = 0.5, the shortest edge.
-  CHECK_THAT(characteristic_length(faces[0], cell_volume(m, 0, faces[0])),
+  CHECK_THAT(characteristic_length(m, 0, faces, cell_volume(m, 0, faces)),
              WithinRel(0.5, 1e-14));
 }
 

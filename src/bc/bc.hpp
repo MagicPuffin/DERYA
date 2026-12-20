@@ -57,7 +57,7 @@ PressureLaw kidder_pressure(double p0, double t_focus, double gamma);
 
 // One boundary per domain side, indexed by mesh::Mesh::face_boundary
 // (-x, +x, -y, +y, -z, +z).
-using BoundarySet = std::array<Boundary, mesh::kFacesPerCell>;
+using BoundarySet = std::array<Boundary, mesh::kNumSides>;
 
 // The boundaries at time t: every Pressure side with a law gets pressure =
 // law(t) and no law; the other sides are copied. A step stage calls this

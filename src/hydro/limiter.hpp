@@ -42,13 +42,13 @@ std::vector<double> pressure_limiters(const mesh::Mesh& m,
 std::vector<double> pressure_limiters(const mesh::Mesh& m,
                                       const std::vector<double>& pressure,
                                       const std::vector<Vec3>& pressure_gradient,
-                                      const std::vector<CornerValues>& nodal_pressure,
+                                      const FaceCornerValues& nodal_pressure,
                                       const bc::BoundarySet& bcs);
 // The same over a given node_neighborhoods(m).
 std::vector<double> pressure_limiters(const mesh::Mesh& m,
                                       const std::vector<double>& pressure,
                                       const std::vector<Vec3>& pressure_gradient,
-                                      const std::vector<CornerValues>& nodal_pressure,
+                                      const FaceCornerValues& nodal_pressure,
                                       const bc::BoundarySet& bcs,
                                       const NodeNeighborhoods& neighborhoods);
 

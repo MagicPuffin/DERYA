@@ -9,7 +9,6 @@
 namespace hydro::io {
 
 using mesh::Index;
-using mesh::kNodesPerCell;
 
 void write_dump(const std::string& path, const lagrangian::HydroState& s,
                 const eos::EOS& eos, double t, long steps) {
@@ -19,12 +18,13 @@ void write_dump(const std::string& path, const lagrangian::HydroState& s,
   const auto n = static_cast<std::size_t>(m.num_cells());
   std::vector<double> cx(n), cy(n), cz(n), volume(n), eps(n);
   for (Index c = 0; c < m.num_cells(); ++c) {
-    for (const Index p : m.cell_nodes[c]) {
-      cx[c] += m.node_x[p] / kNodesPerCell;
-      cy[c] += m.node_y[p] / kNodesPerCell;
-      cz[c] += m.node_z[p] / kNodesPerCell;
+    const mesh::IndexRange nodes = m.cell_nodes_of(c);
+    for (const Index p : nodes) {
+      cx[c] += m.node_x[p] / nodes.size();
+      cy[c] += m.node_y[p] / nodes.size();
+      cz[c] += m.node_z[p] / nodes.size();
     }
-    volume[c] = lagrangian::cell_volume(m, c, faces[c]);
+    volume[c] = lagrangian::cell_volume(m, c, faces);
     eps[c] = s.total_energy[c] - 0.5 * (s.vel_x[c] * s.vel_x[c] + s.vel_y[c] * s.vel_y[c] +
                                         s.vel_z[c] * s.vel_z[c]);
   }

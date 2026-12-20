@@ -484,3 +484,58 @@ Unlike Task 29's table, 4 threads beat 2 here by 0-12% (8-12% on the 2D
 decks); one repeat, so within the ~5% noise for the small decks, but the
 same direction as Sedov 120 above. On a quiet machine 4 threads are the
 best count; under outside load, 2 (Task 29).
+
+## Task 32 — polyhedral `Mesh` (CSR) (2026-12-20)
+
+`mesh::Mesh` is CSR (corners g, cell faces j, face corners e, face nodes;
+`mesh.hpp`), and the hex constants are gone from hydro, limiter,
+gradients, timestep, bc, io and the driver. Only the structured generator
+still knows hexes (a private face table in `mesh.cpp`).
+
+**Bit-identity.** `benchmark.py`, all 8 decks, 3 rounds, each round the
+build without OpenMP (`build-serial`) and the OpenMP build at 1, 2 and 4
+threads: **all 96 dumps identical to Task 26's reference**, and so were
+the 48 baseline runs below. ctest green (128).
+
+**The corner order (a change from Task 31's plan).** With the generator's
+corners in p4est order (2 and 3, 6 and 7 swapped), Sod 200's dumps differ
+at both orders. The cell volume, `update_cells`, the node average x_c and
+the dumps' centroids, and `stable_dt`'s dV/dt each sum over a cell's
+corners in storage order. So the hand-rolled mesh keeps its own order, and
+p4est's order is the forest's (`decisions.md`, "Mesh layout").
+
+**Speed** (wall s, best of 3). The machine was not quiet: ~1 core of
+outside load (desktop processes, load 1-2 before each threaded run). So
+the baseline is the commit before this task (96add52), built in a scratch
+tree and run interleaved with the new build, round by round.
+
+| Deck | serial build | 1 thread | 96add52, 1 t | 2 threads | 96add52, 2 t | 4 threads | 1 t vs base | 2 t vs base |
+|---|---|---|---|---|---|---|---|---|
+| sod_200_o1 | 2.47 | 2.49 | 2.47 | 1.62 | 1.58 | 1.55 | 1.01 | 1.03 |
+| sod_200_o2 | 8.13 | 8.19 | 8.77 | 5.02 | 5.32 | 4.63 | 0.93 | 0.94 |
+| noh_200_o1 | 3.23 | 3.30 | 3.19 | 2.16 | 1.97 | 2.11 | 1.03 | 1.10 |
+| noh_200_o2 | 11.33 | 11.56 | 12.49 | 7.36 | 7.34 | 6.87 | 0.93 | 1.00 |
+| sedov_60_o2 | 175.17 | 174.53 | 185.69 | 92.58 | 100.48 | 84.65 | 0.94 | 0.92 |
+| kidder_20_o2 | 15.60 | 15.61 | 17.48 | 9.14 | 9.79 | 8.40 | 0.89 | 0.93 |
+| guderley_50_o2 (t = 0.6) | 12.86 | 12.81 | 14.01 | 7.15 | 7.89 | 6.38 | 0.91 | 0.91 |
+| taylor_green_80_o2 | 79.49 | 79.41 | 85.49 | 44.52 | 46.65 | 40.25 | 0.93 | 0.95 |
+
+The decks that matter (order 2, 2D) are 5-11% faster. `cell_face_vectors`
+now computes each face once (it used to compute an interior face once from
+each side) and copies it out. The flat arrays also drop the per-entry
+divisions of the old packed corner indices. On first-order Sod and Noh it
+is about even, within the ~5% noise of Task 26. The worst is noh_200_o1 at
+2 threads, 10% slower (2.16 s against 1.97). That is a 2 s run under
+outside load, and the same deck at 1 thread is 3% slower; recorded, not
+chased. The 4-thread column beats 2 threads here, unlike Task 29: the
+outside load leaves hyperthreads idle at different times, so it is not a
+comparable number.
+
+**Memory.** Peak RSS is unchanged on the benchmark (18-25 MB, the
+executable's floor). Estimated from the array sizes, per hex cell: the
+mesh gains `cell_face_corners` and its offsets (~120 B), and
+`NodeCorners` gains `face_corner_cells` (96 B). `cell_face_vectors`'
+per-face scratch (~290 B on a 2D slab) is freed before the nodal solve,
+whose arrays set the peak (Task 28). So roughly +220 B/cell on the ~2.6
+KB of Task 28, not measured: the benchmark meshes are too small to show
+it.

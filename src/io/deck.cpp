@@ -195,11 +195,11 @@ bc::Boundary parse_pressure_boundary(const json& b, const std::string& path, dou
 bc::BoundarySet parse_boundaries(const json& j, double gamma) {
   const std::string path = "boundaries";
   // Ordered like mesh::Mesh::face_boundary.
-  static constexpr std::array<const char*, mesh::kFacesPerCell> kSides = {
+  static constexpr std::array<const char*, mesh::kNumSides> kSides = {
       "x_min", "x_max", "y_min", "y_max", "z_min", "z_max"};
   object(j, path, {"x_min", "x_max", "y_min", "y_max", "z_min", "z_max"});
   bc::BoundarySet bcs;
-  for (int side = 0; side < mesh::kFacesPerCell; ++side) {
+  for (int side = 0; side < mesh::kNumSides; ++side) {
     const std::string key_path = path + "." + kSides[side];
     const json& b = required(j, path, kSides[side]);
     if (b.is_object()) {

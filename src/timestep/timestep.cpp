@@ -1,6 +1,7 @@
 #include "timestep.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
@@ -9,9 +10,6 @@
 namespace hydro::timestep {
 
 using mesh::Index;
-using mesh::kFacesPerCell;
-using mesh::kNodesPerCell;
-using mesh::kNodesPerFace;
 
 namespace {
 
@@ -24,11 +22,12 @@ double dot(const Vec3& a, const Vec3& b) {
 
 }  // namespace
 
-double characteristic_length(const lagrangian::CellFaceVectors& faces, double volume) {
+double characteristic_length(const mesh::Mesh& m, Index c, const lagrangian::FaceVectors& faces,
+                             double volume) {
   double largest = 0.0;
-  for (int l = 0; l < kFacesPerCell; ++l) {
+  for (Index j = m.cell_face_offset[c]; j < m.cell_face_offset[c + 1]; ++j) {
     double area = 0.0;
-    for (int n = 0; n < kNodesPerFace; ++n) area += std::sqrt(dot(faces[l][n], faces[l][n]));
+    for (const Index e : m.cell_face_corners_of(j)) area += std::sqrt(dot(faces[e], faces[e]));
     largest = std::max(largest, area);
   }
   return volume / largest;
@@ -43,16 +42,18 @@ double stable_dt(const lagrangian::HydroState& s, const eos::EOS& eos,
   double dt = std::min(params.max_growth * dt_prev, params.dt_max);
 #pragma omp parallel for schedule(static) reduction(min : dt)
   for (Index c = 0; c < m.num_cells(); ++c) {
-    const double volume = lagrangian::cell_volume(m, c, faces[c]);
+    const double volume = lagrangian::cell_volume(m, c, faces);
     const double a = thermo.sound_speed[c];
     if (a > 0.0) {
-      dt = std::min(dt, params.cfl * characteristic_length(faces[c], volume) / a);
+      dt = std::min(dt, params.cfl * characteristic_length(m, c, faces, volume) / a);
     }
     if (node_velocity.empty()) continue;
-    const auto n = lagrangian::corner_vectors(faces[c]);
+    std::array<Vec3, mesh::kMaxCellNodes> n;
+    lagrangian::corner_vectors(m, c, faces, n.data());
+    const mesh::IndexRange nodes = m.cell_nodes_of(c);
     double rate = 0.0, magnitude = 0.0;
-    for (int k = 0; k < kNodesPerCell; ++k) {
-      const double term = dot(n[k], node_velocity[m.cell_nodes[c][k]]);
+    for (Index k = 0; k < nodes.size(); ++k) {
+      const double term = dot(n[k], node_velocity[nodes[k]]);
       rate += term;
       magnitude += std::abs(term);
     }

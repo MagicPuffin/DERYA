@@ -10,12 +10,9 @@
 
 using Catch::Matchers::WithinAbs;
 using hydro::mesh::Index;
-using hydro::mesh::kFaceCornersPerCell;
-using hydro::mesh::kFacesPerCell;
-using hydro::mesh::kHexFaceNodes;
-using hydro::mesh::kNodesPerCell;
-using hydro::mesh::kNodesPerFace;
+using hydro::mesh::IndexRange;
 using hydro::mesh::kNoCell;
+using hydro::mesh::kNumSides;
 using hydro::mesh::Mesh;
 using hydro::mesh::MeshMapping;
 using hydro::mesh::StructuredMeshSpec;
@@ -26,14 +23,18 @@ using hydro::mesh::node_corners;
 
 namespace {
 
-using Quad = std::array<Index, kNodesPerFace>;
+using Nodes = std::vector<Index>;
+
+Nodes nodes_of(IndexRange r) { return Nodes(r.begin(), r.end()); }
 
 // True if b is a cyclic rotation of a.
-bool same_cycle(const Quad& a, const Quad& b) {
-  for (int s = 0; s < kNodesPerFace; ++s) {
+bool same_cycle(const Nodes& a, const Nodes& b) {
+  if (a.size() != b.size()) return false;
+  const std::size_t size = a.size();
+  for (std::size_t s = 0; s < size; ++s) {
     bool match = true;
-    for (int n = 0; n < kNodesPerFace; ++n) {
-      if (a[(n + s) % kNodesPerFace] != b[n]) match = false;
+    for (std::size_t n = 0; n < size; ++n) {
+      if (a[(n + s) % size] != b[n]) match = false;
     }
     if (match) return true;
   }
@@ -45,33 +46,51 @@ std::array<double, 3> node(const Mesh& m, Index n) {
 }
 
 // Structural invariants that must hold for any mesh, independent of numbering:
-//   - each cell's local face l, read through kHexFaceNodes, is face
-//     cell_faces[l] with the same orientation if the cell owns it and the
-//     reversed orientation if it is the neighbor;
+//   - the CSR offsets start at 0, never decrease, and end at their arrays'
+//     sizes; every cell face's face corners are corners of that cell;
+//   - each cell face j, read through its face corners, is face cell_faces[j]
+//     with the same orientation if the cell owns it and the reversed
+//     orientation if it is the neighbor;
 //   - geometrically, each face's right-hand normal points out of its owner
 //     (skipped for a zero-area face, the x_min faces on a polar axis).
+void check_offsets(const std::vector<Index>& offset, std::size_t entries) {
+  REQUIRE(!offset.empty());
+  CHECK(offset.front() == 0);
+  CHECK(std::is_sorted(offset.begin(), offset.end()));
+  CHECK(static_cast<std::size_t>(offset.back()) == entries);
+}
+
 void check_face_consistency(const Mesh& m) {
+  check_offsets(m.cell_node_offset, m.cell_nodes.size());
+  check_offsets(m.cell_face_offset, m.cell_faces.size());
+  check_offsets(m.cell_face_corner_offset, m.cell_face_corners.size());
+  check_offsets(m.face_node_offset, m.face_nodes.size());
+  CHECK(m.cell_face_corner_offset.size() == m.cell_faces.size() + 1);
   for (Index c = 0; c < m.num_cells(); ++c) {
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      INFO("cell " << c << ", local face " << l);
-      const Index f = m.cell_faces[c][l];
-      Quad local;
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        local[n] = m.cell_nodes[c][kHexFaceNodes[l][n]];
+    for (Index j = m.cell_face_offset[c]; j < m.cell_face_offset[c + 1]; ++j) {
+      INFO("cell " << c << ", cell face " << j);
+      const Index f = m.cell_faces[j];
+      Nodes local;
+      for (const Index e : m.cell_face_corners_of(j)) {
+        const Index g = m.cell_face_corners[e];
+        CHECK(g >= m.cell_node_offset[c]);
+        CHECK(g < m.cell_node_offset[c + 1]);
+        local.push_back(m.cell_nodes[g]);
       }
+      const Nodes face = nodes_of(m.face_nodes_of(f));
       if (m.face_owner[f] == c) {
-        CHECK(same_cycle(local, m.face_nodes[f]));
+        CHECK(same_cycle(local, face));
       } else {
         CHECK(m.face_neighbor[f] == c);
-        const Quad reversed = {local[3], local[2], local[1], local[0]};
-        CHECK(same_cycle(reversed, m.face_nodes[f]));
+        CHECK(same_cycle(Nodes(local.rbegin(), local.rend()), face));
       }
     }
   }
 
   for (Index f = 0; f < m.num_faces(); ++f) {
     INFO("face " << f);
-    const auto& fn = m.face_nodes[f];
+    const IndexRange fn = m.face_nodes_of(f);
+    REQUIRE(fn.size() == 4);
     const auto p0 = node(m, fn[0]), p1 = node(m, fn[1]);
     const auto p2 = node(m, fn[2]), p3 = node(m, fn[3]);
     // Normal from the diagonals: (p2 - p0) x (p3 - p1).
@@ -81,11 +100,11 @@ void check_face_consistency(const Mesh& m) {
                                           d1[2] * d2[0] - d1[0] * d2[2],
                                           d1[0] * d2[1] - d1[1] * d2[0]};
     std::array<double, 3> face_c{}, cell_c{};
-    for (int n = 0; n < kNodesPerFace; ++n) {
-      const auto p = node(m, fn[n]);
-      for (int d = 0; d < 3; ++d) face_c[d] += p[d] / kNodesPerFace;
+    for (const Index n : fn) {
+      const auto p = node(m, n);
+      for (int d = 0; d < 3; ++d) face_c[d] += p[d] / fn.size();
     }
-    for (Index n : m.cell_nodes[m.face_owner[f]]) {
+    for (Index n : m.cell_nodes_of(m.face_owner[f])) {
       const auto p = node(m, n);
       for (int d = 0; d < 3; ++d) cell_c[d] += p[d] / 8.0;
     }
@@ -99,7 +118,7 @@ void check_face_consistency(const Mesh& m) {
 // Area of cell c's bottom (-z) quad by the shoelace formula; on a mesh
 // extruded in z the cell's volume is this times its height.
 double bottom_area(const Mesh& m, Index c) {
-  const auto& cn = m.cell_nodes[c];
+  const IndexRange cn = m.cell_nodes_of(c);
   double area = 0.0;
   for (int a = 0; a < 4; ++a) {
     const Index p = cn[a], q = cn[(a + 1) % 4];
@@ -122,8 +141,7 @@ void check_closed_cells(const Mesh& m) {
   for (Index c = 0; c < m.num_cells(); ++c) {
     std::array<double, 3> sum{};
     double scale = 0.0;
-    for (int l = 0; l < kFacesPerCell; ++l) {
-      const Index f = m.cell_faces[c][l];
+    for (const Index f : m.cell_faces_of(c)) {
       const double sign = m.face_owner[f] == c ? 1.0 : -1.0;
       const auto v = face_vector(m, f);
       for (int d = 0; d < 3; ++d) {
@@ -155,11 +173,11 @@ TEST_CASE("generate_structured_mesh: 2x2x1 slab counts and cell 0 corners",
   CHECK(m.num_cells() == 4);
   CHECK(m.num_faces() == 20);
   REQUIRE(m.num_cells() >= 1);
-  CHECK(m.cell_nodes[0] == std::array<Index, 8>{0, 1, 4, 3, 9, 10, 13, 12});
+  CHECK(nodes_of(m.cell_nodes_of(0)) == Nodes{0, 1, 4, 3, 9, 10, 13, 12});
 
   REQUIRE(m.node_y.size() == 18);
   REQUIRE(m.node_z.size() == 18);
-  REQUIRE(m.cell_faces.size() == 4);
+  REQUIRE(m.cell_faces.size() == 4 * 6);
   REQUIRE(m.face_owner.size() == 20);
   REQUIRE(m.face_neighbor.size() == 20);
   check_face_consistency(m);
@@ -204,11 +222,12 @@ void check_vec(const Vec& actual, const Vec& expected) {
 void cell_closure_and_volume(const Mesh& m, Index c, Vec& closure, double& volume) {
   closure = {0.0, 0.0, 0.0};
   volume = 0.0;
-  for (Index f : m.cell_faces[c]) {
+  for (Index f : m.cell_faces_of(c)) {
     const double sign = m.face_owner[f] == c ? 1.0 : -1.0;
     const auto vecs = face_area_vectors(m, f);
-    for (int n = 0; n < kNodesPerFace; ++n) {
-      const auto x = node(m, m.face_nodes[f][n]);
+    const IndexRange fn = m.face_nodes_of(f);
+    for (Index n = 0; n < fn.size(); ++n) {
+      const auto x = node(m, fn[n]);
       for (int d = 0; d < 3; ++d) {
         closure[d] += sign * vecs[n][d];
         volume += sign * x[d] * vecs[n][d] / 3.0;
@@ -241,11 +260,12 @@ TEST_CASE("face_area_vectors: axis-aligned faces of a generated cell", "[mesh]")
       {0.0, 0.0, -0.5 / 4},    // -z: area dx*dy = 0.5
       {0.0, 0.0, +0.5 / 4},    // +z
   }};
-  for (int l = 0; l < kFacesPerCell; ++l) {
-    const Index f = m.cell_faces[c][l];
+  for (int l = 0; l < 6; ++l) {
+    const Index f = m.cell_faces_of(c)[l];
     REQUIRE(m.face_owner[f] == c);
     const auto vecs = face_area_vectors(m, f);
-    for (int n = 0; n < kNodesPerFace; ++n) {
+    REQUIRE(vecs.size() == 4);
+    for (int n = 0; n < 4; ++n) {
       INFO("local face " << l << ", face node " << n);
       check_vec(vecs[n], expected[l]);
     }
@@ -274,8 +294,8 @@ TEST_CASE("face_area_vectors: trapezoidal face weights nodes unequally", "[mesh]
   //   (0,0), (2,0): 1/3 (0.875 + 0.375) = 5/12
   //   (1,1), (0,1): 1/3 (0.625 + 0.375) = 1/3
   // (An even split would give 0.375 each.) The face normal is -z.
-  const Index f = m.cell_faces[0][4];  // local face -z, nodes {0, 2, 3, 1}
-  REQUIRE(m.face_nodes[f] == Quad{0, 2, 3, 1});
+  const Index f = m.cell_faces_of(0)[4];  // local face -z, nodes {0, 2, 3, 1}
+  REQUIRE(nodes_of(m.face_nodes_of(f)) == Nodes{0, 2, 3, 1});
   const auto vecs = face_area_vectors(m, f);
   check_vec(vecs[0], {0.0, 0.0, -5.0 / 12.0});  // node 0 (0,0,0)
   check_vec(vecs[1], {0.0, 0.0, -1.0 / 3.0});   // node 2 (0,1,0)
@@ -304,11 +324,11 @@ TEST_CASE("generate_structured_mesh: boundary faces tagged with their side",
   const Mesh m = generate_structured_mesh(spec);
   REQUIRE(m.face_boundary.size() == static_cast<std::size_t>(m.num_faces()));
 
-  // Side s is local face s of the owner (kHexFaceNodes order), so a boundary
-  // face's center lies on that side's plane.
-  const std::array<double, kFacesPerCell> plane = {
+  // Side s is local face s of the owner (the generator's hex face order), so
+  // a boundary face's center lies on that side's plane.
+  const std::array<double, kNumSides> plane = {
       spec.x_min, spec.x_max, spec.y_min, spec.y_max, spec.z_min, spec.z_max};
-  std::array<Index, kFacesPerCell> count{};
+  std::array<Index, kNumSides> count{};
   for (Index f = 0; f < m.num_faces(); ++f) {
     INFO("face " << f);
     const int side = m.face_boundary[f];
@@ -317,14 +337,14 @@ TEST_CASE("generate_structured_mesh: boundary faces tagged with their side",
       continue;
     }
     REQUIRE(side >= 0);
-    REQUIRE(side < kFacesPerCell);
+    REQUIRE(side < kNumSides);
     ++count[side];
-    CHECK(m.cell_faces[m.face_owner[f]][side] == f);
+    CHECK(m.cell_faces_of(m.face_owner[f])[side] == f);
     double center = 0.0;
-    for (Index n : m.face_nodes[f]) center += node(m, n)[side / 2] / kNodesPerFace;
+    for (Index n : m.face_nodes_of(f)) center += node(m, n)[side / 2] / 4;
     CHECK_THAT(center, WithinAbs(plane[side], 1e-14));
   }
-  CHECK(count == std::array<Index, kFacesPerCell>{4, 4, 6, 6, 6, 6});
+  CHECK(count == std::array<Index, kNumSides>{4, 4, 6, 6, 6, 6});
 }
 
 TEST_CASE("generate_structured_mesh: x_nodes grade the mesh in x", "[mesh]") {
@@ -334,8 +354,10 @@ TEST_CASE("generate_structured_mesh: x_nodes grade the mesh in x", "[mesh]") {
   const Mesh uniform = generate_structured_mesh(spec);
   spec.x_nodes = {0.0, 0.1, 0.5, 1.0};
   const Mesh m = generate_structured_mesh(spec);
+  CHECK(m.cell_node_offset == uniform.cell_node_offset);
   CHECK(m.cell_nodes == uniform.cell_nodes);
   CHECK(m.cell_faces == uniform.cell_faces);
+  CHECK(m.cell_face_corners == uniform.cell_face_corners);
   CHECK(m.face_nodes == uniform.face_nodes);
   CHECK(m.face_boundary == uniform.face_boundary);
   CHECK(m.node_y == uniform.node_y);
@@ -372,7 +394,7 @@ TEST_CASE("apply_saltzman_skew: the standard 100x10 Saltzman mesh", "[mesh]") {
   // and the areas add up to the unchanged domain.
   double total = 0.0;
   for (Index c = 0; c < m.num_cells(); ++c) {
-    const auto& cn = m.cell_nodes[c];
+    const IndexRange cn = m.cell_nodes_of(c);
     double area = 0.0;
     for (int a = 0; a < 4; ++a) {
       const Index p = cn[a], q = cn[(a + 1) % 4];
@@ -395,6 +417,7 @@ TEST_CASE("polar mapping: a quarter annulus", "[mesh]") {
   box.mapping = MeshMapping::Cartesian;
   const Mesh cartesian = generate_structured_mesh(box);
   CHECK(m.cell_nodes == cartesian.cell_nodes);
+  CHECK(m.cell_face_corners == cartesian.cell_face_corners);
   CHECK(m.face_nodes == cartesian.face_nodes);
   CHECK(m.face_boundary == cartesian.face_boundary);
   CHECK(m.node_z == cartesian.node_z);
@@ -458,7 +481,7 @@ TEST_CASE("polar mapping: r_min = 0 has one node per level on the axis", "[mesh]
   }
   for (Index k = 0; k < 2; ++k) {
     for (Index j = 0; j < 4; ++j) {
-      const auto& cn = m.cell_nodes[k * 12 + j * 3];
+      const IndexRange cn = m.cell_nodes_of(k * 12 + j * 3);
       INFO("axis cell j = " << j << ", k = " << k);
       CHECK(cn[0] == node(0, 0, k));
       CHECK(cn[3] == node(0, 0, k));
@@ -470,9 +493,7 @@ TEST_CASE("polar mapping: r_min = 0 has one node per level on the axis", "[mesh]
   }
   // Every node is in some cell.
   std::vector<int> uses(m.num_nodes(), 0);
-  for (const auto& cn : m.cell_nodes) {
-    for (const Index p : cn) ++uses[p];
-  }
+  for (const Index p : m.cell_nodes) ++uses[p];
   CHECK(std::count(uses.begin(), uses.end(), 0) == 0);
 
   // Zero area exactly on the axis faces, nowhere else.
@@ -514,41 +535,40 @@ TEST_CASE("polar mapping: rejected ranges", "[mesh]") {
 
 TEST_CASE("node_corners: each node's corners in the order of a loop over cells", "[mesh]") {
   // The entries a gather over node_corners must visit, from a scatter loop
-  // over c, then l, then n (face corners) or c, then k (corners).
+  // over c, then its face corners e (face corners) or its corners g.
   const auto check = [](const Mesh& m) {
-    std::vector<std::vector<Index>> faces(m.num_nodes()), corners(m.num_nodes());
+    std::vector<std::vector<Index>> faces(m.num_nodes()), cells(m.num_nodes()),
+        corners(m.num_nodes());
     for (Index c = 0; c < m.num_cells(); ++c) {
-      for (int l = 0; l < kFacesPerCell; ++l) {
-        for (int n = 0; n < kNodesPerFace; ++n) {
-          faces[m.cell_nodes[c][kHexFaceNodes[l][n]]].push_back(
-              c * kFaceCornersPerCell + l * kNodesPerFace + n);
-        }
+      for (const Index e : m.face_corners(c)) {
+        const Index p = m.cell_nodes[m.cell_face_corners[e]];
+        faces[p].push_back(e);
+        cells[p].push_back(c);
       }
-      for (int k = 0; k < kNodesPerCell; ++k) {
-        corners[m.cell_nodes[c][k]].push_back(c * kNodesPerCell + k);
-      }
+      for (const Index g : m.corners(c)) corners[m.cell_nodes[g]].push_back(g);
     }
     const auto nc = node_corners(m);
     REQUIRE(nc.face_offset.size() == static_cast<std::size_t>(m.num_nodes()) + 1);
     REQUIRE(nc.corner_offset.size() == static_cast<std::size_t>(m.num_nodes()) + 1);
     CHECK(nc.face_offset.front() == 0);
     CHECK(nc.corner_offset.front() == 0);
-    CHECK(nc.face_corners.size() == static_cast<std::size_t>(m.num_cells()) * kFaceCornersPerCell);
-    CHECK(nc.corners.size() == static_cast<std::size_t>(m.num_cells()) * kNodesPerCell);
+    CHECK(nc.face_corners.size() == static_cast<std::size_t>(m.num_face_corners()));
+    CHECK(nc.face_corner_cells.size() == static_cast<std::size_t>(m.num_face_corners()));
+    CHECK(nc.corners.size() == static_cast<std::size_t>(m.num_corners()));
     // order: each node once, first reached by the loop over cells.
     std::vector<Index> order;
     std::vector<bool> seen(m.num_nodes(), false);
-    for (const auto& cn : m.cell_nodes) {
-      for (const Index p : cn) {
-        if (!seen[p]) order.push_back(p);
-        seen[p] = true;
-      }
+    for (const Index p : m.cell_nodes) {
+      if (!seen[p]) order.push_back(p);
+      seen[p] = true;
     }
     CHECK(nc.order == order);
     for (Index p = 0; p < m.num_nodes(); ++p) {
       INFO("node " << p);
       CHECK(std::vector<Index>(nc.face_corners.begin() + nc.face_offset[p],
                                nc.face_corners.begin() + nc.face_offset[p + 1]) == faces[p]);
+      CHECK(std::vector<Index>(nc.face_corner_cells.begin() + nc.face_offset[p],
+                               nc.face_corner_cells.begin() + nc.face_offset[p + 1]) == cells[p]);
       CHECK(std::vector<Index>(nc.corners.begin() + nc.corner_offset[p],
                                nc.corners.begin() + nc.corner_offset[p + 1]) == corners[p]);
     }
@@ -576,5 +596,61 @@ TEST_CASE("node_corners: each node's corners in the order of a loop over cells",
                                   nc.corners.begin() + nc.corner_offset[1]);
     CHECK(axis == std::vector<Index>{0 * 8 + 0, 0 * 8 + 3, 3 * 8 + 0, 3 * 8 + 3,
                                      6 * 8 + 0, 6 * 8 + 3, 9 * 8 + 0, 9 * 8 + 3});
+  }
+}
+
+TEST_CASE("generate_structured_mesh: the CSR layout of a hex", "[mesh]") {
+  // Every cell has 8 corners and 6 faces of 4 face corners, contiguous; the
+  // local faces are -x, +x, -y, +y, -z, +z with the documented corners.
+  StructuredMeshSpec spec;
+  spec.nx = 3;
+  spec.ny = 2;
+  spec.nz = 2;
+  const Mesh m = generate_structured_mesh(spec);
+  CHECK(m.num_corners() == 8 * m.num_cells());
+  CHECK(m.num_face_corners() == 24 * m.num_cells());
+  const std::array<std::array<Index, 4>, 6> local_faces = {{
+      {0, 4, 7, 3}, {1, 2, 6, 5}, {0, 1, 5, 4}, {3, 7, 6, 2}, {0, 3, 2, 1}, {4, 5, 6, 7}}};
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    INFO("cell " << c);
+    CHECK(m.corners(c).first == 8 * c);
+    CHECK(m.corners(c).size() == 8);
+    CHECK(m.cell_faces_of(c).size() == 6);
+    CHECK(m.face_corners(c).first == 24 * c);
+    CHECK(m.face_corners(c).size() == 24);
+    for (int l = 0; l < 6; ++l) {
+      const Index j = m.cell_face_offset[c] + l;
+      REQUIRE(m.cell_face_corners_of(j).size() == 4);
+      for (int n = 0; n < 4; ++n) {
+        CHECK(m.cell_face_corners[m.cell_face_corners_of(j).first + n] ==
+              8 * c + local_faces[l][n]);
+      }
+    }
+  }
+  check_face_consistency(m);
+}
+
+TEST_CASE("face_area_vectors: a regular pentagon and a triangle", "[mesh]") {
+  // Faces of other than 4 nodes (Eq. 5 is written for N_f nodes): by
+  // symmetry each node of a regular polygon gets A / N_f along the normal,
+  // and the entries sum to the face area vector.
+  const double pi = std::acos(-1.0);
+  for (const int count : {3, 5}) {
+    INFO("N_f = " << count);
+    Mesh m;
+    for (int n = 0; n < count; ++n) {
+      m.node_x.push_back(std::cos(2.0 * pi * n / count));
+      m.node_y.push_back(std::sin(2.0 * pi * n / count));
+      m.node_z.push_back(0.0);
+      m.face_nodes.push_back(n);
+    }
+    m.face_node_offset.push_back(count);
+    m.face_owner.push_back(0);
+    m.face_neighbor.push_back(kNoCell);
+    m.face_boundary.push_back(hydro::mesh::kInteriorFace);
+    const double area = 0.5 * count * std::sin(2.0 * pi / count);
+    const auto vecs = face_area_vectors(m, 0);
+    REQUIRE(vecs.size() == static_cast<std::size_t>(count));
+    for (const auto& v : vecs) check_vec(v, {0.0, 0.0, area / count});
   }
 }

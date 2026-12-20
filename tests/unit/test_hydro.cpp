@@ -27,7 +27,7 @@ using hydro::bc::Mat3;
 using hydro::bc::at_time;
 using hydro::bc::pressure_boundary;
 using hydro::eos::IdealGasEOS;
-using hydro::lagrangian::CellFaceVectors;
+using hydro::lagrangian::FaceVectors;
 using hydro::lagrangian::CellGradients;
 using hydro::lagrangian::CellThermo;
 using hydro::lagrangian::CornerState;
@@ -60,10 +60,6 @@ using hydro::lagrangian::source_power;
 using hydro::lagrangian::update_cells;
 using hydro::lagrangian::velocity_limiters;
 using hydro::mesh::Index;
-using hydro::mesh::kFacesPerCell;
-using hydro::mesh::kHexFaceNodes;
-using hydro::mesh::kNodesPerCell;
-using hydro::mesh::kNodesPerFace;
 using hydro::mesh::Mesh;
 using hydro::mesh::StructuredMeshSpec;
 using hydro::mesh::generate_structured_mesh;
@@ -113,7 +109,7 @@ HydroState uniform_state(Mesh m, double rho, const Vec3& v, double eps) {
 double total_volume(const Mesh& m) {
   const auto faces = cell_face_vectors(m);
   double v = 0.0;
-  for (Index c = 0; c < m.num_cells(); ++c) v += cell_volume(m, c, faces[c]);
+  for (Index c = 0; c < m.num_cells(); ++c) v += cell_volume(m, c, faces);
   return v;
 }
 
@@ -178,7 +174,7 @@ CellGradients wavy_gradients(Index num_cells) {
 // The limited corner values of one second-order stage (decisions.md): a
 // first-order solve, Green gradients from its nodal values, SP-V with them.
 CornerState limited_corners(const HydroState& s,
-                            const std::vector<CellFaceVectors>& faces,
+                            const FaceVectors& faces,
                             const CellThermo& t, const BoundarySet& bcs) {
   const auto V = nodal_velocities(s, faces, t, bcs);
   const auto P = nodal_pressures(s, faces, t, corner_impedances(s, faces, t, V), V);
@@ -192,7 +188,7 @@ CornerState limited_corners(const HydroState& s,
 // the given corner values.
 std::vector<Vec3> corner_state_step(HydroState& s, const BoundarySet& bcs,
                                     const CornerState& corners,
-                                    const std::vector<CellFaceVectors>& faces,
+                                    const FaceVectors& faces,
                                     const CellThermo& t, double dt) {
   const auto V = nodal_velocities(s, faces, t, corners, bcs);
   const auto Z = corner_impedances(s, faces, t, corners, V);
@@ -211,15 +207,15 @@ TEST_CASE("cell_face_vectors: owner and neighbor see opposite vectors", "[hydro]
     for (Index c : {m.face_owner[f], m.face_neighbor[f]}) {
       if (c == hydro::mesh::kNoCell) continue;
       const double sign = c == m.face_owner[f] ? 1.0 : -1.0;
-      int l = 0;
-      while (m.cell_faces[c][l] != f) ++l;
-      for (int n = 0; n < kNodesPerFace; ++n) {
-        const Index p = m.cell_nodes[c][kHexFaceNodes[l][n]];
+      Index j = m.cell_face_offset[c];
+      while (m.cell_faces[j] != f) ++j;
+      const auto fn = m.face_nodes_of(f);
+      for (const Index e : m.cell_face_corners_of(j)) {
+        const Index p = m.cell_nodes[m.cell_face_corners[e]];
         int k = 0;
-        while (m.face_nodes[f][k] != p) ++k;
+        while (fn[k] != p) ++k;
         INFO("face " << f << ", cell " << c << ", node " << p);
-        check_vec(faces[c][l][n],
-                  {sign * vecs[k][0], sign * vecs[k][1], sign * vecs[k][2]}, 0.0);
+        check_vec(faces[e], {sign * vecs[k][0], sign * vecs[k][1], sign * vecs[k][2]}, 0.0);
       }
     }
   }
@@ -232,24 +228,25 @@ TEST_CASE("corner_vectors: closure and GCL (n_cp = dV_c/dx_p)", "[hydro]") {
   const auto faces = cell_face_vectors(m);
   const double h = 1e-5;
   for (Index c = 0; c < m.num_cells(); ++c) {
-    const auto corners = corner_vectors(faces[c]);
+    const auto corners = corner_vectors(m, c, faces);
+    REQUIRE(corners.size() == 8);
     Vec3 closure = {0.0, 0.0, 0.0};
     for (const Vec3& n : corners) {
       for (int d = 0; d < 3; ++d) closure[d] += n[d];
     }
     check_vec(closure, {0.0, 0.0, 0.0});
 
-    for (int k = 0; k < kNodesPerCell; ++k) {
-      const Index p = m.cell_nodes[c][k];
+    for (int k = 0; k < 8; ++k) {
+      const Index p = m.cell_nodes_of(c)[k];
       std::vector<double>* coord[3] = {&m.node_x, &m.node_y, &m.node_z};
       Vec3 grad;
       for (int d = 0; d < 3; ++d) {
         double& x = (*coord[d])[p];
         const double x0 = x;
         x = x0 + h;
-        const double v_plus = cell_volume(m, c, cell_face_vectors(m)[c]);
+        const double v_plus = cell_volume(m, c, cell_face_vectors(m));
         x = x0 - h;
-        const double v_minus = cell_volume(m, c, cell_face_vectors(m)[c]);
+        const double v_minus = cell_volume(m, c, cell_face_vectors(m));
         x = x0;
         grad[d] = (v_plus - v_minus) / (2.0 * h);
       }
@@ -273,20 +270,21 @@ TEST_CASE("cell_face_vectors: triangular prisms on a polar axis", "[hydro]") {
   const double h = 1e-6;
   for (Index c = 0; c < m.num_cells(); ++c) {
     INFO("cell " << c);
-    const auto corners = corner_vectors(cell_face_vectors(m)[c]);
+    const auto corners = corner_vectors(m, c, cell_face_vectors(m));
     Vec3 closure = {0.0, 0.0, 0.0};
     for (const Vec3& n : corners) {
       for (int d = 0; d < 3; ++d) closure[d] += n[d];
     }
     check_vec(closure, {0.0, 0.0, 0.0}, 1e-16);
     const double r0 = (c % 3) / 3.0, r1 = (c % 3 + 1) / 3.0;
-    CHECK_THAT(cell_volume(m, c, cell_face_vectors(m)[c]),
+    CHECK_THAT(cell_volume(m, c, cell_face_vectors(m)),
                WithinAbs(0.5 * (r1 * r1 - r0 * r0) * std::sin(pi / 8.0) * 0.05, 1e-16));
-    for (int k = 0; k < kNodesPerCell; ++k) {
-      const Index p = m.cell_nodes[c][k];
+    const auto cn = m.cell_nodes_of(c);
+    for (int k = 0; k < 8; ++k) {
+      const Index p = cn[k];
       Vec3 sum = {0.0, 0.0, 0.0};
-      for (int k2 = 0; k2 < kNodesPerCell; ++k2) {
-        if (m.cell_nodes[c][k2] != p) continue;
+      for (int k2 = 0; k2 < 8; ++k2) {
+        if (cn[k2] != p) continue;
         for (int d = 0; d < 3; ++d) sum[d] += corners[k2][d];
       }
       std::vector<double>* coord[3] = {&m.node_x, &m.node_y, &m.node_z};
@@ -295,9 +293,9 @@ TEST_CASE("cell_face_vectors: triangular prisms on a polar axis", "[hydro]") {
         double& x = (*coord[d])[p];
         const double x0 = x;
         x = x0 + h;
-        const double v_plus = cell_volume(m, c, cell_face_vectors(m)[c]);
+        const double v_plus = cell_volume(m, c, cell_face_vectors(m));
         x = x0 - h;
-        const double v_minus = cell_volume(m, c, cell_face_vectors(m)[c]);
+        const double v_minus = cell_volume(m, c, cell_face_vectors(m));
         x = x0;
         grad[d] = (v_plus - v_minus) / (2.0 * h);
       }
@@ -318,7 +316,7 @@ TEST_CASE("cell_volume: box cells and a non-planar cell", "[hydro]") {
   const Mesh box = generate_structured_mesh(spec);
   const auto box_faces = cell_face_vectors(box);
   for (Index c = 0; c < box.num_cells(); ++c) {
-    CHECK_THAT(cell_volume(box, c, box_faces[c]), WithinAbs(0.125, 1e-15));
+    CHECK_THAT(cell_volume(box, c, box_faces), WithinAbs(0.125, 1e-15));
   }
 
   // The prismatoid cell of test_mesh.cpp: [0,2]x[0,1]x[0,1] with bottom node 3
@@ -327,7 +325,7 @@ TEST_CASE("cell_volume: box cells and a non-planar cell", "[hydro]") {
   one.x_max = 2.0;
   Mesh m = generate_structured_mesh(one);
   m.node_x[3] = 1.0;
-  CHECK_THAT(cell_volume(m, 0, cell_face_vectors(m)[0]), WithinAbs(1.75, 1e-14));
+  CHECK_THAT(cell_volume(m, 0, cell_face_vectors(m)), WithinAbs(1.75, 1e-14));
 
   // The distorted mesh fills its box.
   CHECK_THAT(total_volume(distorted_mesh()), WithinAbs(1.5, 1e-13));
@@ -402,13 +400,11 @@ TEST_CASE("corner_impedances and assemble_nodal_system: hand-computed corner",
   const auto Z = corner_impedances(s, faces, t, V);
   const double rho = 1.5, a = t.sound_speed[0], P = t.pressure[0];
   const double Zx = rho * (a + 1.2 * dv), Z0 = rho * a;
-  for (int l = 0; l < kFacesPerCell; ++l) {
-    for (int n = 0; n < kNodesPerFace; ++n) {
-      INFO("face " << l << ", node " << n);
-      const bool at_1 = s.mesh.cell_nodes[0][kHexFaceNodes[l][n]] == 1;
-      const bool x_face = std::abs(faces[0][l][n][0]) > 0.0;
-      CHECK_THAT(Z[0][l][n], WithinRel(at_1 && x_face ? Zx : Z0, 1e-14));
-    }
+  for (const Index e : s.mesh.face_corners(0)) {
+    INFO("face corner " << e);
+    const bool at_1 = s.mesh.cell_nodes[s.mesh.cell_face_corners[e]] == 1;
+    const bool x_face = std::abs(faces[e][0]) > 0.0;
+    CHECK_THAT(Z[e], WithinRel(at_1 && x_face ? Zx : Z0, 1e-14));
   }
 
   const auto sys = assemble_nodal_system(s, faces, t, Z);
@@ -562,11 +558,11 @@ TEST_CASE("corner_forces: P_cfp = P_c when V_p = V_c", "[hydro]") {
   const std::vector<Vec3> V(s.mesh.num_nodes(), v);
   const auto F = corner_forces(s, faces, t, corner_impedances(s, faces, t, V), V);
   for (Index c = 0; c < s.mesh.num_cells(); ++c) {
-    const auto n = corner_vectors(faces[c]);
-    for (int k = 0; k < kNodesPerCell; ++k) {
+    const auto n = corner_vectors(s.mesh, c, faces);
+    for (int k = 0; k < 8; ++k) {
       INFO("cell " << c << ", corner " << k);
-      check_vec(F[c][k], {t.pressure[c] * n[k][0], t.pressure[c] * n[k][1],
-                          t.pressure[c] * n[k][2]});
+      check_vec(F[s.mesh.corners(c).first + k],
+                {t.pressure[c] * n[k][0], t.pressure[c] * n[k][1], t.pressure[c] * n[k][2]});
     }
   }
 }
@@ -681,7 +677,7 @@ TEST_CASE("lagrangian_step: Sod on a thin slab", "[hydro][integration]") {
   double l1 = 0.0;
   for (Index i = 0; i < nx; ++i) {
     // Column i, bottom row: corners 0 and 1 give the cell's x extent.
-    const auto& cn = s.mesh.cell_nodes[i];
+    const auto cn = s.mesh.cell_nodes_of(i);
     const double x0 = s.mesh.node_x[cn[0]], x1 = s.mesh.node_x[cn[1]];
     l1 += std::abs(t.density[i] - exact(0.5 * (x0 + x1))) * (x1 - x0);
   }
@@ -719,7 +715,7 @@ TEST_CASE("lagrangian_step: planar Noh with a cold gas", "[hydro][integration]")
   const CellThermo t = cell_thermo(s, faces, eos);
   double l1 = 0.0;
   for (Index c = 0; c < nx; ++c) {
-    const auto& cn = s.mesh.cell_nodes[c];
+    const auto cn = s.mesh.cell_nodes_of(c);
     const double x0 = s.mesh.node_x[cn[0]], x1 = s.mesh.node_x[cn[1]];
     const double xc = 0.5 * (x0 + x1);
     const double eps = s.total_energy[c] - 0.5 * s.vel_x[c] * s.vel_x[c];
@@ -756,11 +752,12 @@ TEST_CASE("reconstructed_corners: limited linear extrapolation to the nodes",
   g.pressure = {{1.0, 2.0, 4.0}};  // . (x_p - x_c) = -/+3
   g.velocity = {Mat3{{{1.0, 0.0, 0.0}, {0.0, 2.0, 0.0}, {0.0, 0.0, 4.0}}}};
   const CornerState r = reconstructed_corners(s, t, g, {0.5}, {0.25});
-  REQUIRE(s.mesh.cell_nodes[0][0] == 0);
-  CHECK_THAT(r.pressure[0][0], WithinAbs(1.0 - 1.5, 1e-15));
-  CHECK_THAT(r.pressure[0][6], WithinAbs(1.0 + 1.5, 1e-15));
-  check_vec(r.velocity[0][0], {0.1 - 0.25, 0.2 - 0.25, 0.3 - 0.25}, 1e-15);
-  check_vec(r.velocity[0][6], {0.1 + 0.25, 0.2 + 0.25, 0.3 + 0.25}, 1e-15);
+  // One cell: corner g is local corner g.
+  REQUIRE(s.mesh.cell_nodes[0] == 0);
+  CHECK_THAT(r.pressure[0], WithinAbs(1.0 - 1.5, 1e-15));
+  CHECK_THAT(r.pressure[6], WithinAbs(1.0 + 1.5, 1e-15));
+  check_vec(r.velocity[0], {0.1 - 0.25, 0.2 - 0.25, 0.3 - 0.25}, 1e-15);
+  check_vec(r.velocity[6], {0.1 + 0.25, 0.2 + 0.25, 0.3 + 0.25}, 1e-15);
 
   // Zero factors or zero gradients give the first-order corners exactly.
   const CornerState first = first_order_corners(s, t);
@@ -785,23 +782,21 @@ TEST_CASE("second-order solve: P_cfp = P~_c(x_p) when V_p = V~_c(x_p)", "[hydro]
   const CellThermo t = cell_thermo(s, faces, eos);
   const CornerState r = reconstructed_corners(s, t, wavy_gradients(1), {1.0}, {1.0});
   std::vector<Vec3> V(s.mesh.num_nodes());
-  for (int k = 0; k < kNodesPerCell; ++k) V[s.mesh.cell_nodes[0][k]] = r.velocity[0][k];
+  for (int k = 0; k < 8; ++k) V[s.mesh.cell_nodes[k]] = r.velocity[k];
 
   const auto Z = corner_impedances(s, faces, t, r, V);
   const double rho_a = t.density[0] * t.sound_speed[0];
-  for (int l = 0; l < kFacesPerCell; ++l) {
-    for (int n = 0; n < kNodesPerFace; ++n) CHECK_THAT(Z[0][l][n], WithinRel(rho_a, 1e-14));
-  }
+  for (const double z : Z) CHECK_THAT(z, WithinRel(rho_a, 1e-14));
   const auto F = corner_forces(s, faces, r, Z, V);
-  const auto n = corner_vectors(faces[0]);
-  for (int k = 0; k < kNodesPerCell; ++k) {
+  const auto n = corner_vectors(s.mesh, 0, faces);
+  for (int k = 0; k < 8; ++k) {
     INFO("corner " << k);
-    const double P = r.pressure[0][k];
-    check_vec(F[0][k], {P * n[k][0], P * n[k][1], P * n[k][2]}, 1e-14);
+    const double P = r.pressure[k];
+    check_vec(F[k], {P * n[k][0], P * n[k][1], P * n[k][2]}, 1e-14);
   }
   // The first-order jump, against V_c, is not zero at these V_p.
   const auto Z1 = corner_impedances(s, faces, t, V);
-  CHECK(Z1[0][0][0] > rho_a * (1.0 + 1e-3));
+  CHECK(Z1[0] > rho_a * (1.0 + 1e-3));
 }
 
 TEST_CASE("second-order solve: first-order corners reproduce first order exactly",
@@ -890,12 +885,10 @@ TEST_CASE("second-order solve: closed box conserves mass, volume and energy",
         const auto F = corner_forces(s, faces, r, corner_impedances(s, faces, t, r, V), V);
         std::vector<Vec3> sum(s.mesh.num_nodes(), Vec3{});
         double scale = 0.0;
-        for (Index c = 0; c < nc; ++c) {
-          for (int k = 0; k < kNodesPerCell; ++k) {
-            for (int d = 0; d < 3; ++d) {
-              sum[s.mesh.cell_nodes[c][k]][d] += F[c][k][d];
-              scale = std::max(scale, std::abs(F[c][k][d]));
-            }
+        for (Index g = 0; g < s.mesh.num_corners(); ++g) {
+          for (int d = 0; d < 3; ++d) {
+            sum[s.mesh.cell_nodes[g]][d] += F[g][d];
+            scale = std::max(scale, std::abs(F[g][d]));
           }
         }
         for (Index p = 0; p < s.mesh.num_nodes(); ++p) {
@@ -959,12 +952,12 @@ TEST_CASE("predictor_corrector_step: thesis Eqs. 2.45-2.49", "[hydro]") {
       INFO("cell " << c);
       Vec3 force = {0.0, 0.0, 0.0};
       double work = 0.0;
-      for (int k = 0; k < kNodesPerCell; ++k) {
-        const Index p = s0.mesh.cell_nodes[c][k];
+      for (const Index g : s0.mesh.corners(c)) {
+        const Index p = s0.mesh.cell_nodes[g];
         for (int d = 0; d < 3; ++d) {
-          force[d] += 0.5 * (f0.forces[c][k][d] + f1.forces[c][k][d]);
-          work += 0.5 * (f0.forces[c][k][d] * f0.node_velocity[p][d] +
-                         f1.forces[c][k][d] * f1.node_velocity[p][d]);
+          force[d] += 0.5 * (f0.forces[g][d] + f1.forces[g][d]);
+          work += 0.5 * (f0.forces[g][d] * f0.node_velocity[p][d] +
+                         f1.forces[g][d] * f1.node_velocity[p][d]);
         }
       }
       const double scale = dt / s0.mass[c];
@@ -1022,13 +1015,11 @@ TEST_CASE("predictor_corrector_step: closed box conserves mass, momentum, energy
       const StageFluxes f1 = second_order_fluxes(predicted, kClosedBox, eos, limiter);
       Vec3 impulse = {0.0, 0.0, 0.0};
       double scale = 0.0;
-      for (Index c = 0; c < s.mesh.num_cells(); ++c) {
-        for (int k = 0; k < kNodesPerCell; ++k) {
-          if (walls[s.mesh.cell_nodes[c][k]].empty()) continue;
-          for (int d = 0; d < 3; ++d) {
-            impulse[d] -= 0.5 * dt * (f0.forces[c][k][d] + f1.forces[c][k][d]);
-            scale = std::max(scale, dt * std::abs(f0.forces[c][k][d]));
-          }
+      for (Index g = 0; g < s.mesh.num_corners(); ++g) {
+        if (walls[s.mesh.cell_nodes[g]].empty()) continue;
+        for (int d = 0; d < 3; ++d) {
+          impulse[d] -= 0.5 * dt * (f0.forces[g][d] + f1.forces[g][d]);
+          scale = std::max(scale, dt * std::abs(f0.forces[g][d]));
         }
       }
       const Vec3 p0 = total_momentum(s);

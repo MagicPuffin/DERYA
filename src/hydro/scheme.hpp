@@ -40,13 +40,13 @@ StepTopology step_topology(const mesh::Mesh& m, const Scheme& scheme);
 
 // V_c S(x_c) per cell at the current geometry.
 std::vector<double> source_power(const HydroState& s,
-                                 const std::vector<CellFaceVectors>& faces,
+                                 const FaceVectors& faces,
                                  const EnergySource& source);
 
 // Forward Euler on the source alone: E_c += dt power_c / m_c.
 void apply_source(HydroState& s, const std::vector<double>& power, double dt);
 
-// Nodal velocities V_p and corner forces F_cp (per cell and local corner) of
+// Nodal velocities V_p and corner forces F_cp (per corner, mesh::Mesh) of
 // one second-order stage at the state s: a first-order nodal solve, Green
 // gradients from its P_cfp and V_p, the limiter, the second-order nodal
 // solve on the reconstructed corner values, and the corner forces with Z at
@@ -59,7 +59,7 @@ void apply_source(HydroState& s, const std::vector<double>& power, double dt);
 // what the stage needs is built here.
 struct StageFluxes {
   std::vector<Vec3> node_velocity;
-  std::vector<std::array<Vec3, mesh::kNodesPerCell>> forces;
+  CornerVectors forces;
   std::vector<double> source_power;
 };
 StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,

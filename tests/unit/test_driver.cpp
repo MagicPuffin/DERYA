@@ -463,9 +463,9 @@ TEST_CASE("run: a uniform state at rest stays at rest on a polar mesh", "[app]")
       const auto faces = hydro::lagrangian::cell_face_vectors(m);
       const auto faces0 = hydro::lagrangian::cell_face_vectors(s0.mesh);
       for (Index c = 0; c < m.num_cells(); ++c) {
-        const double v = hydro::lagrangian::cell_volume(m, c, faces[c]);
+        const double v = hydro::lagrangian::cell_volume(m, c, faces);
         CHECK(v > 0.0);
-        CHECK_THAT(v, WithinRel(hydro::lagrangian::cell_volume(s0.mesh, c, faces0[c]), 1e-12));
+        CHECK_THAT(v, WithinRel(hydro::lagrangian::cell_volume(s0.mesh, c, faces0), 1e-12));
       }
     }
   }
@@ -700,7 +700,7 @@ TEST_CASE("initial_state: the Kidder profile at the cell centroids", "[app]") {
     INFO("cell " << c);
     const double rho =
         hydro::app::kidder_density(*deck.kidder, 2.0, std::hypot(centers[c][0], centers[c][1]));
-    CHECK_THAT(s.mass[c] / hydro::lagrangian::cell_volume(s.mesh, c, faces[c]),
+    CHECK_THAT(s.mass[c] / hydro::lagrangian::cell_volume(s.mesh, c, faces),
                WithinRel(rho, 1e-14));
     CHECK(s.vel_x[c] == 0.0);
     CHECK(s.vel_y[c] == 0.0);
@@ -864,7 +864,7 @@ TEST_CASE("initial_state: the radial profile at the cell centroids", "[app]") {
     // one-sided: the sample at 1 below it, the one at 2 above.
     const double rho = r <= 1.0 ? 1.0 + r : (r < 1.5 ? 2.0 : 3.0);
     const double u = r <= 1.0 ? -r : (r < 1.5 ? -1.0 : -2.0);
-    CHECK_THAT(s.mass[c] / hydro::lagrangian::cell_volume(s.mesh, c, faces[c]),
+    CHECK_THAT(s.mass[c] / hydro::lagrangian::cell_volume(s.mesh, c, faces),
                WithinRel(rho, 1e-14));
     // Radial: V = u (x, y) / r.
     CHECK_THAT(s.vel_x[c], WithinAbs(u * x / r, 1e-15));
@@ -1960,7 +1960,7 @@ std::array<double, 3> taylor_green_errors(const Deck& deck, const HydroState& s)
   const auto centers = cell_centers(s.mesh);
   double volume = 0.0, l1 = 0.0, l2 = 0.0, linf = 0.0;
   for (Index c = 0; c < s.mesh.num_cells(); ++c) {
-    const double v = cell_volume(s.mesh, c, faces[c]);
+    const double v = cell_volume(s.mesh, c, faces);
     const double dp = std::abs(thermo.pressure[c] -
                                hydro::app::taylor_green_pressure(*deck.taylor_green, centers[c]));
     volume += v;
@@ -2060,7 +2060,7 @@ std::vector<double> family_errors(const std::string& problem, const std::vector<
     std::vector<double> x, volume, rho;
     for (Index c = 0; c < r.state.mesh.num_cells(); ++c) {
       x.push_back(centers[c][0]);
-      volume.push_back(hydro::lagrangian::cell_volume(r.state.mesh, c, faces[c]));
+      volume.push_back(hydro::lagrangian::cell_volume(r.state.mesh, c, faces));
       rho.push_back(r.state.mass[c] / volume.back());
     }
     dump["cells"] = {{"centroid_x", x}, {"volume", volume}, {"density", rho}};

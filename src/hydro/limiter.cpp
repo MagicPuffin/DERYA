@@ -9,11 +9,21 @@
 namespace hydro::lagrangian {
 
 using mesh::Index;
-using mesh::kFacesPerCell;
-using mesh::kHexFaceNodes;
-using mesh::kNodesPerCell;
 
 namespace {
+
+// gamma_j of barth_jespersen for one extrapolated value b, from the range
+// [lo, hi] of the control values.
+double barth_jespersen_factor(double lo, double hi, double b, double reference) {
+  const double db = b - reference;
+  double gamma = 1.0;
+  if (db > 0.0) {
+    gamma = std::min((hi - reference) / db, 1.0);
+  } else if (db < 0.0) {
+    gamma = std::min((lo - reference) / db, 1.0);
+  }
+  return gamma;
+}
 
 // barth_jespersen from the range [lo, hi] of the control values.
 template <class Values>
@@ -21,14 +31,7 @@ double barth_jespersen_range(double lo, double hi, const Values& extrapolated,
                              double reference) {
   double chi = 1.0;
   for (const double b : extrapolated) {
-    const double db = b - reference;
-    double gamma = 1.0;
-    if (db > 0.0) {
-      gamma = std::min((hi - reference) / db, 1.0);
-    } else if (db < 0.0) {
-      gamma = std::min((lo - reference) / db, 1.0);
-    }
-    chi = std::min(chi, gamma);
+    chi = std::min(chi, barth_jespersen_factor(lo, hi, b, reference));
   }
   return chi;
 }
@@ -60,13 +63,13 @@ NodeNeighborhoods node_neighborhoods(const mesh::Mesh& m) {
   // The cells at each node, flat, in increasing order.
   std::vector<Index> node_offset(m.num_nodes() + 1, 0);
   for (Index c = 0; c < m.num_cells(); ++c) {
-    for (const Index p : m.cell_nodes[c]) ++node_offset[p + 1];
+    for (const Index p : m.cell_nodes_of(c)) ++node_offset[p + 1];
   }
   for (Index p = 0; p < m.num_nodes(); ++p) node_offset[p + 1] += node_offset[p];
   std::vector<Index> node_cells(node_offset.back());
   std::vector<Index> next(node_offset.begin(), node_offset.end() - 1);
   for (Index c = 0; c < m.num_cells(); ++c) {
-    for (const Index p : m.cell_nodes[c]) node_cells[next[p]++] = c;
+    for (const Index p : m.cell_nodes_of(c)) node_cells[next[p]++] = c;
   }
   NodeNeighborhoods nbr;
   nbr.offset.reserve(m.num_cells() + 1);
@@ -74,7 +77,7 @@ NodeNeighborhoods node_neighborhoods(const mesh::Mesh& m) {
   std::vector<Index> around;
   for (Index c = 0; c < m.num_cells(); ++c) {
     around.clear();
-    for (const Index p : m.cell_nodes[c]) {
+    for (const Index p : m.cell_nodes_of(c)) {
       around.insert(around.end(), node_cells.begin() + node_offset[p],
                     node_cells.begin() + node_offset[p + 1]);
     }
@@ -88,15 +91,9 @@ NodeNeighborhoods node_neighborhoods(const mesh::Mesh& m) {
 
 namespace {
 
-// Offsets x_p - x_c of cell c's nodes from its reconstruction point.
-std::array<Vec3, kNodesPerCell> node_offsets(const mesh::Mesh& m, Index c,
-                                             const Vec3& xc) {
-  std::array<Vec3, kNodesPerCell> r;
-  for (int k = 0; k < kNodesPerCell; ++k) {
-    const Index p = m.cell_nodes[c][k];
-    r[k] = {m.node_x[p] - xc[0], m.node_y[p] - xc[1], m.node_z[p] - xc[2]};
-  }
-  return r;
+// Offset x_p - x_c of node p from a cell's reconstruction point.
+Vec3 node_offset(const mesh::Mesh& m, Index p, const Vec3& xc) {
+  return {m.node_x[p] - xc[0], m.node_y[p] - xc[1], m.node_z[p] - xc[2]};
 }
 
 double dot(const Vec3& a, const Vec3& b) {
@@ -120,9 +117,9 @@ Vec3 unit(const Vec3& a) {
   return {a[0] / n, a[1] / n, a[2] / n};
 }
 
-// Whether local face l of cell c is on a prescribed-pressure boundary.
-bool pressure_face(const mesh::Mesh& m, const bc::BoundarySet& bcs, Index c, int l) {
-  const int side = m.face_boundary[m.cell_faces[c][l]];
+// Whether cell face j (mesh::Mesh) is on a prescribed-pressure boundary.
+bool pressure_face(const mesh::Mesh& m, const bc::BoundarySet& bcs, Index j) {
+  const int side = m.face_boundary[m.cell_faces[j]];
   return side != mesh::kInteriorFace && bcs[side].type == bc::BoundaryType::Pressure;
 }
 
@@ -131,7 +128,7 @@ bool pressure_face(const mesh::Mesh& m, const bc::BoundarySet& bcs, Index c, int
 std::vector<double> limit_pressure(const mesh::Mesh& m,
                                    const std::vector<double>& pressure,
                                    const std::vector<Vec3>& pressure_gradient,
-                                   const std::vector<CornerValues>* nodal_pressure,
+                                   const FaceCornerValues* nodal_pressure,
                                    const bc::BoundarySet* bcs,
                                    const NodeNeighborhoods& nbr) {
   const auto xc = cell_centers(m);
@@ -142,17 +139,19 @@ std::vector<double> limit_pressure(const mesh::Mesh& m,
     ControlRange controls(pressure[*nbr[c].begin()]);
     for (const Index d : nbr[c]) controls.add(pressure[d]);
     if (nodal_pressure) {
-      for (int l = 0; l < kFacesPerCell; ++l) {
-        if (!pressure_face(m, *bcs, c, l)) continue;
-        for (const double P : (*nodal_pressure)[c][l]) controls.add(P);
+      for (Index j = m.cell_face_offset[c]; j < m.cell_face_offset[c + 1]; ++j) {
+        if (!pressure_face(m, *bcs, j)) continue;
+        for (const Index e : m.cell_face_corners_of(j)) controls.add((*nodal_pressure)[e]);
       }
     }
-    const auto r = node_offsets(m, c, xc[c]);
-    std::array<double, kNodesPerCell> extrapolated;
-    for (int k = 0; k < kNodesPerCell; ++k) {
-      extrapolated[k] = pressure[c] + dot(pressure_gradient[c], r[k]);
+    // barth_jespersen over the extrapolations to c's nodes.
+    double factor = 1.0;
+    for (const Index p : m.cell_nodes_of(c)) {
+      const double extrapolated = pressure[c] + dot(pressure_gradient[c], node_offset(m, p, xc[c]));
+      factor = std::min(factor, barth_jespersen_factor(controls.lo, controls.hi, extrapolated,
+                                                       pressure[c]));
     }
-    chi[c] = barth_jespersen_range(controls.lo, controls.hi, extrapolated, pressure[c]);
+    chi[c] = factor;
   }
   return chi;
 }
@@ -194,10 +193,10 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
     ControlRange controls(projected(*nbr[c].begin()));
     for (const Index d : nbr[c]) controls.add(projected(d));
     if (node_velocity) {
-      for (int l = 0; l < kFacesPerCell; ++l) {
-        if (!pressure_face(m, *bcs, c, l)) continue;
-        for (const int k : kHexFaceNodes[l]) {
-          const Index p = m.cell_nodes[c][k];
+      for (Index j = m.cell_face_offset[c]; j < m.cell_face_offset[c + 1]; ++j) {
+        if (!pressure_face(m, *bcs, j)) continue;
+        for (const Index e : m.cell_face_corners_of(j)) {
+          const Index p = m.cell_nodes[m.cell_face_corners[e]];
           controls.add(dot((*node_velocity)[p], u));
           if (!previous_velocity.empty()) controls.add(dot(previous_velocity[p], u));
         }
@@ -210,12 +209,13 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
       for (int i = 0; i < 3; ++i) Gtu[j] += G[i][j] * u[i];
     }
     const double reference = dot(Vc, u);
-    const auto r = node_offsets(m, c, xc[c]);
-    std::array<double, kNodesPerCell> extrapolated;
-    for (int k = 0; k < kNodesPerCell; ++k) {
-      extrapolated[k] = reference + dot(Gtu, r[k]);
+    double factor = 1.0;
+    for (const Index p : m.cell_nodes_of(c)) {
+      const double extrapolated = reference + dot(Gtu, node_offset(m, p, xc[c]));
+      factor = std::min(factor,
+                        barth_jespersen_factor(controls.lo, controls.hi, extrapolated, reference));
     }
-    chi[c] = barth_jespersen_range(controls.lo, controls.hi, extrapolated, reference);
+    chi[c] = factor;
   }
   return chi;
 }
@@ -232,7 +232,7 @@ std::vector<double> pressure_limiters(const mesh::Mesh& m,
 std::vector<double> pressure_limiters(const mesh::Mesh& m,
                                       const std::vector<double>& pressure,
                                       const std::vector<Vec3>& pressure_gradient,
-                                      const std::vector<CornerValues>& nodal_pressure,
+                                      const FaceCornerValues& nodal_pressure,
                                       const bc::BoundarySet& bcs) {
   return limit_pressure(m, pressure, pressure_gradient, &nodal_pressure, &bcs,
                         node_neighborhoods(m));
@@ -241,7 +241,7 @@ std::vector<double> pressure_limiters(const mesh::Mesh& m,
 std::vector<double> pressure_limiters(const mesh::Mesh& m,
                                       const std::vector<double>& pressure,
                                       const std::vector<Vec3>& pressure_gradient,
-                                      const std::vector<CornerValues>& nodal_pressure,
+                                      const FaceCornerValues& nodal_pressure,
                                       const bc::BoundarySet& bcs,
                                       const NodeNeighborhoods& neighborhoods) {
   return limit_pressure(m, pressure, pressure_gradient, &nodal_pressure, &bcs,
