@@ -151,7 +151,8 @@ tables and the figures are unchanged by the speedups.
 runs:
 1. Every run reaches its final time (Guderley 200's is t = 0.6, as worded
    in Task 25: 200 to t = 0.9 would take ~31 h of CPU at order 2; ~6.3 h
-   of wall time at 2 threads since v0.3.5, Task 30, Luca to decide).
+   of wall time at 2 threads since v0.3.5, Task 30; skipped for now, Luca
+   2026-12-20).
 2. The error falls with resolution at both orders in every family, at
    both of Guderley's times. Rates on the gated shocked problems: order 1
    0.55-1.12, order 2 0.78-1.44, above 1 where the start-up error is gone
@@ -643,8 +644,8 @@ at order 2 ~31 h, against the ~15 min budget (Sedov 120 at order 2 was
 *Since v0.3.5* (Task 30, `NOTES.md`): 100 to t = 0.9 takes 5.8 min (order
 1) and 23.5 min (order 2) of wall time at 2 threads, so 200 would take
 ~1.6 h and ~6.3 h, ~8 h overnight (likely ~20% less at 4 threads):
-affordable; whether it joins the
-family is Luca's decision. The bit-identical speedups do not touch the
+affordable, but skipped for now (Luca,
+2026-12-20): the family stays as it is. The bit-identical speedups do not touch the
 cause (dt from the axis prisms); changing that dt would be a physics
 decision of its own.
 

@@ -461,8 +461,8 @@ by the axis prisms, `vv_catalog.md`, "Guderley"; 50 to 100 at order 2 was
 1) and ~6.3 h (order 2) of wall time at 2 threads**, ~8 h run one after
 the other, overnight (4 threads would likely take ~20% less, as on Sedov
 120; not measured); ~6 h and ~31 h of CPU before v0.3.5. Affordable
-now; whether it joins the family (three resolutions at t = 0.9 too) is
-Luca's decision.
+now, but skipped for now (Luca, 2026-12-20): the family stays 50 and
+100 to t = 0.9, 200 to t = 0.6.
 
 **The benchmark** at the gate's thread counts, one repeat each (Task 29
 ran 3): every dump identical to the reference, all 8 decks, from the build

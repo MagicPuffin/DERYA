@@ -1506,9 +1506,9 @@ machine (Task 29's slowdown). Numbers in `NOTES.md`, "Task 30".
       23.5 min (order 2), the report's dumps; at ~16x per doubling 200
       would take **~1.6 h and ~6.3 h** at 2 threads, ~8 h overnight
       (likely ~20% less at 4, not measured). Affordable; not
-      run. **Open for Luca**: does 200 to t = 0.9 join the family (then
-      three resolutions at t = 0.9, `convergence.py`'s `GUDERLEY_SHORT`
-      and the gate's wording change)?
+      run. **Decided (Luca, 2026-12-20): skipped for now**; the family
+      stays 50 and 100 to t = 0.9, 200 to t = 0.6 only (`GUDERLEY_SHORT`
+      and the gate's wording unchanged).
 
 ## v0.4 — p4est, AMR, MPI (to be broken down at its start)
 Roadmap: + p4est, Lagrange-AMR, Euler-AMR, thin-slab; MPI through
