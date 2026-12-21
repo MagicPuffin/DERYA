@@ -1626,6 +1626,21 @@ Tasks:
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
   check (v_z and the z layers at round-off) on the AMR runs; the report
   (`make_report.py`) extended with the v0.4 tables and figures
+- **Task 36b — exact swept-region centroids (optional, not scheduled;
+  Luca, 2026-12-21)**: only if Task 39's Euler-AMR comes out clearly more
+  diffusive than the paper's (its Fig. 20 plateau ~4.9%), or a regrid's
+  remap needs many substeps. Replace Sec. 3.3's surrogate prisms with the
+  true first moment of each swept region (its bilinear sides by quadrature):
+  exact for linear fields, and the per-remap move cap rises from ~h/6 (the
+  surrogate's tetrahedron) to the convexity limit, so fewer substeps and
+  less diffusion. Costs: the centroid can leave the donor, so the
+  reconstruction there is no longer bounded by Barth-Jespersen and the FCR
+  bounds more; and it departs from the paper. Run as an A/B on the same
+  decks (Sod Euler 200 x 4 x 4, the Euler-AMR gate decks): L1 and substeps,
+  surrogates against exact centroids. Why it was deferred: the
+  second-order Euler Sod is already within 5% of Lagrange (`vv_catalog.md`,
+  "Sod in Euler mode"), and the Euler-AMR gate compares against our own
+  uniform Euler run with the same remap
 
 ## Task 36 — Single-material remap and indirect Euler — ✅ DONE
 Files: `src/remap/{remap.hpp,remap.cpp,CMakeLists.txt}` (new),
