@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <vector>
 
 #include "bc.hpp"
@@ -63,6 +64,33 @@ std::vector<double> swept_volumes(const mesh::Mesh& m, const Positions& to);
 std::vector<Vec3> least_squares_gradients(const mesh::Mesh& m, const bc::BoundarySet& bcs,
                                           const std::vector<double>& value,
                                           const lagrangian::NodeNeighborhoods& neighborhoods);
+
+// The remapped quantities (Sec. 3.4), per cell: mass, momentum m V,
+// internal energy m eps and kinetic energy m |V|^2 / 2.
+inline constexpr int kQuantities = 6;
+enum Quantity { kMass = 0, kMomentumX, kMomentumY, kMomentumZ, kInternal, kKinetic };
+using Values = std::array<double, kQuantities>;
+using Gradients = std::array<Vec3, kQuantities>;
+
+// The remap's reconstruction of a state on its mesh: each cell's geometry
+// (cell_geometry), its quantities (total) and their values per unit volume
+// (per_volume = total / volume), and at second order the gradients of the
+// per-volume values, least squares (least_squares_gradients, the momentum's
+// ghost images reflected) times their Barth-Jespersen factors (controls over
+// the same stencil, ghosts included; extrapolations at the cell's nodes,
+// reference the cell's value). At first order, gradient is empty. The
+// reconstruction of quantity q in cell c is per_volume[c][q] +
+// gradient[c][q] . (x - geometry.centroid[c]). neighborhoods are
+// node_neighborhoods(s.mesh). Throws std::invalid_argument on an order other
+// than 1 or 2.
+struct Reconstruction {
+  CellGeometry geometry;
+  std::vector<Values> total;
+  std::vector<Values> per_volume;
+  std::vector<Gradients> gradient;
+};
+Reconstruction reconstruct(const lagrangian::HydroState& s, const bc::BoundarySet& bcs, int order,
+                           const lagrangian::NodeNeighborhoods& neighborhoods);
 
 // What one remap did.
 struct RemapStats {

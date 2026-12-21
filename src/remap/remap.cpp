@@ -6,18 +6,11 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace hydro::remap {
 
 namespace {
-
-// The remapped quantities, per cell: mass, momentum m V, internal energy
-// m eps and kinetic energy m |V|^2 / 2; per unit volume, the values the
-// reconstruction and the fluxes use.
-constexpr int kQuantities = 6;
-enum Quantity { kMass = 0, kMomentumX, kMomentumY, kMomentumZ, kInternal, kKinetic };
-using Values = std::array<double, kQuantities>;
-using Gradients = std::array<Vec3, kQuantities>;
 
 // Eigenvalues below this fraction of the largest are dropped from the
 // least-squares normal matrix (directions the stencil does not span).
@@ -296,6 +289,44 @@ CellValues cell_values(const lagrangian::HydroState& s, const std::vector<double
   return v;
 }
 
+// Least-squares gradients of the per-volume values rho, times their
+// Barth-Jespersen factors (Reconstruction).
+std::vector<Gradients> limited_gradients(const mesh::Mesh& m, const bc::BoundarySet& bcs,
+                                         const CellGeometry& geom, const std::vector<Values>& rho,
+                                         const lagrangian::NodeNeighborhoods& nbr) {
+  const Index cells = m.num_cells();
+  const Walls walls = find_walls(m, bcs);
+  std::vector<Gradients> grad = lsq_gradients(m, &walls, geom.centroid, rho, kMomentumX, nbr);
+#pragma omp parallel for schedule(static)
+  for (Index c = 0; c < cells; ++c) {
+    // Barth-Jespersen: controls over the stencil, ghosts included.
+    Values lo = rho[c], hi = rho[c];
+    visit_stencil(m, &walls, geom.centroid, rho, kMomentumX, nbr, c,
+                  [&](const Vec3&, const Values& v) {
+                    for (int q = 0; q < kQuantities; ++q) {
+                      lo[q] = std::min(lo[q], v[q]);
+                      hi[q] = std::max(hi[q], v[q]);
+                    }
+                  });
+    Values chi;
+    chi.fill(1.0);
+    for (const Index p : m.cell_nodes_of(c)) {
+      const Vec3 dx = sub(node(m, p), geom.centroid[c]);
+      for (int q = 0; q < kQuantities; ++q) {
+        const double jump = dot(grad[c][q], dx);
+        double gamma = 1.0;
+        if (jump > 0.0) gamma = std::min((hi[q] - rho[c][q]) / jump, 1.0);
+        if (jump < 0.0) gamma = std::min((lo[q] - rho[c][q]) / jump, 1.0);
+        chi[q] = std::min(chi[q], gamma);
+      }
+    }
+    for (int q = 0; q < kQuantities; ++q) {
+      for (int d = 0; d < 3; ++d) grad[c][q][d] *= chi[q];
+    }
+  }
+  return grad;
+}
+
 // The tetrahedron (a, b, p*_f, x_d) of a face triangle and its donor d:
 // its volume (positive when x_d lies on the donor's side of the triangle)
 // and its centroid.
@@ -383,37 +414,7 @@ void remap_once(lagrangian::HydroState& s, const Positions& to, const bc::Bounda
 
   // Limited least-squares gradients (second order).
   std::vector<Gradients> grad;
-  if (order == 2) {
-    const Walls walls = find_walls(m, bcs);
-    grad = lsq_gradients(m, &walls, geom.centroid, rho, kMomentumX, nbr);
-#pragma omp parallel for schedule(static)
-    for (Index c = 0; c < cells; ++c) {
-      // Barth-Jespersen: controls over the stencil, ghosts included.
-      Values lo = rho[c], hi = rho[c];
-      visit_stencil(m, &walls, geom.centroid, rho, kMomentumX, nbr, c,
-                    [&](const Vec3&, const Values& v) {
-                      for (int q = 0; q < kQuantities; ++q) {
-                        lo[q] = std::min(lo[q], v[q]);
-                        hi[q] = std::max(hi[q], v[q]);
-                      }
-                    });
-      Values chi;
-      chi.fill(1.0);
-      for (const Index p : m.cell_nodes_of(c)) {
-        const Vec3 dx = sub(node(m, p), geom.centroid[c]);
-        for (int q = 0; q < kQuantities; ++q) {
-          const double jump = dot(grad[c][q], dx);
-          double gamma = 1.0;
-          if (jump > 0.0) gamma = std::min((hi[q] - rho[c][q]) / jump, 1.0);
-          if (jump < 0.0) gamma = std::min((lo[q] - rho[c][q]) / jump, 1.0);
-          chi[q] = std::min(chi[q], gamma);
-        }
-      }
-      for (int q = 0; q < kQuantities; ++q) {
-        for (int d = 0; d < 3; ++d) grad[c][q][d] *= chi[q];
-      }
-    }
-  }
+  if (order == 2) grad = limited_gradients(m, bcs, geom, rho, nbr);
 
   // Face fluxes, triangle by triangle (Eqs. 10-12).
   FaceFluxes flux;
@@ -656,6 +657,22 @@ std::vector<Vec3> least_squares_gradients(const mesh::Mesh& m, const bc::Boundar
   std::vector<Vec3> result(g.size());
   for (std::size_t c = 0; c < g.size(); ++c) result[c] = g[c][0];
   return result;
+}
+
+Reconstruction reconstruct(const lagrangian::HydroState& s, const bc::BoundarySet& bcs, int order,
+                           const lagrangian::NodeNeighborhoods& neighborhoods) {
+  if (order != 1 && order != 2) {
+    throw std::invalid_argument("reconstruct: order must be 1 or 2, not " + std::to_string(order));
+  }
+  Reconstruction r;
+  r.geometry = cell_geometry(s.mesh);
+  CellValues values = cell_values(s, r.geometry.volume);
+  r.total = std::move(values.total);
+  r.per_volume = std::move(values.per_volume);
+  if (order == 2) {
+    r.gradient = limited_gradients(s.mesh, bcs, r.geometry, r.per_volume, neighborhoods);
+  }
+  return r;
 }
 
 RemapStats remap(lagrangian::HydroState& s, const Positions& to, const bc::BoundarySet& bcs,

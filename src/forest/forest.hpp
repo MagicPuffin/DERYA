@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "mesh.hpp"
@@ -12,6 +13,16 @@ struct p8est;
 struct p8est_connectivity;
 
 namespace hydro::forest {
+
+// A point of the brick's lattice: P8EST_ROOT_LEN (kRootLength) units per
+// tree, the tree at brick position (i, j, k) spanning [i kRootLength, (i + 1)
+// kRootLength] in x and so on. The brick's trees share one orientation, so
+// this is one coordinate system for the whole forest.
+using LatticePoint = std::array<std::int64_t, 3>;
+inline constexpr std::int64_t kRootLength = std::int64_t{1} << 30;  // P8EST_ROOT_LEN
+
+// The lattice length of an octant's edge at level l.
+inline constexpr std::int64_t octant_length(int level) { return kRootLength >> level; }
 
 // The faces of a forest's leaves, as p8est_iterate visits them. A hanging
 // face is one coarse leaf face against four finer ones, counted once.
@@ -30,17 +41,35 @@ struct ForestMesh {
   // Whether each node hangs: it is on an edge or a face of some cell's
   // octant without being one of its corners (paper Sec. 4.2).
   std::vector<bool> node_hanging;
+  // Each cell's octant corner 0 (its lowest), and each node, as lattice
+  // points.
+  std::vector<LatticePoint> cell_origin;
+  std::vector<LatticePoint> node_lattice;
+};
+
+// What one Forest::adapt made of each new leaf, from the leaves before it
+// (indices in the old leaf order, Forest::mesh's cell order).
+enum class Fate { Kept, Refined, Coarsened };
+struct Ancestry {
+  Fate fate = Fate::Kept;
+  // Kept: old[0] is the same leaf. Refined: old[0] is its parent and child
+  // its child id (p4est's, the parent's corner it shares). Coarsened: old
+  // are its 8 children, by child id (child k shares its corner k).
+  std::array<mesh::Index, 8> old{};
+  int child = -1;
 };
 
 // A p8est forest on a brick of nx x ny x nz trees, one tree per base cell
-// (decisions.md, "Mesh layout"), on one rank. Not periodic.
-// Not copyable; it owns the connectivity and the forest.
+// (decisions.md, "Mesh layout"), on one rank. Not periodic. A copy is a deep
+// copy of the forest sharing the (immutable) connectivity, so a regrid can
+// adapt a copy and drop it.
 class Forest {
  public:
   Forest(int nx, int ny, int nz);
   ~Forest();
-  Forest(const Forest&) = delete;
-  Forest& operator=(const Forest&) = delete;
+  Forest(const Forest& other);
+  Forest& operator=(Forest other);
+  Forest(Forest&& other) noexcept;
 
   std::int64_t num_trees() const;
   std::int64_t num_leaves() const;
@@ -66,6 +95,18 @@ class Forest {
 
   // 2:1 balance across faces, edges and corners.
   void balance();
+
+  // One regrid's topology (paper Sec. 5.4): flag holds one entry per leaf,
+  // in leaf order (Forest::mesh's cells): +1 refines the leaf once, -1 asks
+  // to coarsen it, 0 keeps it. A family of 8 sibling leaves is coarsened
+  // into its parent only if all 8 ask to. Then 2:1 balance, which may refine
+  // more leaves (once each at most, the forest having been balanced) or
+  // split a coarsened parent again (its children then count as kept).
+  // Returns the ancestry of each new leaf, in the new leaf order. Throws
+  // std::invalid_argument if flag is not one entry per leaf of -1, 0 or +1,
+  // if a leaf at P8EST_QMAXLEVEL is flagged to refine, or if the forest is
+  // not balanced.
+  std::vector<Ancestry> adapt(const std::vector<int>& flag);
   bool is_balanced() const;
 
   FaceCounts count_faces() const;
@@ -108,7 +149,7 @@ class Forest {
   int nx_, ny_, nz_;
   std::vector<std::int64_t> tree_at_;          // by i + nx (j + ny k)
   std::vector<std::array<int, 3>> tree_brick_;  // each tree's (i, j, k)
-  p8est_connectivity* conn_ = nullptr;
+  std::shared_ptr<p8est_connectivity> conn_;
   p8est* p8est_ = nullptr;
 };
 

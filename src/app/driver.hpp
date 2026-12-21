@@ -62,6 +62,16 @@ struct RunResult {
   long remap_substeps = 0;
   long remap_limited_faces = 0;
   long remap_unbounded_cells = 0;
+  // AMR (io::Amr), summed over the run (amr::RegridStats): regrids that
+  // changed the mesh, cells refined, families coarsened, coarsenings refused
+  // (tangled), refined cells remapped at first order, and the
+  // preprocessing's remaps.
+  long regrids = 0;
+  long amr_refined = 0;
+  long amr_coarsened = 0;
+  long amr_refused = 0;
+  long amr_first_order = 0;
+  long amr_ale_substeps = 0;
 };
 
 // Cells and nodes to trace through a run (hydro_run --probe, --probe-node).
@@ -86,14 +96,17 @@ struct Probes {
 // (lagrangian::scheme_step: first order or predictor-corrector, the latter
 // given the previous step's V_p for its limiter), in Euler mode (io::Ale)
 // followed by the remap back to the initial mesh, the last step cut to land
-// on t_end; likewise a step cut to land on each of deck.dumps' times, where
+// on t_end; with AMR (io::Amr), every stride-th step but one ending on t_end
+// followed by a regrid (amr::regrid) towards the regions' levels at the
+// step's end, a line to log for each regrid that refused a coarsening; likewise a step cut to land on each of deck.dumps' times, where
 // the state is written to that dump's path (io::write_dump) and a line to
 // log. The growth limit on dt applies to the stable dt, so a cut step does
 // not slow the next. Writes a progress line every deck.log_every steps and a
 // summary at the end to log. Throws std::runtime_error, with the step and
 // time, if a step fails (tangled mesh, negative internal energy, Newton
 // failure) or max_steps is reached before t_end. Throws std::invalid_argument,
-// before the first step, if a probed id is not a cell (node) of the mesh.
+// before the first step, if a probed id is not a cell (node) of the mesh, or
+// if an AMR deck is probed (its ids change at each regrid).
 RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes = {});
 
 }  // namespace hydro::app

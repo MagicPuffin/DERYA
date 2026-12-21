@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <ostream>
 #include <sstream>
 #include <stdexcept>
@@ -11,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "amr.hpp"
 #include "dump.hpp"
 #include "eos.hpp"
 #include "forest.hpp"
@@ -185,23 +187,57 @@ lagrangian::EnergySource energy_source(const io::Deck& deck) {
   return {};
 }
 
+namespace {
+
+// The deck's forest: its brick, refined by mesh.refine and balanced.
+forest::Forest initial_forest(const io::Deck& deck) {
+  forest::Forest f(deck.mesh.nx, deck.mesh.ny, deck.mesh.nz);
+  if (!deck.refine.empty()) {
+    f.refine(deck.mesh, [&](const Vec3& x) {
+      int level = 0;
+      for (const io::RefineRegion& r : deck.refine) {
+        bool in = true;
+        for (int d = 0; d < 3; ++d) in = in && x[d] >= r.min[d] && x[d] < r.max[d];
+        if (in) level = std::max(level, r.level);
+      }
+      return level;
+    });
+    f.balance();
+  }
+  return f;
+}
+
+// One flag per cell towards its target level at time t (io::Amr): the
+// highest level of the active regions containing its centroid, else 0.
+std::vector<int> amr_flags(const io::Amr& amr, const std::vector<int>& level,
+                           const mesh::Mesh& m, double t) {
+  std::vector<int> flag(level.size(), 0);
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    Vec3 centroid = {0.0, 0.0, 0.0};
+    const mesh::IndexRange nodes = m.cell_nodes_of(c);
+    for (const Index p : nodes) {
+      centroid[0] += m.node_x[p] / nodes.size();
+      centroid[1] += m.node_y[p] / nodes.size();
+      centroid[2] += m.node_z[p] / nodes.size();
+    }
+    int target = 0;
+    for (const io::AmrRegion& r : amr.regions) {
+      if (!(r.from <= t && t < r.until)) continue;
+      bool in = true;
+      for (int d = 0; d < 3; ++d) in = in && centroid[d] >= r.min[d] && centroid[d] < r.max[d];
+      if (in) target = std::max(target, r.level);
+    }
+    flag[c] = target > level[c] ? 1 : target < level[c] ? -1 : 0;
+  }
+  return flag;
+}
+
+}  // namespace
+
 mesh::Mesh initial_mesh(const io::Deck& deck) {
   mesh::Mesh m;
   if (deck.producer == io::MeshProducer::Forest) {
-    forest::Forest f(deck.mesh.nx, deck.mesh.ny, deck.mesh.nz);
-    if (!deck.refine.empty()) {
-      f.refine(deck.mesh, [&](const Vec3& x) {
-        int level = 0;
-        for (const io::RefineRegion& r : deck.refine) {
-          bool in = true;
-          for (int d = 0; d < 3; ++d) in = in && x[d] >= r.min[d] && x[d] < r.max[d];
-          if (in) level = std::max(level, r.level);
-        }
-        return level;
-      });
-      f.balance();
-    }
-    m = std::move(f.mesh(deck.mesh).mesh);
+    m = std::move(initial_forest(deck).mesh(deck.mesh).mesh);
   } else {
     m = mesh::generate_structured_mesh(deck.mesh);
   }
@@ -265,9 +301,18 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
   const bool probing =
       probes.out != nullptr && !(probes.cells.empty() && probes.nodes.empty());
   std::vector<Vec3> node_velocity;  // of the last step; none before the first
+  // AMR: the forest and its leaves' topology (its mesh is r.state.mesh).
+  std::optional<forest::Forest> forest;
+  forest::ForestMesh amr_topology;
+  if (deck.amr) {
+    if (probing) throw std::invalid_argument("probe: an AMR deck's cell and node ids change");
+    forest = initial_forest(deck);
+    amr_topology = forest->mesh(deck.mesh);
+    amr_topology.mesh = mesh::Mesh{};
+  }
   // The node corners and the SP-V limiters' stencils, fixed by the mesh
-  // topology.
-  const lagrangian::StepTopology topology = lagrangian::step_topology(r.state.mesh, deck.scheme);
+  // topology (until a regrid changes it).
+  lagrangian::StepTopology topology = lagrangian::step_topology(r.state.mesh, deck.scheme);
   // Indirect Euler: the mesh every step is remapped back to, and the remap's
   // stencils.
   const bool euler = deck.ale.mode == io::AleMode::Euler;
@@ -304,6 +349,26 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
         r.remap_unbounded_cells += stats.unbounded_cells;
       }
       r.t = last ? target : r.t + dt;
+      if (deck.amr && (r.steps + 1) % deck.amr->stride == 0 && r.t < deck.t_end) {
+        const amr::RegridStats stats = amr::regrid(
+            *forest, amr_topology, deck.mesh, r.state, node_velocity,
+            amr_flags(*deck.amr, amr_topology.cell_level, r.state.mesh, r.t), deck.boundaries,
+            deck.amr->remap_order);
+        if (stats.refined > 0 || stats.coarsened > 0) {
+          ++r.regrids;
+          topology = lagrangian::step_topology(r.state.mesh, deck.scheme);
+        }
+        r.amr_refined += stats.refined;
+        r.amr_coarsened += stats.coarsened;
+        r.amr_refused += stats.refused;
+        r.amr_first_order += stats.first_order;
+        r.amr_ale_substeps += stats.ale_substeps;
+        if (stats.refused > 0) {
+          log << "regrid at step " << r.steps + 1 << ", t = " << r.t << ": " << stats.refused
+              << " coarsening" << (stats.refused > 1 ? "s" : "")
+              << " refused (a cell would be tangled)\n";
+        }
+      }
     } catch (const std::runtime_error& e) {
       std::ostringstream msg;
       msg << "run: step " << r.steps + 1 << " from t = " << r.t << " failed: " << e.what();
@@ -324,6 +389,12 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
   if (euler) {
     log << ", " << r.remap_substeps << " remaps (FCR: " << r.remap_limited_faces
         << " faces limited, " << r.remap_unbounded_cells << " cells without an upper energy bound)";
+  }
+  if (deck.amr) {
+    log << ", " << r.regrids << " regrids (" << r.amr_refined << " cells refined, "
+        << r.amr_coarsened << " families coarsened, " << r.amr_refused << " refused, "
+        << r.amr_first_order << " refined at first order; " << r.amr_ale_substeps
+        << " preprocessing remaps), " << r.state.mesh.num_cells() << " cells";
   }
   log << '\n';
   return r;

@@ -122,6 +122,27 @@ struct Ale {
   int remap_order = 2;
 };
 
+// Regridding of a forest mesh in Lagrange mode (amr::regrid, paper Sec. 5):
+// every `stride` steps, after the step, each cell is flagged towards its
+// target level, one level per regrid (refined below it, coarsened above it
+// when its whole family is). Static criteria for now (Task 37): a cell's
+// target is the highest level of the regions active at the step's end time
+// t (from <= t < until) whose box [min, max) contains its centroid (the mean
+// of its nodes), else 0. The preprocessing and AMR remaps are of
+// remap_order.
+struct AmrRegion {
+  Vec3 min = {0.0, 0.0, 0.0};
+  Vec3 max = {0.0, 0.0, 0.0};
+  int level = 0;
+  double from = 0.0;
+  double until = std::numeric_limits<double>::infinity();
+};
+struct Amr {
+  long stride = 10;
+  int remap_order = 2;
+  std::vector<AmrRegion> regions;
+};
+
 // A dump at time t, written to path (relative to the current directory).
 struct DumpRequest {
   double t = 0.0;
@@ -160,6 +181,8 @@ struct Deck {
   timestep::TimestepParams timestep;
   lagrangian::Scheme scheme;
   Ale ale;
+  // Set: the forest is regridded during the run.
+  std::optional<Amr> amr;
   long max_steps = std::numeric_limits<long>::max();
   // Steps between progress lines in the log; 0 for none.
   long log_every = 100;

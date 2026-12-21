@@ -766,3 +766,68 @@ producer, all 8 decks identical to Task 26's reference; the forest, all 7
 identical to Task 34's. `decks/sod_euler.json` gives one dump from the
 build without OpenMP and at 1 and 2 threads; ctest's thread test holds
 Sod in Euler mode identical at 1, 2 and 4 threads. ctest 167 green.
+
+## Task 37 — refinement and coarsening (2026-12-21)
+
+`src/amr/` regrids a Lagrangian forest mesh (paper Secs. 5.1-5.2): the
+forest adapted by flags and balanced, the old mesh preprocessed so that both
+meshes tile the same volume, one swept-face remap there, the new nodes
+placed by Alg. 1, and the state remapped onto the new cells. The deck's
+`amr` block drives it with static regions for now. Choices in
+`decisions.md`, "AMR". Found on the way:
+
+**Item 3 is needed on more faces than the refined cell's.** The paper's
+proof of volume conservation for refinement (Eqs. 21-23) needs every
+non-corner node of the refined face at its edge's midpoint, hence item 3.
+The same identity is behind every other face whose node set changes. A
+cell that only shares an edge with a refined cell gains an edge-hanging
+node on two of its faces. A cell next to a coarsened family loses one or
+more. Either way the face's p*_f (the mean of its nodes) moves, and its
+volume contribution, (1/3) p*_f · S with S the face's area vector,
+changes by (Δp*_f · S)/3. That is zero only when the face is planar, or
+when all its non-corner nodes are at midpoints. So the preprocessing
+moves the edge-hanging nodes of every such face (decisions.md, "AMR").
+With it, a uniform state stays uniform to 1e-13 through a mixed regrid of
+a distorted three-level mesh, cell by cell, so every new cell has exactly
+the volume of what it replaced.
+
+**In Lagrange mode the edge-hanging nodes really are off their
+midpoints.** Even in a 1D flow: a hanging node at the midpoint of an edge
+along x moves with the flow velocity at its own position, not with the
+mean of its edge's ends. On ctest's AMR Sod, 21 of the 22 regrids moved
+nodes in preprocessing, each needing one remap.
+
+**Eq. 26 has no sign.** At second order a refined cell's children take
+the parent's quantities plus the limited gradient's term, and the energy
+correction (the remapped kinetic energy minus |P|^2 / 2m) can be either
+sign. Barth-Jespersen bounds each quantity, not the corrected internal
+energy. So when a child leaves the old range over C(P(c)), the family
+falls back to first order: 32 of 728 refinements on the AMR Sod.
+Coarsening cannot do this (it only heats, by
+Cauchy-Schwarz).
+
+**A refine-then-coarsen round trip moves nothing.** Alg. 2 finds the
+children's interior nodes exactly where Alg. 1 put them, because one
+function places every lattice point from its octant's corners, summing
+them in p4est order. So when nothing moves between the two regrids, the
+mesh comes back bit for bit, the preprocessing remap is skipped, and the
+state comes back to 1e-14.
+
+**Numbers** (ctest's AMR Sod: decks/sod.json at order 2, walls at both
+ends, [0.3, 0.8) to level 1 until t = 0.15, [0.45, 0.6) to level 2 from
+0.02 to 0.1, stride 10): 22 regrids, 728 refinements and as many
+coarsenings, none refused, 617 steps against 212 without AMR. The level-2
+cells set dt while they exist. L1 5.39e-3 against 7.16e-3, mass and
+energy to 1e-15, the flow 1D to 2e-16. CPU time on one thread (quiet machine): 52.2 s
+against 2.17 s without AMR, as the cell count predicts. On the 100 x 2 x 2
+base a level-1 base cell is 8 cells and a level-2 one 64, so mid-run the
+mesh holds ~5600 cells against 400, for 3x the steps: ~25x the work,
+leaving little for the 22 regrids.
+
+**Bit-identity** (`benchmark.py`, 1 repeat, 2 threads): the structured
+producer, all 8 decks identical to Task 26's reference; the forest, all 7
+identical to Task 34's. Euler Sod (`decks/sod_euler.json`, remap order 1
+and 2) dumps identical to Task 36's build: `reconstruct`'s refactor changed
+no arithmetic. The AMR Sod dump is the same from the build without OpenMP
+and at 1, 2 and 4 threads; ctest's thread test holds an AMR Sod identical at
+1, 2 and 4 threads. ctest 179 green.

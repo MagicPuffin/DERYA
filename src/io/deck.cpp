@@ -499,6 +499,56 @@ void parse_ale(const json& j, Deck& deck) {
   }
 }
 
+// amr: {"stride": n, "remap_order": 1 or 2, "regions": [{"min", "max",
+// "level", "from", "until"}, ...]}, forest and Lagrange mode only.
+void parse_amr(const json& j, Deck& deck) {
+  const std::string path = "amr";
+  object(j, path, {"stride", "remap_order", "regions"});
+  if (deck.producer != MeshProducer::Forest) fail(path, "needs mesh.producer \"forest\"");
+  if (deck.ale.mode != AleMode::Lagrange) {
+    fail(path, "needs ale.mode \"lagrange\" (regridding in Euler mode is not done yet)");
+  }
+  Amr amr;
+  if (j.contains("stride")) {
+    amr.stride = integer(j.at("stride"), path + ".stride");
+    if (amr.stride < 1) fail(path + ".stride", "must be >= 1");
+  }
+  if (j.contains("remap_order")) {
+    const long order = integer(j.at("remap_order"), path + ".remap_order");
+    if (order != 1 && order != 2) fail(path + ".remap_order", "must be 1 or 2");
+    amr.remap_order = static_cast<int>(order);
+  }
+  const json& regions = required(j, path, "regions");
+  if (!regions.is_array() || regions.empty()) {
+    fail(path + ".regions", "expected a non-empty array of boxes");
+  }
+  for (std::size_t i = 0; i < regions.size(); ++i) {
+    const std::string item = path + ".regions[" + std::to_string(i) + "]";
+    object(regions[i], item, {"min", "max", "level", "from", "until"});
+    AmrRegion r;
+    r.min = vec3(required(regions[i], item, "min"), item + ".min");
+    r.max = vec3(required(regions[i], item, "max"), item + ".max");
+    for (int d = 0; d < 3; ++d) {
+      if (!(r.max[d] > r.min[d])) fail(item + ".max", "must exceed min in every direction");
+    }
+    const long level = integer(required(regions[i], item, "level"), item + ".level");
+    if (level < 0 || level > kMaxRefineLevel) {
+      fail(item + ".level", "must be in [0, " + std::to_string(kMaxRefineLevel) + "]");
+    }
+    r.level = static_cast<int>(level);
+    if (regions[i].contains("from")) {
+      r.from = number(regions[i].at("from"), item + ".from");
+      if (!(r.from >= 0.0)) fail(item + ".from", "must be >= 0");
+    }
+    if (regions[i].contains("until")) {
+      r.until = number(regions[i].at("until"), item + ".until");
+      if (!(r.until > r.from)) fail(item + ".until", "must exceed from");
+    }
+    amr.regions.push_back(r);
+  }
+  deck.amr = amr;
+}
+
 void parse_source(const json& j, Deck& deck) {
   if (string(j, "source") != "taylor_green") fail("source", "only \"taylor_green\" is supported");
   if (!deck.taylor_green) fail("source", "\"taylor_green\" needs initial.taylor_green");
@@ -564,7 +614,8 @@ Deck parse_deck(const std::string& json_text, const std::string& base_dir) {
     throw std::runtime_error(std::string("deck: invalid JSON: ") + e.what());
   }
   object(j, "deck",
-         {"mesh", "eos", "boundaries", "initial", "source", "time", "scheme", "ale", "output"});
+         {"mesh", "eos", "boundaries", "initial", "source", "time", "scheme", "ale", "amr",
+          "output"});
   Deck deck;
   deck.mesh = parse_mesh(required(j, "deck", "mesh"), deck.perturbation, deck.producer);
   if (j.at("mesh").contains("refine")) {
@@ -577,6 +628,7 @@ Deck parse_deck(const std::string& json_text, const std::string& base_dir) {
   parse_time(required(j, "deck", "time"), deck);
   if (j.contains("scheme")) parse_scheme(j.at("scheme"), deck);
   if (j.contains("ale")) parse_ale(j.at("ale"), deck);
+  if (j.contains("amr")) parse_amr(j.at("amr"), deck);
   if (j.contains("output")) parse_output(j.at("output"), deck);
   deck.warnings = thin_slab_warnings(deck.mesh);
   return deck;

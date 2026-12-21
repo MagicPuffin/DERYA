@@ -11,8 +11,9 @@ add_executable(unit_tests
   test_forest.cpp
   test_hanging.cpp
   test_remap.cpp
+  test_amr.cpp
 )
-target_link_libraries(unit_tests PRIVATE Catch2::Catch2WithMain nlohmann_json::nlohmann_json eos mesh forest bc hydro sync timestep remap io app)
+target_link_libraries(unit_tests PRIVATE Catch2::Catch2WithMain nlohmann_json::nlohmann_json eos mesh forest bc hydro sync timestep remap amr io app)
 target_compile_definitions(unit_tests PRIVATE
   ORACLE_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/oracle_data"
   DECK_DIR="${PROJECT_SOURCE_DIR}/decks"

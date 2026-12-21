@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <algorithm>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -470,4 +471,88 @@ TEST_CASE("Forest::refine: by position, up to the level asked", "[forest]") {
   forest.balance();
   CHECK(forest.leaves_per_level() == std::vector<std::int64_t>{2, 8, 64});
   check_hanging_mesh(spec, forest.mesh(spec));
+}
+
+// Forest::adapt (Task 37): refine and coarsen by flag, then balance, and the
+// ancestry of each new leaf. A 3 x 2 x 1 brick, tree (0, 0, 0) at level 1.
+TEST_CASE("Forest::adapt: refine, coarsen, balance and each leaf's ancestry", "[forest]") {
+  using hydro::forest::Ancestry;
+  using hydro::forest::Fate;
+  using hydro::forest::octant_length;
+  const StructuredMeshSpec box{3, 2, 1, 0.0, 3.0, 0.0, 2.0, 0.0, 1.0};
+  Forest forest(3, 2, 1);
+  forest.refine_tree(forest.tree_at(0, 0, 0), 1);
+  const ForestMesh before = forest.mesh(box);
+  REQUIRE(before.mesh.num_cells() == 13);
+
+  // A copy is independent: adapting it leaves the original alone.
+  Forest copy = forest;
+  std::vector<int> flag(13, 0);
+  for (Index c = 0; c < 13; ++c) flag[c] = before.cell_level[c] == 1 ? -1 : 0;
+  std::vector<Ancestry> a = copy.adapt(flag);
+  CHECK(copy.num_leaves() == 6);
+  CHECK(forest.num_leaves() == 13);
+  REQUIRE(a.size() == 6);
+  int coarsened = 0;
+  for (std::size_t d = 0; d < a.size(); ++d) {
+    if (a[d].fate != Fate::Coarsened) {
+      CHECK(a[d].fate == Fate::Kept);
+      CHECK(before.cell_level[a[d].old[0]] == 0);
+      continue;
+    }
+    ++coarsened;
+    // Child k is the old leaf at the coarse cell's corner k.
+    const ForestMesh after = copy.mesh(box);
+    for (int k = 0; k < 8; ++k) {
+      const auto& o = before.cell_origin[a[d].old[k]];
+      const std::int64_t h = octant_length(1);
+      CHECK(o == hydro::forest::LatticePoint{after.cell_origin[d][0] + (k & 1) * h,
+                                             after.cell_origin[d][1] + ((k >> 1) & 1) * h,
+                                             after.cell_origin[d][2] + (k >> 2) * h});
+    }
+  }
+  CHECK(coarsened == 1);
+
+  // An incomplete family is not coarsened; refining one level-1 leaf to
+  // level 2 makes the balance refine tree (1, 0, 0)'s leaf at its side.
+  flag.assign(13, 0);
+  Index first_fine = -1;
+  for (Index c = 0; c < 13; ++c) {
+    if (before.cell_level[c] != 1) continue;
+    if (first_fine < 0) {
+      first_fine = c;
+      flag[c] = -1;
+    }
+  }
+  // The level-1 leaf at the +x, +y, +z corner of tree (0, 0, 0) (child 7).
+  Index corner7 = -1;
+  for (Index c = 0; c < 13; ++c) {
+    const auto& o = before.cell_origin[c];
+    if (before.cell_level[c] == 1 && o[0] > 0 && o[1] > 0 && o[2] > 0) corner7 = c;
+  }
+  REQUIRE(corner7 >= 0);
+  flag[corner7] = 1;
+  a = forest.adapt(flag);
+  CHECK(forest.is_balanced());
+  int refined = 0, kept = 0;
+  std::vector<int> refined_parents;
+  for (const Ancestry& x : a) {
+    if (x.fate == Fate::Refined) {
+      ++refined;
+      if (std::find(refined_parents.begin(), refined_parents.end(), x.old[0]) == refined_parents.end()) {
+        refined_parents.push_back(x.old[0]);
+      }
+    }
+    kept += x.fate == Fate::Kept;
+    CHECK(x.fate != Fate::Coarsened);
+  }
+  // corner7 by its flag; the level-0 trees it touches through a face, an
+  // edge or a corner by balance: (1, 0, 0), (0, 1, 0) and (1, 1, 0).
+  CHECK(refined_parents.size() == 4);
+  CHECK(std::find(refined_parents.begin(), refined_parents.end(), corner7) != refined_parents.end());
+  CHECK(refined == 32);
+  CHECK(kept == 13 - 4);
+
+  CHECK_THROWS_AS(forest.adapt(std::vector<int>(3, 0)), std::invalid_argument);
+  CHECK_THROWS_AS(forest.adapt(std::vector<int>(a.size(), 2)), std::invalid_argument);
 }

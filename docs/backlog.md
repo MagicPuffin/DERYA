@@ -1604,7 +1604,7 @@ Tasks:
   a linear field exact at second order, conservation to round-off; Sod
   uniform 200 x 4 x 4 in Euler mode against the Lagrangian run (paper
   Fig. 19)
-- **Task 37 — Refinement and coarsening**: Sec. 5.1's node placement
+- **Task 37 — Refinement and coarsening** — ✅ DONE (below): Sec. 5.1's node placement
   (Alg. 1), the ALE pre-processing for refinement and Alg. 2 for
   coarsening (both through Task 36's remap), guarded coarsening, the AMR
   remap of Sec. 5.2 (first, then second order); static criteria first
@@ -1641,6 +1641,65 @@ Tasks:
   second-order Euler Sod is already within 5% of Lagrange (`vv_catalog.md`,
   "Sod in Euler mode"), and the Euler-AMR gate compares against our own
   uniform Euler run with the same remap
+
+## Task 37 — Refinement and coarsening — ✅ DONE
+Files: `src/amr/{amr.hpp,amr.cpp,CMakeLists.txt}` (new), `src/CMakeLists.txt`,
+`src/forest/forest.{hpp,cpp}`, `src/remap/remap.{hpp,cpp}`,
+`src/io/deck.{hpp,cpp}`, `src/app/{driver.hpp,driver.cpp,CMakeLists.txt}`,
+`tests/unit/test_amr.cpp` (new), `tests/unit/{test_forest,test_driver}.cpp`,
+`tests/unit/CMakeLists.txt`, `docs/{decisions,deck_format,NOTES,vv_catalog,backlog}.md`,
+`README.md`. The hydro step is not touched, and the remap's arithmetic is
+not changed (its limited gradients moved into a function `reconstruct`
+shares): every reference dump unchanged (`benchmark.py`, both producers),
+and the Euler Sod dumps identical to Task 36's build at both remap orders.
+- [x] `Forest`: copyable (a deep copy sharing the connectivity), so a
+      regrid adapts a trial copy; `adapt(flags)`: refine, coarsen whole
+      families, balance, and each new leaf's ancestry; `ForestMesh` gains
+      each cell's origin and each node's lattice point
+- [x] `amr::regrid` (module `src/amr/`): Alg. 2 for coarsening, item 3
+      extended to every face whose node set changes (our choice: Eq. 23
+      fails on any face whose p*_f moves while it has an edge-hanging node
+      off its midpoint), one swept-face remap (Task 36) to the preprocessed
+      positions, Alg. 1's positions on the new mesh, guarded coarsening
+      (a family refused if its coarse cell, or a cell its Alg. 2 moved, is
+      not star-shaped about its volume centroid; redone without it), and
+      Sec. 5.2's AMR remap at first or second order (Eq. 25 sums; Eq. 24
+      with Eq. 11 on the parent's limited gradients; Eq. 26's energy
+      correction). Our choice: a refined cell whose second-order children
+      leave the old density or internal-energy range over C(P(c)) takes
+      the first-order values. New nodes' V_p: the parent's corner mean.
+      Choices in `decisions.md`, "AMR"
+- [x] Static criteria (deck `amr`: `stride`, `remap_order`, `regions` with
+      a level and a time window); the driver regrids every `stride` steps
+      in Lagrange mode, rebuilds the step topology, logs each refused
+      coarsening, and sums the regrids in the summary line. Euler-AMR is a
+      deck error (Task 39); probing an AMR run is refused
+- [x] Tests (`test_amr.cpp`, 8 cases): cell validity; a regrid that changes
+      nothing touches nothing; **the mesh volume unchanged** by a mixed
+      regrid (one family coarsened, 60 cells refined, 30 nodes moved by
+      the preprocessing) of a distorted three-level mesh, to 1e-14, and each
+      new cell's volume that of what it replaced (a uniform state stays
+      uniform to 1e-13, both orders); **conservation** of mass, momentum and
+      total energy to 1e-13 on a smooth state, both orders, internal energy
+      positive; **refine then coarsen gives back** the mesh bit for bit and
+      the state to 1e-14 (no node moves either way), a linear V_p linear at
+      the new nodes; second-order refinement follows a linear density to
+      1e-12, first order flat; **a refused coarsening** (a family bent through
+      200 degrees, whose straight coarse cell is inverted) leaves mesh and
+      state unchanged, counted. `test_forest.cpp`: `adapt`'s ancestry, the
+      balance's refinements, an incomplete family kept, copies independent.
+      `test_driver.cpp`: the `amr` block; a uniform state at rest refined
+      and coarsened back by time windows stays uniform and at rest to 1e-13
+      at both orders; Sod 100 x 2 x 2 with walls and static regions (22
+      regrids) conserves mass and energy to 1e-13, stays 1D, back on 100
+      columns, L1 5.39e-3 (7.16e-3 without AMR); an AMR deck in the
+      thread-count test. ctest 179 green
+- **Changed from the plan, flagged:** item 3 extended beyond the refined
+  cell's faces (above). "Refine then coarsen gives back a uniform state" is
+  tested more strongly: any smooth state comes back to round-off, as long as
+  nothing moves between the two regrids.
+- Stop condition: if the volume or conservation test is not green after
+  2-3 genuine attempts, stop and report where it diverges.
 
 ## Task 36 — Single-material remap and indirect Euler — ✅ DONE
 Files: `src/remap/{remap.hpp,remap.cpp,CMakeLists.txt}` (new),

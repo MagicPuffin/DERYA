@@ -156,6 +156,15 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   second-order remap, 9.69e-3 with the first, against 3.53e-3 in Lagrange
   mode, the flow 1D to round-off (see
   [docs/vv_catalog.md](docs/vv_catalog.md))
+- Refinement and coarsening (Task 37): `"amr"` regrids a forest deck in
+  Lagrange mode every few steps, with static regions by time for now (the
+  paper's criteria are Task 38). It covers the paper's node placement and
+  volume-conserving preprocessing (Sec. 5.1, Algs. 1-2) and the AMR remap
+  (Sec. 5.2, first or second order). A coarsening that would tangle is
+  refused and logged. Every new cell has the volume of what it replaced,
+  mass, momentum and total energy are conserved to round-off, and a refine
+  then coarsen gives back the mesh and the state (see
+  [docs/vv_catalog.md](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

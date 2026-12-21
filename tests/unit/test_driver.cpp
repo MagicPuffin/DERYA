@@ -630,6 +630,103 @@ TEST_CASE("parse_deck: the ale block", "[io]") {
   CHECK_NOTHROW(parse_deck(j.dump()));
 }
 
+TEST_CASE("parse_deck: the amr block", "[io]") {
+  json j = small_deck();
+  CHECK_FALSE(parse_deck(j.dump()).amr.has_value());
+  j["mesh"]["producer"] = "forest";
+  j["amr"] = json::parse(R"({"regions": [{"min": [0, 0, 0], "max": [0.5, 1, 1], "level": 1}]})");
+  const Deck d = parse_deck(j.dump());
+  REQUIRE(d.amr.has_value());
+  CHECK(d.amr->stride == 10);
+  CHECK(d.amr->remap_order == 2);
+  REQUIRE(d.amr->regions.size() == 1);
+  CHECK(d.amr->regions[0].level == 1);
+  CHECK(d.amr->regions[0].from == 0.0);
+  CHECK(std::isinf(d.amr->regions[0].until));
+  j["amr"]["stride"] = 3;
+  j["amr"]["remap_order"] = 1;
+  j["amr"]["regions"][0]["from"] = 0.1;
+  j["amr"]["regions"][0]["until"] = 0.2;
+  const Deck e = parse_deck(j.dump());
+  CHECK(e.amr->stride == 3);
+  CHECK(e.amr->remap_order == 1);
+  CHECK(e.amr->regions[0].from == 0.1);
+  CHECK(e.amr->regions[0].until == 0.2);
+
+  json bad = j;
+  bad["amr"]["regions"][0]["until"] = 0.1;
+  check_rejected(bad, "amr.regions[0].until: must exceed from");
+  bad = j;
+  bad["amr"]["regions"][0]["level"] = -1;
+  check_rejected(bad, "amr.regions[0].level: must be in [0, 18]");
+  bad = j;
+  bad["amr"]["stride"] = 0;
+  check_rejected(bad, "amr.stride: must be >= 1");
+  bad = j;
+  bad["amr"]["remap_order"] = 3;
+  check_rejected(bad, "amr.remap_order: must be 1 or 2");
+  bad = j;
+  bad["amr"]["regions"] = json::array();
+  check_rejected(bad, "amr.regions: expected a non-empty array of boxes");
+  bad = j;
+  bad["amr"]["criterion"] = "ao2";
+  check_rejected(bad, "amr.criterion: unknown key");
+  bad = j;
+  bad["mesh"]["producer"] = "structured";
+  check_rejected(bad, "amr: needs mesh.producer \"forest\"");
+  bad = j;
+  bad["ale"] = {{"mode", "euler"}};
+  check_rejected(bad, "amr: needs ale.mode \"lagrange\"");
+}
+
+// Task 37: static regions refine a uniform state at rest, then let it
+// coarsen back. Every regrid keeps it uniform and at rest (to round-off), and
+// the mesh ends as it began, at both orders of the scheme and of the remap.
+TEST_CASE("run: AMR refines and coarsens a uniform state at rest, which stays so", "[app]") {
+  json j = json::parse(R"({
+    "mesh": {"producer": "forest", "cells": [8, 2, 1], "min": [0, 0, 0], "max": [1, 0.25, 0.125]},
+    "eos": {"type": "ideal_gas", "gamma": 1.4},
+    "boundaries": {"x_min": "symmetry", "x_max": "symmetry", "y_min": "symmetry",
+                   "y_max": "symmetry", "z_min": "symmetry", "z_max": "symmetry"},
+    "initial": {"background": {"density": 1.0, "pressure": 1.0}},
+    "time": {"t_end": 0.6},
+    "amr": {"stride": 1, "regions": [
+      {"min": [0.2, -1, -1], "max": [0.7, 1, 1], "level": 1, "until": 0.2},
+      {"min": [0.4, -1, -1], "max": [0.5, 1, 1], "level": 2, "from": 0.05, "until": 0.2}]},
+    "output": {"log_every": 0}
+  })");
+  for (const int order : {1, 2}) {
+    INFO("order " << order);
+    j["scheme"] = {{"order", order}};
+    j["amr"]["remap_order"] = order;
+    std::ostringstream log;
+    const Deck deck = parse_deck(j.dump());
+    const hydro::app::RunResult r = hydro::app::run(deck, log);
+    CHECK(r.regrids >= 4);
+    CHECK(r.amr_refined > 0);
+    CHECK(r.amr_coarsened == r.amr_refined);
+    CHECK(r.amr_refused == 0);
+    CHECK_THAT(log.str(), ContainsSubstring(" regrids ("));
+    const HydroState start = hydro::app::initial_state(deck);
+    REQUIRE(r.state.mesh.num_cells() == start.mesh.num_cells());
+    const auto faces = hydro::lagrangian::cell_face_vectors(r.state.mesh);
+    for (Index c = 0; c < r.state.mesh.num_cells(); ++c) {
+      CHECK_THAT(r.state.mass[c] / hydro::lagrangian::cell_volume(r.state.mesh, c, faces),
+                 WithinRel(1.0, 1e-13));
+      CHECK(std::abs(r.state.vel_x[c]) < 1e-13);
+      CHECK(std::abs(r.state.vel_y[c]) < 1e-13);
+      CHECK(std::abs(r.state.vel_z[c]) < 1e-13);
+      CHECK_THAT(r.state.total_energy[c], WithinRel(2.5, 1e-13));
+    }
+  }
+  // Probing an AMR run is refused: its ids change.
+  std::ostringstream log, probe_out;
+  hydro::app::Probes probes;
+  probes.cells = {0};
+  probes.out = &probe_out;
+  CHECK_THROWS_AS(hydro::app::run(parse_deck(j.dump()), log, probes), std::invalid_argument);
+}
+
 TEST_CASE("parse_deck: the Taylor-Green profile and source", "[io]") {
   using hydro::io::EnergySourceType;
   const json tg_initial = {{"taylor_green", {{"density", 2.0}, {"c1", 0.5}, {"c2", 3.0}}}};
@@ -1419,6 +1516,15 @@ TEST_CASE("hydro_run: the same dump at 1, 2 and 4 threads", "[app][integration]"
     deck["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
     deck["time"]["t_end"] = 0.05;  // 28 steps
     check_same(run_threads("sod_euler", deck));
+  }
+  SECTION("Sod with static AMR regions, order 2") {
+    // Task 37: regrids (p4est, the preprocessing remap, the AMR remap).
+    json deck = read_deck_json("sod");
+    deck["scheme"] = {{"order", 2}};
+    deck["time"]["t_end"] = 0.05;
+    deck["amr"] = json::parse(R"({"stride": 5, "regions": [
+        {"min": [0.4, -1, -1], "max": [0.6, 1, 1], "level": 1, "until": 0.03}]})");
+    check_same(run_threads("sod_amr", deck));
   }
   SECTION("a failing run names the same cell") {
     // Sod at cfl 3 tangles in step 2: structured cell 50, and its copies 150,
@@ -2565,4 +2671,50 @@ TEST_CASE("hydro_run: Sod in Euler mode against the Lagrangian run (paper Fig. 1
   CHECK(l1_euler[1] < 0.5 * l1_euler[0]);
   CHECK(l1_euler[1] < 0.0076);
   CHECK(l1_euler[0] < 0.016);
+}
+
+TEST_CASE("hydro_run: Sod with static AMR regions conserves and stays 1D", "[app][integration]") {
+  // Task 37: decks/sod.json (100 x 2 x 2) at order-2 hydro with walls at
+  // both ends, so mass and energy are conserved, and AMR from static regions:
+  // x in [0.3, 0.8) to level 1 until t = 0.15, [0.45, 0.6) to level 2 from
+  // 0.02 to 0.1, regridding every 10 steps. The mesh is back to 100 x 2 x 2
+  // at the end, the flow 1D. Measured: 22 regrids, 617 steps, L1 5.39e-3
+  // against 7.16e-3 for the same deck without AMR (the finer cells, until
+  // they coarsen), conservation to 1e-15.
+  json deck = read_deck_json("sod");
+  deck["boundaries"]["x_min"] = "symmetry";
+  deck["boundaries"]["x_max"] = "symmetry";
+  deck["scheme"] = {{"order", 2}};
+  deck["amr"] = json::parse(R"({"stride": 10, "regions": [
+      {"min": [0.3, -1, -1], "max": [0.8, 1, 1], "level": 1, "until": 0.15},
+      {"min": [0.45, -1, -1], "max": [0.6, 1, 1], "level": 2, "from": 0.02, "until": 0.1}]})");
+  std::ostringstream log;
+  const Deck d = parse_deck(deck.dump());
+  const auto r = hydro::app::run(d, log);
+  CHECK(r.regrids >= 10);
+  CHECK(r.amr_refused == 0);
+  const Columns cols = slab_columns(r.state);
+  REQUIRE(cols.x.size() == 100);
+  CHECK(cols.transverse < 1e-12);
+  CHECK(cols.spread < 1e-12);
+  const HydroState start = hydro::app::initial_state(d);
+  double m0 = 0.0, m1 = 0.0, e0 = 0.0, e1 = 0.0;
+  for (Index c = 0; c < start.mesh.num_cells(); ++c) {
+    m0 += start.mass[c];
+    e0 += start.mass[c] * start.total_energy[c];
+  }
+  for (Index c = 0; c < r.state.mesh.num_cells(); ++c) {
+    m1 += r.state.mass[c];
+    e1 += r.state.mass[c] * r.state.total_energy[c];
+  }
+  CHECK_THAT(m1, WithinRel(m0, 1e-13));
+  CHECK_THAT(e1, WithinRel(e0, 1e-13));
+  const json oracle = read_oracle("sod");
+  const auto rho_ex = oracle["density"].get<std::vector<double>>();
+  double l1 = 0.0;
+  for (std::size_t i = 0; i < cols.x.size(); ++i) {
+    l1 += std::abs(cols.density[i] - exact_at(oracle, rho_ex, cols.x[i])) * 0.01;
+  }
+  INFO("L1 " << l1);
+  CHECK(l1 < 0.006);
 }

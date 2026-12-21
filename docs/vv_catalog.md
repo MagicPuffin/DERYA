@@ -718,6 +718,26 @@ ctest: "hydro_run: Sod in Euler mode against the Lagrangian run".
 
 `python3 scripts/plot_sod_euler.py` (about 45 s).
 
+## Sod with static AMR regions (Task 37)
+
+A check of the regridding machinery (`src/amr/`), not a gate problem:
+the criteria come with Task 38, Sod-AMR against the gate with them.
+`decks/sod.json` (100 x 2 x 2) at order 2 with walls at both ends (so
+mass and energy are conserved), regridded every 10 steps towards static
+regions: [0.3, 0.8) to level 1 until t = 0.15, [0.45, 0.6) to level 2
+from 0.02 to 0.1, after which everything coarsens back.
+
+| Run | L1 density | steps | regrids | refined / coarsened | at first order |
+|---|---|---|---|---|---|
+| no AMR | 7.16e-3 | 212 | | | |
+| static AMR | 5.39e-3 | 617 | 22 | 728 / 728 | 32 |
+
+Mass and total energy conserved to 1e-15, the flow 1D (|v_y|, |v_z|
+below 2e-16, each column's cells within 1e-12), the mesh back on 100 columns at
+t = 0.2. The L1 drops because the shock and contact cross finer cells
+for most of the run. ctest: "hydro_run: Sod with static AMR regions
+conserves and stays 1D".
+
 ## Methodology (run alongside every test, not a test itself)
 - **Grid Convergence Index / Richardson extrapolation** (Roache) — run every
   test at ≥3 resolutions, assert observed order matches formal order, not

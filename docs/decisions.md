@@ -865,10 +865,12 @@ stop and report rather than deciding to override it.
     (`NOTES.md`, "Task 35"). The least-squares gradients of the remap at
     domain boundaries (the paper blames its Euler-AMR's loss of 1D-ness on
     them, Sec. 6.2): **decided in Task 36**, ghost images at walls ("Remap"
-    below). Still open: how the timestep's previous-step V_p (Task 23d)
-    and `node_velocity` carry across a regrid (new nodes take the
-    parent's corner average, our default); and the refinement criterion
-    on the first steps, before any V_p exists.
+    below). How the timestep's previous-step V_p (Task 23d)
+    and `node_velocity` carry across a regrid: **decided in Task 37**, a
+    new node takes the mean of its parent's corners' V_p, the same mean as
+    its position; every other node keeps its own ("AMR" below). Still
+    open: the refinement criterion on the first steps, before any V_p
+    exists (Task 38).
 
 - **Remap** (Task 36): the single-material swept-face remap of paper Sec.
   3.2 and 3.4-3.7, module `src/remap/` (links `mesh`, `bc`, `hydro`), and
@@ -978,6 +980,100 @@ stop and report rather than deciding to override it.
     29's rules (per-face fluxes, per-cell gathers over the cell's faces in
     order, only min/max and integer-count reductions), so its dumps are
     bit-identical at any thread count.
+
+- **AMR** (Task 37): regridding of a forest mesh in Lagrange mode, paper
+  Secs. 5.1, 5.2 and 5.4 with one material on one rank, module `src/amr/`
+  (links `forest`, `remap`, `hydro`), driven by the deck's `amr` block
+  (static regions by time until Task 38's criteria). From the paper unless
+  marked "our choice".
+  - *Topology* (`Forest::adapt`): one flag per leaf, +1, -1 or 0; refine
+    once, coarsen a family whose 8 leaves all ask (none of them just
+    refined), then 2:1 balance. The balance refines a leaf at most once (the
+    forest was balanced, and refining every leaf once is balanced too). A
+    family that the balance splits again counts as kept. Each new leaf's
+    ancestry (kept, refined with its child id, coarsened with its 8
+    children) comes from the leaves' (tree, level, coordinates) before and
+    after. A trial adaptation runs on a copy of the forest (the copy shares
+    the immutable connectivity), so a refused coarsening can be redone
+    without it. `ForestMesh` gains each cell's origin and each node's
+    lattice point, so old and new nodes are matched by lattice point.
+  - *Preprocessing, Alg. 2:* for each coarsened family, coarse level by
+    coarse level from the coarsest, the old nodes at its coarse cell's 12
+    edge midpoints, 6 face centers and center move to the mean of the
+    coarse cell's corners around each point (2, 4 or 8). One function
+    places every such point, summing the corners in p4est order, so a
+    point placed twice (Alg. 1, then Alg. 2 after a refine and a coarsen)
+    lands on the same bits.
+  - *Preprocessing, item 3, extended (our choice).* The paper moves the
+    edge-hanging nodes of a refined cell's faces to their edges' midpoints
+    (Eq. 23 needs every non-corner node of the face at a midpoint). The
+    same holds for any face whose node set changes. A cell sharing only
+    an edge with a refined cell gains an edge-hanging node on two of its
+    faces. A cell next to a coarsened family loses some. If such a face
+    has another edge-hanging node off its midpoint, p*_f moves and the
+    face's volume changes by (Δp*_f · S)/3. So: every octant side of an
+    old cell not being coarsened, not split against four finer cells,
+    with a node added or removed at its center or on its edges, has its
+    edge-hanging nodes moved to their midpoints. In Lagrange mode they
+    really are off the midpoints: an edge-hanging node moves with the
+    flow, not with its edge's ends.
+  - *The preprocessing remap:* one `remap::remap` of the state from the
+    old positions to the preprocessed ones, at `amr.remap_order`, skipped
+    when no node moved (bit for bit).
+  - *Alg. 1, new positions:* a node of the new mesh that was a node of the
+    old one keeps its preprocessed position (found by lattice point,
+    Alg. 1's "if not processed"). A new node is a point of a refined
+    parent's 3 x 3 x 3 lattice and takes the mean of the parent's corners
+    around it. Volume: each refined parent's children, each coarse cell
+    and each kept cell have the volume of what they replace, to round-off
+    (Eqs. 19-23), tested by a uniform state staying uniform to 1e-13
+    through a mixed regrid of a distorted three-level mesh.
+  - *Guarded coarsening (our choice of test).* A cell is valid when every
+    tetrahedron (x, p, p+, p*_f) of its face triangles about its volume
+    centroid x has positive volume (star-shaped about x, as the remap's
+    surrogate prisms need). A family is refused if its coarse cell, or an
+    old cell whose nodes its Alg. 2 moved, is not valid. The adaptation is
+    then redone without its flags until none is refused. Each refusal is
+    counted in the run's summary and logged with the step and time.
+    Refinement is not guarded. A tangled child or kept cell, or an old
+    cell tangled by item 3 alone, fails the run.
+  - *The AMR remap* (Sec. 5.2), on the remap's quantities (m, m V, m eps,
+    m |V|^2 / 2) of the preprocessed state. A kept cell keeps them. A
+    coarse cell takes its children's sums (Eq. 25). A refined parent's
+    children d take, at first order, the parent's quantities times V_d /
+    sum V_d. At second order they add V_d g . (C_d - C), with g the
+    parent's limited least-squares gradients (`remap::reconstruct`, ghost
+    images at walls, Barth-Jespersen) and C the children's
+    volume-weighted mean centroid. C equals the parent's centroid to
+    round-off, and using it makes the children's sum the parent's to
+    round-off whatever the round-off in the volumes. The velocity is
+    momentum over mass and the total energy (m eps + m |V|^2 / 2) / m,
+    which is Eq. 26's correction, so total energy is conserved.
+    *Our choice, a positivity fallback:* the paper relies on
+    Barth-Jespersen for positivity, but Eq. 26's correction (the remapped
+    kinetic energy minus |P|^2 / 2m) has no sign. If a child's density or
+    corrected internal energy per unit volume leaves the range of the old
+    values over C(P(c)) (widened by 1e-12 of its scale), all 8 children
+    take the first-order values. Counted in the run's summary: 32 of the
+    728 refinements in ctest's AMR Sod. Coarsening can only heat
+    (Cauchy-Schwarz), so it needs none.
+  - *Node data:* a new node's V_p (the last step's, for the timestep
+    controller and SP-V) is the same corner mean as its position; other
+    nodes keep theirs. The step topology (node corners, SP-V stencils) is
+    rebuilt after every regrid that changes the mesh.
+  - *Driver:* a regrid after every `amr.stride`-th step (10 by default,
+    the paper's), except a step ending on t_end. Each cell is flagged
+    towards its target level, one level per regrid. Lagrange mode only for
+    now (Euler-AMR is Task 39). Probing an AMR run is refused, since its
+    ids change. Everything in `src/amr/` is serial except the remap calls,
+    so AMR dumps are bit-identical at any thread count (ctest's thread
+    test).
+  - *Boundaries:* the preprocessing moves nodes to means of other nodes.
+    On a planar side that stays on the plane. On a curved side (a polar
+    box's arcs) it would cut the chord, and an outflow or pressure side
+    then loses what it sweeps. No v0.4 AMR deck has one (Sod,
+    Woodward-Colella, Sedov's quarter plane are all planar). Revisit if
+    one does.
 
 ## Testing
 - **Tier 1 — unit tests (Catch2):** one function/equation at a time, test

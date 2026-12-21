@@ -1,6 +1,7 @@
 #include "forest.hpp"
 
 #include <p8est.h>
+#include <p8est_bits.h>
 #include <p8est_connectivity.h>
 #include <p8est_iterate.h>
 
@@ -11,8 +12,11 @@
 #include <mutex>
 #include <stdexcept>
 #include <unordered_map>
+#include <utility>
 
 namespace hydro::forest {
+
+static_assert(kRootLength == P8EST_ROOT_LEN, "forest.hpp's kRootLength is not p4est's");
 
 namespace {
 
@@ -125,6 +129,59 @@ int refine_by_position(p8est_t* p8est, p4est_topidx_t which_tree, p8est_quadrant
   return quadrant->level < level;
 }
 
+
+// A leaf, as Forest::adapt finds it before and after: its tree, level and
+// first corner within the tree.
+struct LeafKey {
+  p4est_topidx_t tree;
+  int level;
+  p4est_qcoord_t x, y, z;
+  bool operator==(const LeafKey& o) const {
+    return tree == o.tree && level == o.level && x == o.x && y == o.y && z == o.z;
+  }
+};
+
+struct LeafKeyHash {
+  std::size_t operator()(const LeafKey& k) const {
+    std::uint64_t h = static_cast<std::uint64_t>(k.tree) * 0x9E3779B97F4A7C15ULL;
+    h ^= static_cast<std::uint64_t>(k.level) + 0x7F4A7C15ULL + (h << 6) + (h >> 2);
+    h ^= static_cast<std::uint64_t>(k.x) * 0xC2B2AE3D27D4EB4FULL + (h << 6) + (h >> 2);
+    h ^= static_cast<std::uint64_t>(k.y) * 0x165667B19E3779F9ULL + (h << 6) + (h >> 2);
+    h ^= static_cast<std::uint64_t>(k.z) * 0x27D4EB2F165667C5ULL + (h << 6) + (h >> 2);
+    return static_cast<std::size_t>(h);
+  }
+};
+
+LeafKey leaf_key(p4est_topidx_t tree, const p8est_quadrant_t* q) {
+  return {tree, q->level, q->x, q->y, q->z};
+}
+
+// The leaves before an adapt, each with its index and flag, through
+// user_pointer.
+struct OldLeaf {
+  mesh::Index index;
+  int flag;
+};
+using OldLeaves = std::unordered_map<LeafKey, OldLeaf, LeafKeyHash>;
+
+int refine_flagged(p8est_t* p8est, p4est_topidx_t which_tree, p8est_quadrant_t* quadrant) {
+  const auto* old = static_cast<const OldLeaves*>(p8est->user_pointer);
+  const auto it = old->find(leaf_key(which_tree, quadrant));
+  return it != old->end() && it->second.flag > 0;
+}
+
+// A family whose 8 members were all leaves before, each asking to coarsen
+// (not the children of a leaf just refined).
+int coarsen_flagged(p8est_t* p8est, p4est_topidx_t which_tree, p8est_quadrant_t* quadrants[]) {
+  const auto* old = static_cast<const OldLeaves*>(p8est->user_pointer);
+  for (int k = 0; k < P8EST_CHILDREN; ++k) {
+    if (quadrants[k] == nullptr) return 0;
+    const auto it = old->find(leaf_key(which_tree, quadrants[k]));
+    if (it == old->end() || it->second.flag >= 0) return 0;
+  }
+  return 1;
+}
+
 }  // namespace
 
 Forest::Forest(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz) {
@@ -132,8 +189,8 @@ Forest::Forest(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz) {
     throw std::invalid_argument("Forest: brick dimensions must be >= 1");
   }
   init_p4est_once();
-  conn_ = p8est_connectivity_new_brick(nx, ny, nz, 0, 0, 0);
-  p8est_ = p8est_new(sc_MPI_COMM_WORLD, conn_, 0, nullptr, nullptr);
+  conn_.reset(p8est_connectivity_new_brick(nx, ny, nz, 0, 0, 0), p8est_connectivity_destroy);
+  p8est_ = p8est_new(sc_MPI_COMM_WORLD, conn_.get(), 0, nullptr, nullptr);
 
   // A brick's vertices sit at integer coordinates; a tree's first corner
   // is its brick position.
@@ -150,8 +207,40 @@ Forest::Forest(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz) {
 }
 
 Forest::~Forest() {
-  p8est_destroy(p8est_);
-  p8est_connectivity_destroy(conn_);
+  // The forest before the connectivity it borrows (conn_, a member,
+  // outlives this body).
+  if (p8est_ != nullptr) p8est_destroy(p8est_);
+}
+
+Forest::Forest(const Forest& other)
+    : nx_(other.nx_),
+      ny_(other.ny_),
+      nz_(other.nz_),
+      tree_at_(other.tree_at_),
+      tree_brick_(other.tree_brick_),
+      conn_(other.conn_),
+      p8est_(p8est_copy(other.p8est_, 0)) {}
+
+Forest::Forest(Forest&& other) noexcept
+    : nx_(other.nx_),
+      ny_(other.ny_),
+      nz_(other.nz_),
+      tree_at_(std::move(other.tree_at_)),
+      tree_brick_(std::move(other.tree_brick_)),
+      conn_(std::move(other.conn_)),
+      p8est_(other.p8est_) {
+  other.p8est_ = nullptr;
+}
+
+Forest& Forest::operator=(Forest other) {
+  std::swap(nx_, other.nx_);
+  std::swap(ny_, other.ny_);
+  std::swap(nz_, other.nz_);
+  std::swap(tree_at_, other.tree_at_);
+  std::swap(tree_brick_, other.tree_brick_);
+  std::swap(conn_, other.conn_);
+  std::swap(p8est_, other.p8est_);
+  return *this;
 }
 
 std::int64_t Forest::num_trees() const { return conn_->num_trees; }
@@ -198,6 +287,71 @@ void Forest::refine(const mesh::StructuredMeshSpec& spec,
 
 void Forest::balance() { p8est_balance(p8est_, P8EST_CONNECT_FULL, nullptr); }
 
+std::vector<Ancestry> Forest::adapt(const std::vector<int>& flag) {
+  if (static_cast<std::int64_t>(flag.size()) != p8est_->local_num_quadrants) {
+    throw std::invalid_argument("Forest::adapt: not one flag per leaf");
+  }
+  if (!is_balanced()) throw std::invalid_argument("Forest::adapt: the forest is not 2:1 balanced");
+  OldLeaves old;
+  old.reserve(flag.size());
+  mesh::Index index = 0;
+  for (p4est_topidx_t t = p8est_->first_local_tree; t <= p8est_->last_local_tree; ++t) {
+    p8est_tree_t* tree = p8est_tree_array_index(p8est_->trees, t);
+    for (std::size_t q = 0; q < tree->quadrants.elem_count; ++q, ++index) {
+      const p8est_quadrant_t* quad = p8est_quadrant_array_index(&tree->quadrants, q);
+      const int f = flag[index];
+      if (f < -1 || f > 1) throw std::invalid_argument("Forest::adapt: a flag not in {-1, 0, 1}");
+      if (f > 0 && quad->level >= P8EST_QMAXLEVEL) {
+        throw std::invalid_argument("Forest::adapt: a leaf at the deepest level flagged to refine");
+      }
+      old.emplace(leaf_key(t, quad), OldLeaf{index, f});
+    }
+  }
+  p8est_->user_pointer = &old;
+  p8est_refine(p8est_, 0, refine_flagged, nullptr);
+  p8est_coarsen(p8est_, 0, coarsen_flagged, nullptr);
+  p8est_->user_pointer = nullptr;
+  balance();
+
+  std::vector<Ancestry> ancestry;
+  ancestry.reserve(static_cast<std::size_t>(p8est_->local_num_quadrants));
+  for (p4est_topidx_t t = p8est_->first_local_tree; t <= p8est_->last_local_tree; ++t) {
+    p8est_tree_t* tree = p8est_tree_array_index(p8est_->trees, t);
+    for (std::size_t q = 0; q < tree->quadrants.elem_count; ++q) {
+      const p8est_quadrant_t* quad = p8est_quadrant_array_index(&tree->quadrants, q);
+      Ancestry a;
+      auto it = old.find(leaf_key(t, quad));
+      if (it == old.end() && quad->level > 0) {
+        p8est_quadrant_t parent;
+        p8est_quadrant_parent(quad, &parent);
+        it = old.find(leaf_key(t, &parent));
+        if (it != old.end()) {
+          a.fate = Fate::Refined;
+          a.child = p8est_quadrant_child_id(quad);
+        }
+      } else if (it != old.end()) {
+        a.fate = Fate::Kept;
+      }
+      if (it != old.end()) {
+        a.old[0] = it->second.index;
+      } else {
+        p8est_quadrant_t children[P8EST_CHILDREN];
+        p8est_quadrant_childrenv(quad, children);
+        a.fate = Fate::Coarsened;
+        for (int k = 0; k < P8EST_CHILDREN; ++k) {
+          const auto it = old.find(leaf_key(t, &children[k]));
+          if (it == old.end()) {
+            throw std::logic_error("Forest::adapt: a new leaf with no old leaf, parent or children");
+          }
+          a.old[k] = it->second.index;
+        }
+      }
+      ancestry.push_back(a);
+    }
+  }
+  return ancestry;
+}
+
 bool Forest::is_balanced() const {
   return p8est_is_balanced(p8est_, P8EST_CONNECT_FULL) != 0;
 }
@@ -231,6 +385,7 @@ ForestMesh Forest::mesh(const mesh::StructuredMeshSpec& spec) const {
 
   ForestMesh fm;
   mesh::Mesh& m = fm.mesh;
+  fm.cell_origin.reserve(num_cells);
   fm.cell_tree.reserve(num_cells);
   fm.cell_level.reserve(num_cells);
   // Each cell's 8 corners, as lattice points.
@@ -251,6 +406,7 @@ ForestMesh Forest::mesh(const mesh::StructuredMeshSpec& spec) const {
                      first.z + (k >> 2) * len};
       }
       corners.push_back(octant);
+      fm.cell_origin.push_back({first.x, first.y, first.z});
       fm.cell_tree.push_back(t);
       fm.cell_level.push_back(quad->level);
     }
@@ -264,6 +420,7 @@ ForestMesh Forest::mesh(const mesh::StructuredMeshSpec& spec) const {
   for (Index c = 0; c < cells; ++c) {
     for (const Lattice& p : corners[c]) {
       if (node_at.emplace(p, m.num_nodes()).second) {
+        fm.node_lattice.push_back({p.x, p.y, p.z});
         const mesh::Vec3 x = box_position(spec, p);
         m.node_x.push_back(x[0]);
         m.node_y.push_back(x[1]);
