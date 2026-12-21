@@ -56,6 +56,12 @@ struct RunResult {
   lagrangian::HydroState state;
   double t = 0.0;
   long steps = 0;
+  // Euler mode, summed over the run (remap::RemapStats): remaps done,
+  // substeps included; faces whose second-order correction the FCR cut; and
+  // cells left without their upper internal-energy bound.
+  long remap_substeps = 0;
+  long remap_limited_faces = 0;
+  long remap_unbounded_cells = 0;
 };
 
 // Cells and nodes to trace through a run (hydro_run --probe, --probe-node).
@@ -78,7 +84,8 @@ struct Probes {
 // Runs the deck from t = 0 to t_end: dt from timestep::stable_dt (dt^0 =
 // min(dt_initial, CFL)), then a step of the deck's scheme
 // (lagrangian::scheme_step: first order or predictor-corrector, the latter
-// given the previous step's V_p for its limiter), the last step cut to land
+// given the previous step's V_p for its limiter), in Euler mode (io::Ale)
+// followed by the remap back to the initial mesh, the last step cut to land
 // on t_end; likewise a step cut to land on each of deck.dumps' times, where
 // the state is written to that dump's path (io::write_dump) and a line to
 // log. The growth limit on dt applies to the stable dt, so a cut step does

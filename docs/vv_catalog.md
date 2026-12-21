@@ -683,6 +683,41 @@ differs by 1.2%, through its x_c (`NOTES.md`, "Task 35"). The flow stays
 
 `python3 scripts/plot_sod_uneven.py` (about 30 s).
 
+## Sod in Euler mode (Task 36, paper Sec. 6.2, Fig. 19)
+
+Indirect Euler: a Lagrangian step, then the swept-face remap back to the
+initial mesh, every step (`decks/sod_euler.json`, `ale.mode = "euler"`).
+Sod on the paper's 200 x 4 x 4 (cubic cells, [0, 1] x [0, 0.02]^2), order-2
+hydro (SP-V) in every run, against the same mesh in Lagrange mode. Reported,
+not gated; v0.4's gate compares Euler-AMR with this uniform Euler run
+(`roadmap.md`, "v0.4 gate", item 2).
+
+| Run | L1 density | steps | remaps | 1D: column spread, max \|v_y\|, \|v_z\| |
+|---|---|---|---|---|
+| Lagrange | 3.528e-3 | 427 | | 2e-13, 5e-15 |
+| Euler, first-order remap | 9.694e-3 | 202 | 391 | 3e-14, 2e-15 |
+| Euler, second-order remap | 3.710e-3 | 214 | 406 | 2e-13, 2e-15 |
+| 100 x 2 x 2 (ctest): Lagrange | 6.85e-3 | 212 | | |
+| 100 x 2 x 2: Euler, remap order 1 / 2 | 1.546e-2 / 7.26e-3 | 101 / 108 | 188 / 194 | round-off |
+
+As the paper's Fig. 19: the first-order remap is much more diffusive (2.7x
+the Lagrangian L1), and the second-order remap is close to the Lagrangian
+run but above it (+5%), the difference at the contact, which the Euler
+mesh smears over a few cells where the Lagrangian mesh keeps it in one.
+The Euler runs take half the steps: their cells keep their size, the
+Lagrangian ones behind the shock shrink. One remap moves a face at most
+h/6 (the surrogate prisms, `decisions.md`, "Remap"), so most steps take two.
+The flow stays 1D to round-off thanks to the ghost images at the walls in
+the remap's gradients; without them the second-order run's columns
+differed by 6.5e-3 (the paper's own "slight loss of 1D", which it blames
+on its least-squares gradients at boundaries). Mass and total energy are
+conserved to round-off (nothing crosses the ends, at rest by t = 0.2).
+ctest: "hydro_run: Sod in Euler mode against the Lagrangian run".
+
+![Sod in Euler mode against Lagrange](figures/profiles_sod_euler.png)
+
+`python3 scripts/plot_sod_euler.py` (about 45 s).
+
 ## Methodology (run alongside every test, not a test itself)
 - **Grid Convergence Index / Richardson extrapolation** (Roache) — run every
   test at ≥3 resolutions, assert observed order matches formal order, not

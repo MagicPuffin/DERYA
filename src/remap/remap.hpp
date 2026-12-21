@@ -1,0 +1,118 @@
+#pragma once
+
+#include <vector>
+
+#include "bc.hpp"
+#include "hydro.hpp"
+#include "mesh.hpp"
+
+namespace hydro::remap {
+
+// Single-material swept-face remap (Colaïtis, Guisset & Breil, SSRN 5167115,
+// Sec. 3.2 and 3.4-3.7, with one material): a state on its mesh moved onto
+// other positions of the same nodes, conserving mass, momentum and total
+// energy. See decisions.md, "Remap".
+//
+// Each face f is split, as in Eq. 5, into the triangles (p, p+, p*_f) of its
+// consecutive nodes and its center p*_f (the mean of its nodes); triangle k
+// of face f is (face_nodes_of(f)[k], face_nodes_of(f)[k + 1], p*_f), stored
+// at face_node_offset[f] + k (one per face node, like the nodal face area
+// vectors). Its orientation is the owner's: the normal points out of the
+// owner cell.
+
+using lagrangian::Vec3;
+using mesh::Index;
+
+// Node positions, one entry per mesh node.
+struct Positions {
+  std::vector<double> x, y, z;
+};
+Positions positions(const mesh::Mesh& m);
+
+// The face-split cells' volumes and volume centroids (the cell as the union
+// of the tetrahedra (x_c, p, p+, p*_f) over its face triangles, x_c the mean
+// of its nodes). The volume is the Lagrangian scheme's (lagrangian::
+// cell_volume), summed another way.
+struct CellGeometry {
+  std::vector<double> volume;
+  std::vector<Vec3> centroid;
+};
+CellGeometry cell_geometry(const mesh::Mesh& m);
+
+// Signed volume swept by each face triangle (indexed as above) when the
+// nodes move from m's positions to `to`: the volume of the region between
+// the triangle's old and new positions, its three sides the bilinear
+// surfaces between the old and new edges (each taken as the mean of its two
+// triangulations, the same from either side). Positive when the triangle
+// moves out of the face's owner, which then gains that volume. Over the
+// triangles of a cell's faces (with the neighbor's sign reversed), they sum
+// to the change of the cell's volume, to round-off.
+std::vector<double> swept_volumes(const mesh::Mesh& m, const Positions& to);
+
+// Least-squares gradient of a cell field (one value per cell, at its volume
+// centroid, cell_geometry) on the nodal stencil C(P(c)) (paper Sec. 3.2,
+// after [29]): minimizes sum w (value_c' - value_c - g . (x_c' - x_c))^2 over
+// the stencil's members c' != c, w = 1 / |x_c' - x_c|^2. At symmetry and
+// piston walls of bcs the stencil has ghost cells: the mirror images of the
+// c' in C(P(c)) across each set of walls on which c and c' share a node (a
+// scalar's image keeps its value). Directions in which the stencil has no
+// extent get no gradient: the normal matrix is inverted on its range,
+// eigenvalues below 1e-12 of the largest dropped. Exact for a linear field
+// whose gradient is parallel to every wall a cell touches (any linear field
+// away from walls).
+std::vector<Vec3> least_squares_gradients(const mesh::Mesh& m, const bc::BoundarySet& bcs,
+                                          const std::vector<double>& value,
+                                          const lagrangian::NodeNeighborhoods& neighborhoods);
+
+// What one remap did.
+struct RemapStats {
+  // Remaps the move was split into (the ALE CFL, below).
+  int substeps = 0;
+  // Over all substeps: faces with a non-zero second-order correction that
+  // the FCR cut (coefficient below 1), and cells whose upper internal-energy
+  // bound already failed at first order beyond round-off (left unbounded,
+  // see remap).
+  long limited_faces = 0;
+  long unbounded_cells = 0;
+};
+
+// Remaps s from its mesh's node positions onto `to` (same nodes), at first or
+// second order, and moves the mesh there. Sec. 3.4: the masses, momenta
+// m V, internal energies m eps and kinetic energies m |V|^2 / 2 are
+// remapped; the velocity is the new momentum over the new mass and the
+// total energy the sum of the two new energies over the new mass (Eq. 17:
+// the internal energy is corrected by the kinetic energy that the
+// projection of momentum loses).
+//   - A triangle sweeping volume V takes V times its donor's value per unit
+//     volume (Eq. 10): the face's neighbor if V > 0 (the owner gains), else
+//     the owner. Wall faces (symmetry, piston) sweep nothing; on the other
+//     boundary faces the owner is the donor either way.
+//   - Second order (Eq. 11): plus V chi_c' g_c' . (C - x_c'), with g_c' the
+//     least-squares gradient of the donor's value per unit volume (the
+//     momentum's ghost images reflected), chi_c' its Barth-Jespersen factor
+//     (controls over the same stencil, ghosts included; extrapolations at
+//     c''s nodes), x_c' its centroid and C the centroid of the surrogate
+//     prism (Sec. 3.3): the tetrahedron (p, p+, p*_f, x_c') cut parallel to
+//     the triangle so that the part next to the triangle has volume |V|.
+//   - Flux correction (Sec. 3.6-3.7): each face's second-order correction
+//     is scaled by a coefficient in [0, 1], the lesser of its two cells'.
+//     A cell's keeps its density within the range of the old densities
+//     over C(P(c)) whatever its neighbors' coefficients are, and its
+//     corrected internal energy per unit volume within the range of the
+//     old ones (Eq. 18's quadratic); a cell that the mixed coefficients
+//     still put out of the energy range gets 0, until none does. A bound
+//     that fails at first order already (only the upper energy bound can:
+//     the correction adds the kinetic energy lost) is not applied.
+//   - The ALE CFL (Sec. 3.5): a triangle's surrogate prism exists when |V|
+//     is below its tetrahedron's volume, which also keeps every cell's
+//     first-order update convex. Where one is not, the move is split into
+//     substeps (the positions interpolated linearly), halved until each
+//     fits.
+// neighborhoods are node_neighborhoods(s.mesh). Throws std::runtime_error if
+// a move still does not fit at 1/1024 of itself (a tangled or non-star cell),
+// and std::invalid_argument on positions of the wrong size or an order
+// other than 1 or 2.
+RemapStats remap(lagrangian::HydroState& s, const Positions& to, const bc::BoundarySet& bcs,
+                 int order, const lagrangian::NodeNeighborhoods& neighborhoods);
+
+}  // namespace hydro::remap

@@ -598,6 +598,38 @@ TEST_CASE("parse_deck: the scheme block", "[io]") {
   check_rejected(j, "scheme: expected an object");
 }
 
+TEST_CASE("parse_deck: the ale block", "[io]") {
+  using hydro::io::AleMode;
+  const Deck d = parse_deck(small_deck().dump());
+  CHECK(d.ale.mode == AleMode::Lagrange);
+  CHECK(d.ale.remap_order == 2);
+
+  json j = small_deck();
+  j["ale"] = {{"mode", "euler"}};
+  const Deck e = parse_deck(j.dump());
+  CHECK(e.ale.mode == AleMode::Euler);
+  CHECK(e.ale.remap_order == 2);
+  j["ale"] = {{"mode", "euler"}, {"remap_order", 1}};
+  CHECK(parse_deck(j.dump()).ale.remap_order == 1);
+  j["ale"] = {{"mode", "lagrange"}};
+  CHECK(parse_deck(j.dump()).ale.mode == AleMode::Lagrange);
+
+  j["ale"] = {{"mode", "ale"}};
+  check_rejected(j, "ale.mode: expected \"lagrange\" or \"euler\"");
+  j["ale"] = {{"remap_order", 3}};
+  check_rejected(j, "ale.remap_order: must be 1 or 2");
+  j["ale"] = {{"order", 2}};
+  check_rejected(j, "ale.order: unknown key");
+  j["ale"] = "euler";
+  check_rejected(j, "ale: expected an object");
+  // A piston moves the boundary off the initial mesh's.
+  j["ale"] = {{"mode", "euler"}};
+  j["boundaries"]["x_min"] = {{"type", "piston"}, {"velocity", {1.0, 0.0, 0.0}}};
+  check_rejected(j, "ale.mode: \"euler\" takes no piston boundary");
+  j["ale"] = {{"mode", "lagrange"}};
+  CHECK_NOTHROW(parse_deck(j.dump()));
+}
+
 TEST_CASE("parse_deck: the Taylor-Green profile and source", "[io]") {
   using hydro::io::EnergySourceType;
   const json tg_initial = {{"taylor_green", {{"density", 2.0}, {"c1", 0.5}, {"c2", 3.0}}}};
@@ -1308,7 +1340,8 @@ TEST_CASE("hydro_run: the same dump at 1, 2 and 4 threads", "[app][integration]"
   // unlimited (Taylor-Green). And a failing run reports the same cell (the
   // lowest, as serially) at every thread count. A build without OpenMP runs
   // each serially, and the test still holds. Since Task 34 the decks are on
-  // the forest, Guderley's on the structured mesh: both producers.
+  // the forest, Guderley's on the structured mesh: both producers. Since
+  // Task 36, Sod in Euler mode (the remap).
   const auto dir = std::filesystem::temp_directory_path();
   const auto slurp = [](const std::string& path) {
     std::ifstream in(path, std::ios::binary);
@@ -1377,6 +1410,15 @@ TEST_CASE("hydro_run: the same dump at 1, 2 and 4 threads", "[app][integration]"
     deck["mesh"]["cells"] = {8, 8, 1};
     deck["time"]["t_end"] = 0.2;  // 13 steps
     check_same(run_threads("taylor_green", deck));
+  }
+  SECTION("Sod in Euler mode, second-order remap") {
+    // Task 36: the remap after every step (face fluxes, gathers per cell,
+    // the FCR's coefficients, only min/max and count reductions).
+    json deck = read_deck_json("sod");
+    deck["scheme"] = {{"order", 2}};
+    deck["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
+    deck["time"]["t_end"] = 0.05;  // 28 steps
+    check_same(run_threads("sod_euler", deck));
   }
   SECTION("a failing run names the same cell") {
     // Sod at cfl 3 tangles in step 2: structured cell 50, and its copies 150,
@@ -2462,4 +2504,65 @@ TEST_CASE("hydro_run: Sod on an uneven forest (paper Sec. 6.1)", "[app][integrat
     INFO("largest relative density difference " << worst);
     CHECK(worst < 1e-10);
   }
+}
+
+TEST_CASE("hydro_run: Sod in Euler mode against the Lagrangian run (paper Fig. 19)",
+          "[app][integration]") {
+  // Task 36: decks/sod.json (100 x 2 x 2) at order-2 hydro, in Lagrange mode
+  // and in indirect Euler mode (a Lagrangian step, then the swept-face remap
+  // back to the initial mesh) with first- and second-order remap. The Euler
+  // runs stay on the initial mesh bit for bit, keep the flow 1D (the walls'
+  // ghost cells in the remap's gradients), and conserve mass and energy:
+  // nothing crosses the outflow ends, at rest by t = 0.2. The paper's
+  // ordering (Fig. 19): first-order remap far more diffusive, second-order
+  // close to but above the Lagrangian run. Measured: L1 6.85e-3 (Lagrange,
+  // 212 steps), 1.546e-2 (remap order 1, 101 steps), 7.26e-3 (order 2, 108
+  // steps); the 200 x 4 x 4 runs are in vv_catalog.md, "Sod in Euler mode".
+  std::ostringstream log;
+  json deck = read_deck_json("sod");
+  deck["scheme"] = {{"order", 2}};
+  const json oracle = read_oracle("sod");
+  const auto rho_ex = oracle["density"].get<std::vector<double>>();
+  const auto l1 = [&](const Columns& cols) {
+    double sum = 0.0;  // per unit cross-section: each column's length 0.01
+    for (std::size_t i = 0; i < cols.x.size(); ++i) {
+      sum += std::abs(cols.density[i] - exact_at(oracle, rho_ex, cols.x[i])) * 0.01;
+    }
+    return sum;
+  };
+  const auto lagrange = hydro::app::run(parse_deck(deck.dump()), log);
+  const double l1_lagrange = l1(slab_columns(lagrange.state));
+  const hydro::mesh::Mesh initial = hydro::app::initial_mesh(parse_deck(deck.dump()));
+  const HydroState start = hydro::app::initial_state(parse_deck(deck.dump()));
+  double l1_euler[2];
+  for (const int order : {1, 2}) {
+    INFO("remap order " << order);
+    deck["ale"] = {{"mode", "euler"}, {"remap_order", order}};
+    const auto r = hydro::app::run(parse_deck(deck.dump()), log);
+    CHECK(r.t == 0.2);
+    CHECK(r.remap_substeps >= r.steps);
+    CHECK(r.state.mesh.node_x == initial.node_x);
+    CHECK(r.state.mesh.node_y == initial.node_y);
+    CHECK(r.state.mesh.node_z == initial.node_z);
+    const Columns cols = slab_columns(r.state);
+    REQUIRE(cols.x.size() == 100);
+    CHECK(cols.transverse < 1e-12);
+    CHECK(cols.spread < 1e-12);
+    double m0 = 0.0, m1 = 0.0, e0 = 0.0, e1 = 0.0;
+    for (Index c = 0; c < start.mesh.num_cells(); ++c) {
+      m0 += start.mass[c];
+      e0 += start.mass[c] * start.total_energy[c];
+      m1 += r.state.mass[c];
+      e1 += r.state.mass[c] * r.state.total_energy[c];
+    }
+    CHECK_THAT(m1, WithinRel(m0, 1e-13));
+    CHECK_THAT(e1, WithinRel(e0, 1e-12));
+    l1_euler[order - 1] = l1(cols);
+  }
+  INFO("L1: Lagrange " << l1_lagrange << ", Euler remap order 1 " << l1_euler[0]
+                       << ", order 2 " << l1_euler[1]);
+  CHECK(l1_lagrange < l1_euler[1]);
+  CHECK(l1_euler[1] < 0.5 * l1_euler[0]);
+  CHECK(l1_euler[1] < 0.0076);
+  CHECK(l1_euler[0] < 0.016);
 }

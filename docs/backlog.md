@@ -1595,7 +1595,7 @@ Tasks:
   of the Green gradient; a uniform state at rest
   stays at rest across levels, conservation to round-off, the GCL; the
   uneven-mesh Sod of Sec. 6.1 (Fig. 17), reported
-- **Task 36 — Single-material remap and indirect Euler**: the swept-face
+- **Task 36 — Single-material remap and indirect Euler** — ✅ DONE (below): the swept-face
   remap (Sec. 3.2, 3.4-3.7: least-squares gradients on the nodal
   stencil, Barth-Jespersen, the ALE CFL, flux correction, the
   total-energy correction) on a fixed topology, first then second
@@ -1626,6 +1626,68 @@ Tasks:
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
   check (v_z and the z layers at round-off) on the AMR runs; the report
   (`make_report.py`) extended with the v0.4 tables and figures
+
+## Task 36 — Single-material remap and indirect Euler — ✅ DONE
+Files: `src/remap/{remap.hpp,remap.cpp,CMakeLists.txt}` (new),
+`src/CMakeLists.txt`, `src/io/deck.{hpp,cpp}`,
+`src/app/{driver.hpp,driver.cpp,CMakeLists.txt}`, `decks/sod_euler.json`
+(new), `tests/unit/test_remap.cpp` (new), `tests/unit/test_driver.cpp`,
+`tests/unit/CMakeLists.txt`, `scripts/plot_sod_euler.py` (new),
+`docs/figures/profiles_sod_euler.png` (new),
+`docs/{decisions,deck_format,NOTES,vv_catalog,backlog}.md`, `README.md`.
+The hydro step is not touched: every Lagrangian dump stays bit-identical
+(`benchmark.py`, both producers).
+- [x] `remap` module (links `mesh`, `hydro`, `bc`): the swept-face remap of
+      paper Sec. 3.2 and 3.4-3.7 with one material, from a state on its
+      (Lagrangian) mesh onto other positions of the same nodes. Each face
+      split into the triangles (p, p+, p*_f) of Eq. 5; the signed volume
+      each sweeps; upwind donor (Eq. 10); surrogate prisms toward the
+      donor's volume centroid (Sec. 3.3, one material); m, mV, m eps and
+      m |V|^2 / 2 remapped (Sec. 3.4), the total energy from the last two
+      (Eq. 17). Second order: least-squares gradients of the per-volume
+      values on the nodal stencil C(P(c)), Barth-Jespersen at c's nodes,
+      Eq. 11's centroid term; flux-corrected (Sec. 3.6) on density and on
+      the corrected internal energy (Eq. 18), the coefficients per face so
+      the correction stays conservative. Sub-stepping when a swept volume
+      leaves no surrogate prism (the ALE CFL, Sec. 3.5). Our choices in
+      `decisions.md`, "Remap", among them **ghost images at walls** in the
+      gradients (the open question of v0.4's setups, settled by
+      measurement: without them Sod's columns drift 6.5e-3 apart)
+- [x] Indirect Euler (deck `ale.mode = "euler"`): a Lagrangian step of
+      the deck's scheme, then the remap back to the initial mesh, every
+      step; `ale.remap_order` 1 or 2. No piston (a deck error). The run's
+      summary line counts the remaps and the FCR's limited faces
+- [x] Tests (`test_remap.cpp`, 10 cases): swept volumes of a moved face and
+      their sum over each cell equal to its volume change (1e-14 V); the
+      volume centroids; least-squares gradients exact for linear fields
+      (distorted three-level mesh, walls, thin slab) and 1D at walls with
+      the ghost images (0.1 transverse without); a uniform moving state
+      unchanged at both orders (closed and open boxes); mass, momentum and
+      total energy conserved to 1e-14 at both orders, the second order
+      within the FCR bounds and the FCR acting on a cell-scale wave; a
+      linear field's error ratio 1.9 (order 1) and 3.6 (order 2) when
+      delta halves; an outflow face losing what it sweeps; sub-stepping
+      (4 substeps on a 0.45-cell move). `test_driver.cpp`: the `ale`
+      block; Sod 100 x 2 x 2 in Euler mode at both remap orders (back on
+      the initial mesh bit for bit, 1D, mass and energy conserved, the
+      paper's ordering of the L1s); Euler in the thread-count test
+- [x] Sod 200 x 4 x 4 in Euler mode against the Lagrangian run (paper Fig.
+      19), order-2 hydro: L1 3.528e-3 (Lagrange), 9.694e-3 (remap order
+      1), 3.710e-3 (remap order 2), the flow 1D to 2e-13
+      (`vv_catalog.md`, "Sod in Euler mode"; `scripts/plot_sod_euler.py`)
+- [x] Bit-identity: every structured and forest reference dump unchanged
+      (`benchmark.py`); an Euler dump identical at 1, 2 and 4 threads and
+      from the build without OpenMP. ctest 167 green
+- **Changed from the plan, flagged:** "a linear field exact at second
+  order" cannot hold with the paper's surrogate prisms. A swept region is
+  replaced by a prism of the same volume inside the donor (Sec. 3.3), so
+  Eq. 11 evaluates the reconstruction at the surrogate's centroid, not the
+  swept region's; they differ by O(delta) for a displacement delta. What
+  is exact is the reconstruction (least-squares gradients of a linear
+  field); the remap of a linear field is second order in delta (error
+  ratio ~4 when delta halves, ~2 at first order). Tested that way.
+- Stop condition: if the uniform-state or conservation test is not green
+  after 2-3 genuine attempts, stop and report where it diverges.
 
 ## Task 35 — Hanging nodes — ✅ DONE
 Files: `src/forest/forest.{hpp,cpp}`, `src/mesh/mesh.{hpp,cpp}`,

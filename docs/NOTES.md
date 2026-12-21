@@ -704,3 +704,65 @@ cells equal to 6e-14. Figure: `scripts/plot_sod_uneven.py`.
 the structured producer, all 8 decks identical to Task 26's reference;
 the forest, all 7 identical to the Task 34 reference. `cell_face_side`
 and the lattice-point rewrite of `Forest::mesh` changed no uniform mesh.
+
+## Task 36 — single-material remap and indirect Euler (2026-12-21)
+
+`src/remap/` remaps a state from its mesh onto other positions of the same
+nodes (paper Sec. 3.2, 3.4-3.7, one material); `ale.mode = "euler"` does it
+after every step, back to the initial mesh. The choices are in
+`decisions.md`, "Remap". Three things found on the way:
+
+**The surrogate prisms cap a remap's move at h/6.** A face triangle's
+prism must fit in the tetrahedron (p, p+, p*_f, x_d) of its donor, whose
+volume is a third of the triangle's area times its distance to the
+centroid. On a cube that is h/2, so a face can move h/6 per remap. Sod in
+Euler mode moves up to ~0.2 h per step at CFL 0.25 (u = 0.93 behind the
+shock, dt set by the left state's a = 1.18), so most steps split into two
+remaps (406 for 214 steps at 200 x 4 x 4). Each remap adds its own
+diffusion; a looser ALE CFL needs another way to place the second-order
+term than the paper's surrogates.
+
+**Ghost images at walls keep a 1D flow 1D.** The paper's Euler-AMR Sod
+loses 1D-ness, which it blames on the least-squares gradients at domain
+boundaries (Sec. 6.2). Ours did too, without AMR: with one-sided stencils
+at the y and z walls, the second-order remap gave the cells of one x
+column densities 6.5e-3 apart and |v_y| up to 4e-4 at t = 0.2. The
+mechanism: a wall cell's stencil has neighbours on one side only, so a
+field that curves in x gets a transverse gradient there, and the
+Barth-Jespersen factor (one per quantity, from the extrapolations at all of
+c's nodes) then limits the wall cells more than the interior ones. With
+the mirror images across the walls in the stencil (and as limiter
+controls), the columns agree to 2e-13 and |v_y|, |v_z| to 2e-15
+(`test_remap.cpp` shows the transverse gradient on a 10 x 3 x 3 slab, 0.1
+and more without the images, round-off with them).
+
+**The FCR needs a round-off band.** Two ways round-off broke the 1D
+symmetry again. (1) Where rho eps is uniform (the pressure plateau across
+Sod's contact) a cell's corrected internal energy meets its bounds only to
+round-off, so Eq. 18's coefficient was 0 or 1 by the round-off's sign; each
+bound is now widened by 1e-12 of its scale. (2) A cell whose d_c is its
+quadratic's root then sits exactly on that band's edge, and the check after
+the face coefficients are mixed zeroed it or not by round-off: columns 3e-4
+apart. The check now allows 1e-11. Neither changes a bound by more than
+round-off; the tests hold the remapped cells within their bounds to 2e-11.
+
+**Numbers** (Sod 200 x 4 x 4, order-2 hydro, t = 0.2):
+
+| Run | L1 density | steps | remaps | wall time, 2 threads |
+|---|---|---|---|---|
+| Lagrange | 3.528e-3 | 427 | | 19.8 s |
+| Euler, remap order 1 | 9.694e-3 | 202 | 391 | 10.9 s |
+| Euler, remap order 2 | 3.710e-3 | 214 | 406 | 16.0 s |
+
+The FCR limited 6584 face corrections over the 406 second-order remaps
+(those with a non-zero correction); no cell lost its upper energy bound.
+
+Wall times with the machine not quiet (load ~2), so only roughly: the Euler
+runs take half the steps, and a second-order remap of 3200 cells costs about
+as much as a quarter of an order-2 step (~16 ms against ~46 ms per step).
+
+**Bit-identity** (`benchmark.py`, 1 repeat, 2 threads): the structured
+producer, all 8 decks identical to Task 26's reference; the forest, all 7
+identical to Task 34's. `decks/sod_euler.json` gives one dump from the
+build without OpenMP and at 1 and 2 threads; ctest's thread test holds
+Sod in Euler mode identical at 1, 2 and 4 threads. ctest 167 green.

@@ -862,12 +862,118 @@ stop and report rather than deciding to override it.
     (L1 6.62e-3 against 6.60e-3); a temporary corners-only x_c brought
     order 2 back to 5e-13. So the hanging nodes change a 1D flow only
     through x_c. Kept as decided; whether to revisit is Luca's call
-    (`NOTES.md`, "Task 35"). Also open: the least-squares gradients of the remap at domain
-    boundaries (the paper blames its Euler-AMR's loss of 1D-ness on
-    them, Sec. 6.2); how the timestep's previous-step V_p (Task 23d)
+    (`NOTES.md`, "Task 35"). The least-squares gradients of the remap at
+    domain boundaries (the paper blames its Euler-AMR's loss of 1D-ness on
+    them, Sec. 6.2): **decided in Task 36**, ghost images at walls ("Remap"
+    below). Still open: how the timestep's previous-step V_p (Task 23d)
     and `node_velocity` carry across a regrid (new nodes take the
     parent's corner average, our default); and the refinement criterion
     on the first steps, before any V_p exists.
+
+- **Remap** (Task 36): the single-material swept-face remap of paper Sec.
+  3.2 and 3.4-3.7, module `src/remap/` (links `mesh`, `bc`, `hydro`), and
+  the indirect Euler mode that uses it (deck `ale`). From the paper unless
+  marked "our choice"; the paper's own details are thin (Sec. 3.4 defers
+  the momentum basis to [38, 39], Sec. 3.6 the FCR coefficients to [39],
+  neither available here).
+  - *Geometry.* Each face is split into the triangles (p, p+, p*_f) of Eq.
+    5 (p*_f the mean of its nodes, as `face_area_vectors`), so the swept
+    triangles tile the same face-split cells whose volume the Lagrangian
+    step uses. A triangle's swept volume is the closed region between its
+    old and new positions, its three sides the bilinear surfaces between
+    old and new edges; our choice: each side's volume term is the mean of
+    its two triangulations, the same from either neighbor, so that over a
+    cell the sides cancel and the swept volumes sum to the cell's volume
+    change (tested to 1e-14 of V on the three-level mesh). Positive when
+    the triangle moves out of the face's owner. The donor is the
+    neighbor for V > 0, else the owner (Eq. 10). *Our choices at
+    boundaries:* wall faces (symmetry, piston) sweep nothing; on outflow
+    and pressure faces the owner is the donor either way (what leaves is
+    lost, what enters takes the owner's value).
+  - *Quantities* (Sec. 3.4): m, m V, m eps and m |V|^2 / 2 per cell,
+    reconstructed per unit volume. The new velocity is the new momentum
+    over the new mass, the new specific total energy (E + K) / m: that is
+    Eq. 17's correction (E_corr + |P|^2 / 2m = E + K), so total energy is
+    conserved. *Our choice:* the momentum's Cartesian components, not the
+    flow-aligned basis of [38, 39] ("not expanded upon" by the paper);
+    revisit if an off-axis flow shows grid imprinting from it.
+  - *Centroids.* The reconstruction is about each cell's **volume
+    centroid** (of the face-split cell, from its tetrahedra (x_c, p, p+,
+    p*_f)), as the paper's C_c, not the hydro's node average x_c.
+  - *Gradients* (our choices where the paper says only "least squares on
+    a nodal stencil"): the stencil is C(P(c)), the weights 1 / |d|^2, the
+    3 x 3 normal matrix inverted on its range (eigenvalues below 1e-12 of
+    the largest dropped, so a one-cell slab gets no gradient across it).
+    **At walls, ghost images** (the open question of "v0.4 setups"): the
+    mirror image of each c' in C(P(c)) across each set of walls on which
+    c and c' share a node (the cells across the walls that would share a
+    node with c), with c''s scalars and its momentum reflected. Without
+    them a wall cell's stencil is one-sided, a 1D field gets a transverse
+    gradient there, Barth-Jespersen limits the wall cells differently from
+    the interior, and the flow stops being 1D. Measured on Sod 200 x 4 x 4
+    in Euler mode, second-order remap: without the images the cells of
+    one column differ by 6.5e-3 in density and |v_y| reaches 4e-4 (the
+    paper's Sec. 6.2 loss of 1D-ness); with them 2e-13 and 2e-15, and the
+    L1 drops a little (3.753e-3 to 3.710e-3). Exact for a linear field
+    whose gradient is parallel to the walls a cell touches.
+  - *Limiter:* Barth-Jespersen on each of the six quantities separately,
+    controls over the stencil (ghosts included), extrapolations at c's own
+    nodes, reference c's value (as SP-V's P, Sec. 3.3: "evaluated at the
+    nodes of c").
+  - *Surrogate prisms* (Sec. 3.3, one material): the tetrahedron (p, p+,
+    p*_f, x_d) of the donor's volume centroid, cut parallel to the
+    triangle so that the part next to it has volume |V|; its centroid is
+    x_d + (1 + s + s^2 + s^3) / (1 + s + s^2) (G - x_d), s = (1 - |V| /
+    V_T)^(1/3), G the tetrahedron's centroid (no cancellation as V -> 0).
+    The prism exists only for |V| < V_T, and then every donor's
+    first-order update is convex too (the tetrahedra tile the cell), so
+    that condition is **our ALE CFL** (Sec. 3.5's delta_1 > 0 is implied).
+    When a triangle breaks it, the move is split in substeps, positions
+    interpolated linearly, halving until each fits (at most 10 halvings,
+    else the remap throws: a cell not star-shaped about its centroid).
+    V_T is a third of the triangle's area times its distance to the
+    centroid (h/2 in a cube), so one remap moves a face at most h/6: Sod
+    in Euler mode at CFL 0.25 needs two remaps in most steps (406 for 214
+    steps).
+  - *FCR* (Sec. 3.6-3.7). Eq. 15 scales a cell's whole correction by one
+    d_c, which would not be conservative (each face's correction is
+    shared by two cells); the paper takes the coefficients from [39].
+    *Our choice:* each face's correction is scaled by min(d_c, d_c+), and
+    d_c is the largest value in [0, 1] such that: its density stays within
+    the old densities' range over C(P(c)) for *any* coefficients of its
+    faces up to d_c (the incoming and outgoing corrections bounded
+    separately, as Zalesak); and its corrected internal energy per unit
+    volume (Eq. 17) within the old values' range, by Eq. 18's quadratic
+    in d with d_c on all its faces. After the faces take the lesser of
+    their two cells' coefficients, a cell whose energy is then out of its
+    range gets d_c = 0, until none is (the density bounds cannot fail
+    that way). The upper energy bound can fail at first order (the
+    kinetic energy that the momentum projection loses heats the cell);
+    there it is not applied, and the run counts such cells. Each bound is
+    widened by 1e-12 of its scale (density times volume, energy times
+    mass and volume) and checked after the loop at 1e-11: where a quantity
+    is uniform its bound holds to round-off only. Without the band, where
+    the pressure (so rho eps) is uniform across a contact, d_c followed
+    the sign of the round-off; with the check at the band's own width a
+    cell at its quadratic's root was zeroed or not by round-off, and
+    Sod's columns drifted 3e-4 apart (found on the way, both fixed).
+  - *Linear fields.* The surrogate prism has the swept region's volume
+    but not its centroid (they differ by O(delta) for a displacement
+    delta), so Eq. 11 is not exact for a linear field. The second-order
+    remap's error on a linear field is O(delta^2) per remap (ratio 3.6
+    when delta halves, first order 1.9), tested in place of the backlog's
+    "exact at second order". The least-squares reconstruction itself is
+    exact.
+  - *Indirect Euler* (deck `ale.mode = "euler"`, `ale.remap_order`): after
+    each step of the deck's scheme, the remap back to the initial mesh's
+    node positions (bit for bit). dt comes from the controller as before
+    (its volume criterion takes the step's V_p on the initial mesh), and
+    the step's mean V_p still goes to the next step (SP-V's
+    pressure-boundary controls). No piston (a deck error): its wall would
+    leave the initial boundary. The remap runs in OpenMP loops under Task
+    29's rules (per-face fluxes, per-cell gathers over the cell's faces in
+    order, only min/max and integer-count reductions), so its dumps are
+    bit-identical at any thread count.
 
 ## Testing
 - **Tier 1 — unit tests (Catch2):** one function/equation at a time, test

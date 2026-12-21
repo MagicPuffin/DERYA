@@ -472,6 +472,33 @@ void parse_scheme(const json& j, Deck& deck) {
   }
 }
 
+void parse_ale(const json& j, Deck& deck) {
+  const std::string path = "ale";
+  object(j, path, {"mode", "remap_order"});
+  if (j.contains("mode")) {
+    const std::string mode = string(j.at("mode"), path + ".mode");
+    if (mode == "lagrange") {
+      deck.ale.mode = AleMode::Lagrange;
+    } else if (mode == "euler") {
+      deck.ale.mode = AleMode::Euler;
+    } else {
+      fail(path + ".mode", "expected \"lagrange\" or \"euler\"");
+    }
+  }
+  if (j.contains("remap_order")) {
+    const long order = integer(j.at("remap_order"), path + ".remap_order");
+    if (order != 1 && order != 2) fail(path + ".remap_order", "must be 1 or 2");
+    deck.ale.remap_order = static_cast<int>(order);
+  }
+  if (deck.ale.mode == AleMode::Euler) {
+    for (const bc::Boundary& b : deck.boundaries) {
+      if (b.type == bc::BoundaryType::Piston) {
+        fail(path + ".mode", "\"euler\" takes no piston boundary");
+      }
+    }
+  }
+}
+
 void parse_source(const json& j, Deck& deck) {
   if (string(j, "source") != "taylor_green") fail("source", "only \"taylor_green\" is supported");
   if (!deck.taylor_green) fail("source", "\"taylor_green\" needs initial.taylor_green");
@@ -537,7 +564,7 @@ Deck parse_deck(const std::string& json_text, const std::string& base_dir) {
     throw std::runtime_error(std::string("deck: invalid JSON: ") + e.what());
   }
   object(j, "deck",
-         {"mesh", "eos", "boundaries", "initial", "source", "time", "scheme", "output"});
+         {"mesh", "eos", "boundaries", "initial", "source", "time", "scheme", "ale", "output"});
   Deck deck;
   deck.mesh = parse_mesh(required(j, "deck", "mesh"), deck.perturbation, deck.producer);
   if (j.at("mesh").contains("refine")) {
@@ -549,6 +576,7 @@ Deck parse_deck(const std::string& json_text, const std::string& base_dir) {
   if (j.contains("source")) parse_source(j.at("source"), deck);
   parse_time(required(j, "deck", "time"), deck);
   if (j.contains("scheme")) parse_scheme(j.at("scheme"), deck);
+  if (j.contains("ale")) parse_ale(j.at("ale"), deck);
   if (j.contains("output")) parse_output(j.at("output"), deck);
   deck.warnings = thin_slab_warnings(deck.mesh);
   return deck;

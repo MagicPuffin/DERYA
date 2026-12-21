@@ -1,0 +1,6 @@
+add_library(remap STATIC remap.cpp)
+target_include_directories(remap PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(remap PUBLIC mesh bc hydro)
+if(HYDRO_OPENMP AND OpenMP_CXX_FOUND)
+  target_link_libraries(remap PRIVATE OpenMP::OpenMP_CXX)
+endif()

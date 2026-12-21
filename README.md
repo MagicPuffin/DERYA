@@ -145,6 +145,17 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   the same jump without hanging nodes to round-off at first order. The
   paper's uneven-mesh Sod (Sec. 6.1, Fig. 17) is `decks/sod_uneven.json`
   (see [docs/vv_catalog.md](docs/vv_catalog.md))
+- Single-material remap and indirect Euler (Task 36): the swept-face remap
+  of paper Sec. 3 (`src/remap/`), first or second order (least-squares
+  gradients with ghost images at walls, Barth-Jespersen, surrogate prisms,
+  flux-corrected, total energy conserved), sub-stepped when a move is too
+  large. `"ale": {"mode": "euler"}` remaps every step back to the initial
+  mesh. Mass, momentum and total energy are conserved to round-off, and a
+  uniform state is unchanged. Sod 200x4x4 in Euler mode
+  (`decks/sod_euler.json`) gives the paper's Fig. 19: L1 3.71e-3 with the
+  second-order remap, 9.69e-3 with the first, against 3.53e-3 in Lagrange
+  mode, the flow 1D to round-off (see
+  [docs/vv_catalog.md](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at
@@ -153,8 +164,8 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
 
 ## Out of scope for v1.0
 
-Multi-material/ALE remap, radiation, drive coupling and burn
-physics. See [docs/roadmap.md](docs/roadmap.md) for the reasons.
+Multi-material remap, free ALE rezoning, radiation, drive coupling and
+burn physics (single-material remap is in, for AMR: v0.4). See [docs/roadmap.md](docs/roadmap.md) for the reasons.
 
 ## Build and test
 

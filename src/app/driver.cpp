@@ -15,6 +15,7 @@
 #include "eos.hpp"
 #include "forest.hpp"
 #include "mesh.hpp"
+#include "remap.hpp"
 #include "scheme.hpp"
 #include "timestep.hpp"
 
@@ -267,6 +268,12 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
   // The node corners and the SP-V limiters' stencils, fixed by the mesh
   // topology.
   const lagrangian::StepTopology topology = lagrangian::step_topology(r.state.mesh, deck.scheme);
+  // Indirect Euler: the mesh every step is remapped back to, and the remap's
+  // stencils.
+  const bool euler = deck.ale.mode == io::AleMode::Euler;
+  const remap::Positions reference = remap::positions(r.state.mesh);
+  lagrangian::NodeNeighborhoods remap_stencils;
+  if (euler) remap_stencils = lagrangian::node_neighborhoods(r.state.mesh);
   double dt_prev = deck.dt_initial;
   double dt = 0.0;
   if (probing) write_probes(probes, r.state, eos, node_velocity, 0, r.t, 0.0);
@@ -289,6 +296,13 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
       if (last) dt = target - r.t;
       node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
                                                deck.scheme, source, node_velocity, &topology);
+      if (euler) {
+        const remap::RemapStats stats = remap::remap(r.state, reference, deck.boundaries,
+                                                     deck.ale.remap_order, remap_stencils);
+        r.remap_substeps += stats.substeps;
+        r.remap_limited_faces += stats.limited_faces;
+        r.remap_unbounded_cells += stats.unbounded_cells;
+      }
       r.t = last ? target : r.t + dt;
     } catch (const std::runtime_error& e) {
       std::ostringstream msg;
@@ -306,7 +320,12 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
       log << "wrote " << d.path << " at t = " << r.t << ", step " << r.steps << '\n';
     }
   }
-  log << "done: " << r.steps << " steps, t = " << r.t << ", last dt = " << dt << '\n';
+  log << "done: " << r.steps << " steps, t = " << r.t << ", last dt = " << dt;
+  if (euler) {
+    log << ", " << r.remap_substeps << " remaps (FCR: " << r.remap_limited_faces
+        << " faces limited, " << r.remap_unbounded_cells << " cells without an upper energy bound)";
+  }
+  log << '\n';
   return r;
 }
 

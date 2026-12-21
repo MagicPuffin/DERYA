@@ -112,6 +112,16 @@ struct RefineRegion {
 // P8EST_QMAXLEVEL (io does not include p4est).
 inline constexpr int kMaxRefineLevel = 18;
 
+// How the mesh moves (paper Sec. 6.2): Lagrange, with the flow; or indirect
+// Euler, a Lagrangian step of the deck's scheme and then the swept-face remap
+// (remap::remap, at remap_order) back to the initial mesh, every step. Euler
+// takes no piston (its boundary would leave the initial mesh's).
+enum class AleMode { Lagrange, Euler };
+struct Ale {
+  AleMode mode = AleMode::Lagrange;
+  int remap_order = 2;
+};
+
 // A dump at time t, written to path (relative to the current directory).
 struct DumpRequest {
   double t = 0.0;
@@ -149,6 +159,7 @@ struct Deck {
   double dt_initial = std::numeric_limits<double>::infinity();
   timestep::TimestepParams timestep;
   lagrangian::Scheme scheme;
+  Ale ale;
   long max_steps = std::numeric_limits<long>::max();
   // Steps between progress lines in the log; 0 for none.
   long log_every = 100;
