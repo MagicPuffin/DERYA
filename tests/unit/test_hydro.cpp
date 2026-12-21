@@ -4,6 +4,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
@@ -140,9 +141,8 @@ double total_energy(const HydroState& s) {
   return e;
 }
 
-// A smooth but non-uniform state on the distorted mesh.
-HydroState wavy_state() {
-  Mesh m = distorted_mesh();
+// A smooth but non-uniform state on the distorted mesh (or on m).
+HydroState wavy_state(Mesh m = distorted_mesh()) {
   const auto n = static_cast<std::size_t>(m.num_cells());
   std::vector<double> rho(n), vx(n), vy(n), vz(n), eps(n);
   for (std::size_t c = 0; c < n; ++c) {
@@ -1321,3 +1321,79 @@ TEST_CASE("scheme_step: pressure laws are evaluated at each stage's time", "[hyd
   // P* rises by 0.2 over the step, enough to tell the corrector's time apart.
   CHECK(differ > 1e-3);
 }
+
+namespace {
+
+// m with every cell's corners stored in p4est's order, x fastest, then y,
+// then z: the generator's corners 2 and 3, and 6 and 7, swap places. The
+// nodes, faces and each cell face's node sequence stay the same; only the
+// corner storage, and so the order of every sum over a cell's corners,
+// changes.
+Mesh p4est_corner_order(Mesh m) {
+  constexpr std::array<Index, 8> kNewPosition = {0, 1, 3, 2, 4, 5, 7, 6};
+  const std::vector<Index> nodes = m.cell_nodes;
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    const Index first = m.cell_node_offset[c];
+    REQUIRE(m.corners(c).size() == 8);
+    for (Index k = 0; k < 8; ++k) m.cell_nodes[first + kNewPosition[k]] = nodes[first + k];
+    for (const Index e : m.face_corners(c)) {
+      Index& g = m.cell_face_corners[e];
+      g = first + kNewPosition[g - first];
+    }
+  }
+  return m;
+}
+
+}  // namespace
+
+TEST_CASE("steps do not depend on the order of a cell's corners", "[hydro]") {
+  // The solver reads a cell's corners only through the mesh's connectivity,
+  // never by position (decisions.md, "Mesh layout"): the hand-rolled mesh
+  // stores them counter-clockwise, the forest in p4est's order. Reordered,
+  // only the order of the sums over a cell's corners changes (the volume,
+  // update_cells, x_c, dV/dt), so the states agree to round-off, not bit for
+  // bit. A solver that read corner k as a fixed octant corner would be off
+  // by O(1) here.
+  const IdealGasEOS eos(1.4);
+  const Mesh hand_rolled = distorted_mesh();
+  const Mesh p4est = p4est_corner_order(hand_rolled);
+  REQUIRE(p4est.cell_nodes != hand_rolled.cell_nodes);
+  const auto check_close = [](const std::vector<double>& a, const std::vector<double>& b) {
+    REQUIRE(a.size() == b.size());
+    double scale = 0.0;
+    for (const double x : a) scale = std::max(scale, std::abs(x));
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      INFO("entry " << i);
+      CHECK_THAT(b[i], WithinAbs(a[i], 1e-12 * scale));
+    }
+  };
+  for (const Scheme scheme : {Scheme{1, Limiter::SpV}, Scheme{2, Limiter::SpV}}) {
+    INFO("order " << scheme.order);
+    HydroState a = wavy_state(hand_rolled);
+    HydroState b = wavy_state(p4est);
+    std::vector<Vec3> previous_a, previous_b;
+    double t = 0.0;
+    for (int step = 0; step < 5; ++step) {
+      const double dt = 0.005;
+      previous_a = scheme_step(a, kSodBcs, eos, t, dt, scheme, {}, previous_a);
+      previous_b = scheme_step(b, kSodBcs, eos, t, dt, scheme, {}, previous_b);
+      t += dt;
+    }
+    check_close(a.mass, b.mass);
+    check_close(a.vel_x, b.vel_x);
+    check_close(a.vel_y, b.vel_y);
+    check_close(a.vel_z, b.vel_z);
+    check_close(a.total_energy, b.total_energy);
+    check_close(a.mesh.node_x, b.mesh.node_x);
+    check_close(a.mesh.node_y, b.mesh.node_y);
+    check_close(a.mesh.node_z, b.mesh.node_z);
+    const auto volumes = [](const HydroState& s) {
+      const auto faces = cell_face_vectors(s.mesh);
+      std::vector<double> v(s.mesh.num_cells());
+      for (Index c = 0; c < s.mesh.num_cells(); ++c) v[c] = cell_volume(s.mesh, c, faces);
+      return v;
+    };
+    check_close(volumes(a), volumes(b));
+  }
+}
+

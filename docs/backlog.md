@@ -1654,3 +1654,10 @@ triangle and a pentagon.
       not p4est's. In p4est's order the dumps differ: four sums run over
       a cell's corners in storage order. The forest will store p4est's
       order. `decisions.md`, "Mesh layout", has the reasoning
+- [x] Follow-up (Luca, 2026-12-21): a test that the steps don't depend on
+      the order of a cell's corners (`test_hydro.cpp`): the distorted mesh
+      in both orders, 5 steps at each order, the states equal to 1e-12.
+      A planted hex-order assumption in `corner_forces` fails it (240 of
+      391 checks). With p4est's order on Sod, Noh and Kidder the dumps
+      differ by at most 4e-13 relative, with the same step counts
+      (`NOTES.md`)

@@ -539,3 +539,15 @@ per-face scratch (~290 B on a 2D slab) is freed before the nodal solve,
 whose arrays set the peak (Task 28). So roughly +220 B/cell on the ~2.6
 KB of Task 28, not measured: the benchmark meshes are too small to show
 it.
+
+**How much the corner order changes, measured (2026-12-21).** Rebuilt once
+with p4est's order and compared cell by cell with the reference dumps (max
+|difference| over the field's max |value|): Sod 200 order 1 5e-14, order
+2 1.5e-13, Noh 200 order 2 1.9e-13, Kidder 20 order 2 4.3e-13 (density;
+pressure and velocity below 1.1e-13). The step counts are the same
+(426, 427, 1836, 456). Round-off, so no discrete switch flipped, and far
+inside the 1e-10 of the forest comparison. A unit test now holds the
+solver to this: the same steps in both orders agree to 1e-12
+(`test_hydro.cpp`, "steps do not depend on the order of a cell's
+corners").
+
