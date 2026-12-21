@@ -822,8 +822,10 @@ stop and report rather than deciding to override it.
   - *Open where the paper is silent*, decided in the task that meets
     them: the node average x_c of a cell with hanging nodes (all of its
     nodes, or its 8 octant corners: the thesis's Eq. 2.3 predates
-    hanging nodes; settled by a linear-field test of the Green
-    gradient); the least-squares gradients of the remap at domain
+    hanging nodes). **Decided (Luca, 2026-12-21): all of its nodes**,
+    hanging ones included; Task 35's linear-field test of the Green
+    gradient checks it, and if it fails the task stops and reports
+    rather than switching to the corners; the least-squares gradients of the remap at domain
     boundaries (the paper blames its Euler-AMR's loss of 1D-ness on
     them, Sec. 6.2); how the timestep's previous-step V_p (Task 23d)
     and `node_velocity` carry across a regrid (new nodes take the

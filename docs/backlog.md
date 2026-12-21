@@ -1590,8 +1590,9 @@ Tasks:
   both orders); the forest reference hashes written once
 - **Task 35 — Hanging nodes**: a static refined patch (a deck key for
   initial refinement), Sec. 4.2.3's conversion with face- and
-  edge-hanging nodes; the node average x_c with hanging nodes decided by
-  a linear-field test of the Green gradient; a uniform state at rest
+  edge-hanging nodes; the node average x_c with hanging nodes over all
+  of the cell's nodes (Luca, 2026-12-21), checked by a linear-field test
+  of the Green gradient; a uniform state at rest
   stays at rest across levels, conservation to round-off, the GCL; the
   uneven-mesh Sod of Sec. 6.1 (Fig. 17), reported
 - **Task 36 — Single-material remap and indirect Euler**: the swept-face
