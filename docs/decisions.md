@@ -875,7 +875,11 @@ stop and report rather than deciding to override it.
   the indirect Euler mode that uses it (deck `ale`). From the paper unless
   marked "our choice"; the paper's own details are thin (Sec. 3.4 defers
   the momentum basis to [38, 39], Sec. 3.6 the FCR coefficients to [39],
-  neither available here).
+  neither available here). **Accepted by Luca (2026-12-21)**, as
+  recommended after review: the ghost images at walls, the per-face FCR
+  coefficients, the linear-field test as O(delta^2), Cartesian momentum
+  and halving sub-steps; the paper's surrogate prisms kept (exact
+  swept-region centroids noted as optional Task 36b, `backlog.md`).
   - *Geometry.* Each face is split into the triangles (p, p+, p*_f) of Eq.
     5 (p*_f the mean of its nodes, as `face_area_vectors`), so the swept
     triangles tile the same face-split cells whose volume the Lagrangian
