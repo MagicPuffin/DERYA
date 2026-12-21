@@ -23,7 +23,9 @@ struct TimestepParams {
 
 // lambda_c = V_c / (largest face area) of cell c, the face area being the
 // sum of its nodal areas S_pf (faces, lagrangian::cell_face_vectors): the
-// shortest edge of a box cell.
+// shortest edge of a box cell. A face is one side of the cell's octant
+// (mesh::Mesh::cell_face_side), all its parts where it is split against
+// finer cells, so lambda_c of a cube is its edge whatever its neighbors.
 double characteristic_length(const mesh::Mesh& m, mesh::Index c,
                              const lagrangian::FaceVectors& faces, double volume);
 

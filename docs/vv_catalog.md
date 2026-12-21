@@ -658,6 +658,31 @@ except at the shocks and the start-up rings (r ~ 0.42 at 0.6, ~ 0.14 at
 70.7, exact 77.5) and in the axis pressure. No published 2D figure of
 this problem was at hand to overlay.
 
+## Sod on an uneven mesh (Task 35, paper Sec. 6.1)
+
+The paper's Fig. 17: Sod with a 2x jump in resolution at x = 0.6, on our
+first mesh with hanging nodes. `decks/sod_uneven.json` is `decks/sod.json`'s
+100 x 2 x 2 forest with x >= 0.6 refined once (200 x 4 x 4 there). Reported,
+not gated. The material from x = 0.6 is at x = 0.7326 at t = 0.2.
+
+| Mesh | order 1 L1 | order 2 L1 | density at x = 0.733 (exact 0.26557) |
+|---|---|---|---|
+| uniform 100 x 2 x 2 | 1.909e-2 | 6.850e-3 | |
+| uniform 200 x 4 x 4 | 1.236e-2 | 3.528e-3 | |
+| fine for x >= 0.6 (the deck) | 1.893e-2 | 6.625e-3 | 0.27096 / 0.27150 (+2.0% / +2.2%) |
+| fine for x < 0.6 | 1.326e-2 | 3.878e-3 | 0.25738 / 0.26113 (-3.1% / -1.7%) |
+
+Coarse to fine gives the paper's up-shoot (Fig. 17, at x ~ 0.74), fine to
+coarse a dip: Noh's type #2 error. The same jump with no hanging nodes
+(`x_segments`) gives the same results to 3e-13 at order 1, so the hanging
+nodes add nothing of their own there; at order 2 the jump's coarse cell
+differs by 1.2%, through its x_c (`NOTES.md`, "Task 35"). The flow stays
+1D to round-off. ctest: "hydro_run: Sod on an uneven forest".
+
+![Sod on an uneven mesh, the shocked region](figures/profiles_sod_uneven.png)
+
+`python3 scripts/plot_sod_uneven.py` (about 30 s).
+
 ## Methodology (run alongside every test, not a test itself)
 - **Grid Convergence Index / Richardson extrapolation** (Roache) — run every
   test at ≥3 resolutions, assert observed order matches formal order, not

@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <set>
@@ -8,6 +9,7 @@
 #include <vector>
 
 #include "forest.hpp"
+#include "hydro.hpp"
 #include "mesh.hpp"
 #include "mesh_checks.hpp"
 
@@ -22,6 +24,7 @@ using hydro::mesh::Mesh;
 using hydro::mesh::MeshMapping;
 using hydro::mesh::StructuredMeshSpec;
 using hydro::mesh::structured_node_position;
+using hydro::mesh::structured_position;
 using hydro::mesh::Vec3;
 
 namespace {
@@ -240,7 +243,231 @@ TEST_CASE("Forest::mesh: what it cannot mesh throws", "[forest]") {
   StructuredMeshSpec axis{2, 1, 1, 0.0, 1.0, 0.0, 90.0, 0.0, 1.0};
   axis.mapping = MeshMapping::Polar;
   CHECK_THROWS_AS(forest.mesh(axis), std::invalid_argument);
-  // Refined leaves (hanging nodes) are not meshed yet.
-  forest.refine_tree(0, 1);
+  // A forest not 2:1 balanced: tree 0 at level 2 against tree 1 at 0.
+  forest.refine_tree(0, 2);
   CHECK_THROWS_AS(forest.mesh(spec), std::invalid_argument);
+  // Nor refine on another box.
+  CHECK_THROWS_AS(forest.refine({3, 1, 1, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0},
+                                [](const Vec3&) { return 1; }),
+                  std::invalid_argument);
+}
+
+namespace {
+
+// The invariants of a forest mesh with hanging nodes (Forest::mesh): a valid,
+// closed mesh; every cell its octant's 8 corners first, then 0 to 18 hanging
+// nodes, and 6 to 24 faces of 4 to 8 nodes; a node hangs exactly when it is
+// past the 8 corners of some cell; no two nodes at one point; every cell of
+// positive volume; on a Cartesian box, each cell the volume of its octant,
+// 2^-3l of a base cell, and every node on the lattice of the finest level.
+void check_hanging_mesh(const StructuredMeshSpec& spec, const ForestMesh& fm) {
+  const Mesh& m = fm.mesh;
+  hydro::test::check_face_consistency(m);
+  hydro::test::check_closed_cells(m);
+  CHECK(node_positions(m).size() == static_cast<std::size_t>(m.num_nodes()));
+  REQUIRE(fm.node_hanging.size() == static_cast<std::size_t>(m.num_nodes()));
+  REQUIRE(fm.cell_level.size() == static_cast<std::size_t>(m.num_cells()));
+  std::vector<bool> past_corners(m.num_nodes(), false);
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    INFO("cell " << c);
+    const Index nodes = m.corners(c).size();
+    CHECK(nodes >= 8);
+    CHECK(nodes <= hydro::mesh::kMaxCellNodes);
+    for (Index k = 8; k < nodes; ++k) past_corners[m.cell_nodes_of(c)[k]] = true;
+    const Index faces = m.cell_faces_of(c).size();
+    CHECK(faces >= 6);
+    CHECK(faces <= 24);
+  }
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    INFO("node " << p);
+    CHECK(fm.node_hanging[p] == past_corners[p]);
+  }
+  for (Index f = 0; f < m.num_faces(); ++f) {
+    INFO("face " << f);
+    CHECK(m.face_nodes_of(f).size() >= 4);
+    CHECK(m.face_nodes_of(f).size() <= 8);
+  }
+  const auto faces = hydro::lagrangian::cell_face_vectors(m);
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    INFO("cell " << c);
+    CHECK(hydro::lagrangian::cell_volume(m, c, faces) > 0.0);
+  }
+  if (spec.mapping != MeshMapping::Cartesian || !spec.x_nodes.empty()) return;
+  const double dx = (spec.x_max - spec.x_min) / spec.nx;
+  const double dy = (spec.y_max - spec.y_min) / spec.ny;
+  const double dz = (spec.z_max - spec.z_min) / spec.nz;
+  double total = 0.0;
+  int finest = 0;
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    INFO("cell " << c);
+    const double volume = hydro::lagrangian::cell_volume(m, c, faces);
+    CHECK_THAT(volume, Catch::Matchers::WithinRel(dx * dy * dz / std::pow(8.0, fm.cell_level[c]),
+                                                  1e-13));
+    total += volume;
+    finest = std::max(finest, fm.cell_level[c]);
+  }
+  CHECK_THAT(total, Catch::Matchers::WithinRel((spec.x_max - spec.x_min) *
+                                                   (spec.y_max - spec.y_min) *
+                                                   (spec.z_max - spec.z_min),
+                                               1e-13));
+  const double scale = std::ldexp(1.0, finest);
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    INFO("node " << p);
+    const double u[3] = {(m.node_x[p] - spec.x_min) / dx * scale,
+                         (m.node_y[p] - spec.y_min) / dy * scale,
+                         (m.node_z[p] - spec.z_min) / dz * scale};
+    for (const double v : u) CHECK(std::abs(v - std::round(v)) < 1e-9);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("Forest::mesh: hanging nodes, the paper's Fig. 4", "[forest]") {
+  // A 2 x 2 x 1 brick of unit cubes, tree (0, 0, 0) refined once (2:1
+  // balanced as it is): 8 fine cells, then (1,0,0), (0,1,0), (1,1,0) in
+  // p4est's order. Counted by hand:
+  //   - nodes: 3 x 3 x 2 lattice points, 8 of them in the refined tree,
+  //     whose 27 points are all nodes: 18 - 8 + 27 = 37. Hanging: the
+  //     centers of its faces x = 1 and y = 1 and the 7 midpoints of their
+  //     edges, 9;
+  //   - (1,0,0) and (0,1,0): their face against the fine tree is 4 quads,
+  //     the opposite face a quad, the 4 other sides 5 nodes each (an edge
+  //     midpoint): 9 faces, 5 of 4 nodes and 4 of 5 (the paper's cells 1
+  //     and 11), 8 + 4 + 1 = 13 nodes;
+  //   - (1,1,0) touches the fine tree along the edge x = y = 1 only: its -x
+  //     and -y faces have 5 nodes, 6 faces, 9 nodes;
+  //   - faces: 12 between fine cells, 16 fine on the boundary, 8 fine
+  //     against coarse; (1,0,0) and (0,1,0) 4 boundary faces each and the
+  //     face between each and (1,1,0); (1,1,0) 4 boundary faces: 50.
+  Forest forest(2, 2, 1);
+  forest.refine_tree(forest.tree_at(0, 0, 0), 1);
+  REQUIRE(forest.is_balanced());
+  const StructuredMeshSpec spec{2, 2, 1, 0.0, 2.0, 0.0, 2.0, 0.0, 1.0};
+  const ForestMesh fm = forest.mesh(spec);
+  const Mesh& m = fm.mesh;
+  check_hanging_mesh(spec, fm);
+  REQUIRE(m.num_cells() == 11);
+  CHECK(m.num_nodes() == 37);
+  CHECK(m.num_faces() == 50);
+  CHECK(std::count(fm.node_hanging.begin(), fm.node_hanging.end(), true) == 9);
+
+  // Each cell's nodes, and its faces by node count.
+  const auto face_sizes = [&](Index c) {
+    std::map<Index, int> sizes;
+    for (const Index f : m.cell_faces_of(c)) ++sizes[m.face_nodes_of(f).size()];
+    return sizes;
+  };
+  for (Index c = 0; c < 8; ++c) {
+    INFO("cell " << c);
+    CHECK(fm.cell_level[c] == 1);
+    CHECK(m.corners(c).size() == 8);
+    CHECK(face_sizes(c) == std::map<Index, int>{{4, 6}});
+  }
+  const std::array<Vec3, 3> first = {{{1, 0, 0}, {0, 1, 0}, {1, 1, 0}}};
+  for (Index c = 8; c < 11; ++c) {
+    INFO("cell " << c);
+    CHECK(fm.cell_level[c] == 0);
+    CHECK(position(m, m.cell_nodes_of(c)[0]) == first[c - 8]);
+  }
+  CHECK(m.corners(8).size() == 13);
+  CHECK(m.corners(9).size() == 13);
+  CHECK(m.corners(10).size() == 9);
+  CHECK(face_sizes(8) == std::map<Index, int>{{4, 5}, {5, 4}});
+  CHECK(face_sizes(9) == std::map<Index, int>{{4, 5}, {5, 4}});
+  CHECK(face_sizes(10) == std::map<Index, int>{{4, 4}, {5, 2}});
+
+  // Cell (1,0,0): its -x side is 4 quads, each shared with a fine cell, in
+  // the side's corner order, each starting at a corner of the octant; its
+  // nodes past the corners are the 4 edge midpoints, in p4est's edge order
+  // (y-edges 4 and 6, z-edges 8 and 10 of x = 1), then the face center.
+  const std::array<Vec3, 5> expected_hanging = {
+      {{1, 0.5, 0}, {1, 0.5, 1}, {1, 0, 0.5}, {1, 1, 0.5}, {1, 0.5, 0.5}}};
+  for (Index k = 0; k < 5; ++k) {
+    CHECK(position(m, m.cell_nodes_of(8)[8 + k]) == expected_hanging[k]);
+  }
+  Index split = 0;
+  for (Index j = m.cell_face_offset[8]; j < m.cell_face_offset[9]; ++j) {
+    if (m.cell_face_side[j] != 0) continue;
+    INFO("cell face " << j);
+    ++split;
+    const Index f = m.cell_faces[j];
+    CHECK(m.face_owner[f] < 8);
+    CHECK(m.face_neighbor[f] == 8);
+    CHECK(m.face_boundary[f] == kInteriorFace);
+  }
+  CHECK(split == 4);
+}
+
+TEST_CASE("Forest::mesh: a level-2 patch, balanced, on three boxes", "[forest]") {
+  // 3 x 2 x 2 trees, a corner tree refined to level 2 and balanced: cells
+  // of three levels, faces against finer cells and edge-hanging nodes on
+  // faces between equal cells, at the box's corner, edges and faces.
+  const auto build = [](const StructuredMeshSpec& spec) {
+    Forest forest(spec.nx, spec.ny, spec.nz);
+    forest.refine_tree(forest.tree_at(0, 0, 1), 2);
+    forest.balance();
+    return forest.mesh(spec);
+  };
+  SECTION("uniform") {
+    const StructuredMeshSpec spec{3, 2, 2, -1.0, 2.0, 0.0, 0.5, 0.25, 1.0};
+    const ForestMesh fm = build(spec);
+    check_hanging_mesh(spec, fm);
+    CHECK(*std::max_element(fm.cell_level.begin(), fm.cell_level.end()) == 2);
+    // The trees at i = 2 do not touch the refined one and stay at level 0.
+    CHECK(std::count(fm.cell_level.begin(), fm.cell_level.end(), 0) == 4);
+  }
+  SECTION("graded in x") {
+    StructuredMeshSpec spec{3, 2, 2, 0.0, 1.0, 0.0, 0.3, 0.0, 0.2};
+    spec.x_nodes = {0.0, 0.1, 0.4, 1.0};
+    check_hanging_mesh(spec, build(spec));
+  }
+  SECTION("polar, a quarter annulus") {
+    StructuredMeshSpec spec{3, 6, 2, 0.5, 1.0, 0.0, 90.0, 0.0, 0.1};
+    spec.mapping = MeshMapping::Polar;
+    const ForestMesh fm = build(spec);
+    check_hanging_mesh(spec, fm);
+    // A node inside a tree on the arc r = 1 is on it.
+    for (Index p = 0; p < fm.mesh.num_nodes(); ++p) {
+      const double r = std::hypot(fm.mesh.node_x[p], fm.mesh.node_y[p]);
+      CHECK((std::abs(r - 1.0) < 1e-15 || r < 1.0 - 1e-6));
+    }
+  }
+}
+
+TEST_CASE("Forest::mesh: refined everywhere, the finer structured mesh", "[forest]") {
+  // Every tree of a 2 x 1 x 1 brick refined once: the 4 x 2 x 2 structured
+  // mesh, its counts, no hanging node, its nodes to round-off.
+  const StructuredMeshSpec coarse{2, 1, 1, 0.0, 1.0, 0.0, 0.5, 0.0, 0.3};
+  Forest forest(2, 1, 1);
+  forest.refine(coarse, [](const Vec3&) { return 1; });
+  const ForestMesh fm = forest.mesh(coarse);
+  const Mesh s = generate_structured_mesh({4, 2, 2, 0.0, 1.0, 0.0, 0.5, 0.0, 0.3});
+  check_hanging_mesh(coarse, fm);
+  CHECK(fm.mesh.num_cells() == s.num_cells());
+  CHECK(fm.mesh.num_nodes() == s.num_nodes());
+  CHECK(fm.mesh.num_faces() == s.num_faces());
+  CHECK(std::count(fm.node_hanging.begin(), fm.node_hanging.end(), true) == 0);
+  // Nodes at the same points (x_min + i dx / 2 against x_min + i (dx / 2)).
+  for (Index p = 0; p < s.num_nodes(); ++p) {
+    double nearest = 1.0;
+    for (Index q = 0; q < fm.mesh.num_nodes(); ++q) {
+      nearest = std::min(nearest, std::hypot(fm.mesh.node_x[q] - s.node_x[p],
+                                             fm.mesh.node_y[q] - s.node_y[p],
+                                             fm.mesh.node_z[q] - s.node_z[p]));
+    }
+    CHECK(nearest < 1e-15);
+  }
+}
+
+TEST_CASE("Forest::refine: by position, up to the level asked", "[forest]") {
+  // 4 x 1 x 1 trees on [0, 4]: the leaves whose centers have x < 1.5 go to
+  // level 2, tree 0's 64; tree 1 (center 1.5) and the rest stay, and
+  // balance brings tree 1 to level 1 next to them: 64 + 8 + 2 cells.
+  const StructuredMeshSpec spec{4, 1, 1, 0.0, 4.0, 0.0, 1.0, 0.0, 1.0};
+  Forest forest(4, 1, 1);
+  forest.refine(spec, [](const Vec3& x) { return x[0] < 1.5 ? 2 : 0; });
+  CHECK(forest.leaves_per_level() == std::vector<std::int64_t>{3, 0, 64});
+  forest.balance();
+  CHECK(forest.leaves_per_level() == std::vector<std::int64_t>{2, 8, 64});
+  check_hanging_mesh(spec, forest.mesh(spec));
 }

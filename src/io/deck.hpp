@@ -98,6 +98,20 @@ enum class MeshPerturbation { None, Saltzman };
 // the forest on a polar axis.
 enum class MeshProducer { Structured, Forest };
 
+// Initial refinement of a forest mesh: every leaf whose center (the mapped
+// center of its octant) lies in the box [min, max) is refined, recursively,
+// until it reaches level, or the highest level of the boxes that contain
+// it; then 2:1 balance refines around them (forest::Forest::refine).
+struct RefineRegion {
+  Vec3 min = {0.0, 0.0, 0.0};
+  Vec3 max = {0.0, 0.0, 0.0};
+  int level = 1;
+};
+
+// The deepest level a deck may ask for: p4est's deepest octant level,
+// P8EST_QMAXLEVEL (io does not include p4est).
+inline constexpr int kMaxRefineLevel = 18;
+
 // A dump at time t, written to path (relative to the current directory).
 struct DumpRequest {
   double t = 0.0;
@@ -115,6 +129,8 @@ struct Deck {
   mesh::StructuredMeshSpec mesh;
   MeshPerturbation perturbation = MeshPerturbation::None;
   MeshProducer producer = MeshProducer::Structured;
+  // The forest's refinement at t = 0, empty for none.
+  std::vector<RefineRegion> refine;
   double gamma = 0.0;
   bc::BoundarySet boundaries;
   RegionState background;

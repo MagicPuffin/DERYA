@@ -2334,3 +2334,132 @@ TEST_CASE("producers: LeBlanc layer 225 on the forest matches the structured mes
           "[app][integration]") {
   check_producers_match("convergence/leblanc_layer_225");
 }
+
+TEST_CASE("parse_deck: mesh.refine, forest only", "[io]") {
+  json j = small_deck();
+  j["mesh"]["producer"] = "forest";
+  j["mesh"]["refine"] = {{{"min", {0.0, 0.0, 0.0}}, {"max", {0.25, 0.25, 0.25}}, {"level", 2}},
+                         {{"min", {0.5, 0.0, 0.0}}, {"max", {1.0, 1.0, 1.0}}, {"level", 1}}};
+  const Deck d = parse_deck(j.dump());
+  REQUIRE(d.refine.size() == 2);
+  CHECK(d.refine[0].min == Vec3{0.0, 0.0, 0.0});
+  CHECK(d.refine[0].max == Vec3{0.25, 0.25, 0.25});
+  CHECK(d.refine[0].level == 2);
+  CHECK(d.refine[1].level == 1);
+  CHECK(parse_deck(small_deck().dump()).refine.empty());
+
+  auto rejected = [&](const json& refine, const std::string& message) {
+    json bad = j;
+    bad["mesh"]["refine"] = refine;
+    check_rejected(bad, message);
+  };
+  rejected(json::array(), "mesh.refine: expected a non-empty array");
+  rejected({{{"min", {0, 0, 0}}, {"max", {1, 1, 1}}, {"level", 0}}}, "refine[0].level: must be in");
+  rejected({{{"min", {0, 0, 0}}, {"max", {1, 1, 1}}, {"level", 19}}}, "refine[0].level: must be in");
+  rejected({{{"min", {0, 0, 0}}, {"max", {1, 0, 1}}, {"level", 1}}}, "refine[0].max: must exceed min");
+  rejected({{{"min", {0, 0, 0}}, {"max", {1, 1, 1}}}}, "level");
+  rejected({{{"min", {0, 0, 0}}, {"max", {1, 1, 1}}, {"level", 1}, {"lvl", 1}}}, "lvl");
+  json structured = j;
+  structured["mesh"].erase("producer");
+  check_rejected(structured, "mesh.refine: needs mesh.producer \"forest\"");
+}
+
+TEST_CASE("initial_mesh: mesh.refine refines the forest, then balances it", "[app]") {
+  // small_deck's 4 x 1 x 1 cubes of edge 0.25: the leaves with centers in
+  // the first cube go to level 2 (64 cells), balance takes the second cube
+  // to level 1 (8), the other two stay: 74 cells, the box's volume.
+  json j = small_deck();
+  j["mesh"]["producer"] = "forest";
+  j["mesh"]["refine"] = {{{"min", {0.0, 0.0, 0.0}}, {"max", {0.25, 0.25, 0.25}}, {"level", 2}}};
+  const HydroState s = hydro::app::initial_state(parse_deck(j.dump()));
+  REQUIRE(s.mesh.num_cells() == 74);
+  const auto faces = hydro::lagrangian::cell_face_vectors(s.mesh);
+  double volume = 0.0, mass = 0.0;
+  for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+    volume += hydro::lagrangian::cell_volume(s.mesh, c, faces);
+    mass += s.mass[c];
+  }
+  CHECK_THAT(volume, WithinRel(0.0625, 1e-14));
+  // Regions by centroid: x < 0.5 is the left state, the first two cubes.
+  CHECK_THAT(mass, WithinRel(0.5 * 0.0625 * (1.0 + 0.125), 1e-14));
+}
+
+namespace {
+
+// The densities, x velocities and transverse speeds of a slab run, by
+// column: the cells sorted by centroid x into columns of equal x (to 1e-9
+// of the box), each column's values. Every column's cells must agree.
+struct Columns {
+  std::vector<double> x, density, velocity_x;
+  double transverse = 0.0;      // largest |v_y|, |v_z|
+  double spread = 0.0;          // largest relative density spread in a column
+};
+Columns slab_columns(const HydroState& s) {
+  const hydro::eos::IdealGasEOS eos(1.4);
+  const auto faces = hydro::lagrangian::cell_face_vectors(s.mesh);
+  const auto thermo = hydro::lagrangian::cell_thermo(s, faces, eos);
+  const auto xc = hydro::lagrangian::cell_centers(s.mesh);
+  std::vector<Index> order(s.mesh.num_cells());
+  for (Index c = 0; c < s.mesh.num_cells(); ++c) order[c] = c;
+  std::sort(order.begin(), order.end(), [&](Index a, Index b) { return xc[a][0] < xc[b][0]; });
+  Columns cols;
+  for (std::size_t n = 0; n < order.size(); ++n) {
+    const Index c = order[n];
+    cols.transverse = std::max({cols.transverse, std::abs(s.vel_y[c]), std::abs(s.vel_z[c])});
+    if (n == 0 || xc[c][0] - cols.x.back() > 1e-9) {
+      cols.x.push_back(xc[c][0]);
+      cols.density.push_back(thermo.density[c]);
+      cols.velocity_x.push_back(s.vel_x[c]);
+      continue;
+    }
+    cols.spread = std::max(cols.spread,
+                           std::abs(thermo.density[c] - cols.density.back()) / cols.density.back());
+  }
+  return cols;
+}
+
+}  // namespace
+
+TEST_CASE("hydro_run: Sod on an uneven forest (paper Sec. 6.1)", "[app][integration]") {
+  // decks/sod_uneven.json: decks/sod.json's 100 x 2 x 2 forest with x >= 0.6
+  // refined once (200 x 4 x 4 there), so the shock crosses a 2x jump in
+  // resolution through hanging nodes. Its twin without hanging nodes is the
+  // same jump in x alone, x_segments of 60 then 80 cells on a 2 x 2
+  // cross-section: the same cell lengths and lambda_c, so the same dt. A 1D
+  // flow cannot tell them apart, except through x_c at order 2 (the coarse
+  // cell next to the jump has 5 hanging nodes on its +x side, which pull its
+  // node average 0.19 of its length towards them). Order 1: equal to
+  // round-off, measured 3e-13 in density, 361 steps each. Order 2: both 1D,
+  // the jump cell's density 1.2% apart (decisions.md, "The forest behind
+  // Mesh"; NOTES.md, "Task 35"). The jump's own effect, Noh's type #2 error
+  // (Fig. 17's up-shoot at x = 0.74, where the material from x = 0.6 is at t
+  // = 0.2), is reported there, not gated.
+  std::ostringstream log;
+  json uneven = read_deck_json("sod_uneven");
+  json graded = read_deck_json("sod");
+  graded["mesh"]["cells"] = {140, 2, 2};
+  graded["mesh"]["x_segments"] = {{0.0, 0.6, 60}, {0.6, 1.0, 80}};
+  for (const int order : {1, 2}) {
+    INFO("order " << order);
+    uneven["scheme"] = {{"order", order}};
+    graded["scheme"] = {{"order", order}};
+    const auto a = hydro::app::run(parse_deck(uneven.dump()), log);
+    const auto b = hydro::app::run(parse_deck(graded.dump()), log);
+    CHECK(a.state.mesh.num_cells() == 60 * 4 + 40 * 32);
+    const Columns ca = slab_columns(a.state), cb = slab_columns(b.state);
+    REQUIRE(ca.x.size() == 140);
+    REQUIRE(cb.x.size() == 140);
+    CHECK(ca.transverse < 1e-12);
+    CHECK(cb.transverse < 1e-12);
+    CHECK(ca.spread < 1e-12);
+    if (order == 2) continue;
+    CHECK(a.steps == b.steps);
+    double worst = 0.0;
+    for (std::size_t i = 0; i < 140; ++i) {
+      worst = std::max(worst, std::abs(ca.density[i] - cb.density[i]) / cb.density[i]);
+      CHECK_THAT(ca.velocity_x[i], WithinAbs(cb.velocity_x[i], 1e-10));
+    }
+    INFO("largest relative density difference " << worst);
+    CHECK(worst < 1e-10);
+  }
+}

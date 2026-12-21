@@ -648,3 +648,59 @@ order-1 entropy (0.0899248877018 vs ...0215), in the 13th-14th digit. 1 h
 36 min wall, 4.8 h CPU, against 1 h 16 min in Task 30: the
 Taylor-Green 160 figure runs again on the structured mesh, and the
 machine had desktop load.
+
+## Task 35 — hanging nodes (2026-12-21)
+
+`Forest::mesh` now meshes a refined, 2:1 balanced forest: cells of
+several levels, sides split against finer cells, edge-hanging nodes. The
+deck key `mesh.refine` refines a forest at t = 0.
+
+**The x_c finding (for Luca).** The linear-field test of the Green
+gradient passes (`test_hanging.cpp`), as it must: the gradient does not
+depend on x_c, and a reconstruction about x_c is exact when the cell value
+is the field at x_c. What x_c over all nodes does change: on a cell with
+hanging nodes it is not the volume centroid. The coarse cell next to a 2x
+jump in a slab has 8 corners, 4 edge-hanging nodes and 1 face-hanging node
+on its fine side, so x_c is 9/13 of the way across in x, 0.19 of its
+length off the centroid (the corners' mean is the centroid). Seen on Sod
+with the jump at x = 0.6, against the same jump with no hanging nodes
+(`x_segments`, 2 x 2 cross-section throughout, the same cell lengths,
+lambda_c and steps):
+
+| Run | order 1 | order 2 |
+|---|---|---|
+| fine for x >= 0.6 (the deck): largest relative density difference to its twin | 2.7e-13 | 1.2e-2 (the jump's coarse cell) |
+| fine for x < 0.6: the same | 3.7e-13 | 8.0e-3 (the jump's coarse cell) |
+| fine for x < 0.6, order 2, x_c over the 8 corners (temporary build) | | 5.4e-13 |
+
+So the hanging nodes are invisible to a 1D flow except through x_c at
+order 2, and x_c over the corners would make them invisible there too.
+The L1 error barely moves (6.62e-3 against 6.60e-3 for the deck at order
+2), and the reconstruction is not conservative whatever x_c is (thesis
+Eq. 2.3's remark), so nothing is wrong in conservation terms; but in that
+one cell the reconstruction is first order in effect, its x_c off the
+centroid by O(h). Kept as decided; the corners-only build was reverted.
+
+**The uneven Sod (paper Sec. 6.1, Fig. 17).** Material from the jump at x
+= 0.6 is at x = 0.8504 - 0.2504 / 2.125 = 0.7326 at t = 0.2. L1 (per unit
+cross-section, `convergence.py`'s metric), steps, and the density of the
+cells there (exact plateau 0.26557):
+
+| Mesh | order 1 L1 | order 2 L1 | steps (o1 / o2) | at x = 0.733 |
+|---|---|---|---|---|
+| uniform 100 x 2 x 2 | 1.909e-2 | 6.850e-3 | 211 / 212 | |
+| uniform 200 x 4 x 4 | 1.236e-2 | 3.528e-3 | 426 / 427 | |
+| fine for x >= 0.6 (`decks/sod_uneven.json`) | 1.893e-2 | 6.625e-3 | 361 / 367 | up-shoot: 0.27096 (o1), 0.27150 (o2), +2.0%, +2.2% |
+| fine for x < 0.6 | 1.326e-2 | 3.878e-3 | 425 / 427 | dip: 0.25738 (o1), 0.26113 (o2), -3.1%, -1.7% |
+
+Coarse to fine gives the paper's up-shoot (its Fig. 17 shows one at x ~
+0.74), fine to coarse a dip of the same origin: Noh's type #2 error, the
+shock's numerical width set by the cells it crosses. The graded twins
+match these to round-off at order 1, so it is the jump, not the hanging
+nodes. Everything stays 1D: |v_y|, |v_z| below 1e-14 and every column's
+cells equal to 6e-14. Figure: `scripts/plot_sod_uneven.py`.
+
+**Bit-identity** (`benchmark.py`, 1 repeat, 2 threads, desktop load):
+the structured producer, all 8 decks identical to Task 26's reference;
+the forest, all 7 identical to the Task 34 reference. `cell_face_side`
+and the lattice-point rewrite of `Forest::mesh` changed no uniform mesh.

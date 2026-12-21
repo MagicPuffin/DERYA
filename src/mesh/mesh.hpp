@@ -77,6 +77,10 @@ struct Interval {
 //     are contiguous, local face by local face (face_corners).
 //   - face node: face f's nodes are face_nodes[face_node_offset[f] ..
 //     face_node_offset[f + 1]).
+//   - cell_face_side[j]: the side of its cell's octant, -x, +x, -y, +y, -z,
+//     +z (0..5), that cell face j lies on. A cell's faces come side by side,
+//     in that order; an octant face against four finer cells is four cell
+//     faces with one side (on the hand-rolled mesh, cell face l is side l).
 //
 // Conventions:
 //   - Every face has an owner cell; its face_nodes are ordered so the
@@ -98,6 +102,7 @@ struct Mesh {
   std::vector<Index> cell_faces;
   std::vector<Index> cell_face_corner_offset = {0};
   std::vector<Index> cell_face_corners;
+  std::vector<int> cell_face_side;
 
   std::vector<Index> face_node_offset = {0};
   std::vector<Index> face_nodes;
@@ -204,6 +209,14 @@ void check_structured_spec(const StructuredMeshSpec& spec);
 // another producer of the same box places its nodes exactly there). On a
 // polar axis, every (0, j, k) of one k is at the same point.
 Vec3 structured_node_position(const StructuredMeshSpec& spec, Index i, Index j, Index k);
+
+// The same at a point (i, j, k) of the box's lattice coordinates, not
+// necessarily integers, 0 <= i <= nx and so on: the mapping of the point a
+// fraction of the way across its cell (in x, linear between the two x_nodes
+// around it when they are given). At integer coordinates, bit for bit
+// structured_node_position. A forest refined at t = 0 places its nodes here
+// (decisions.md, "The forest behind Mesh").
+Vec3 structured_position(const StructuredMeshSpec& spec, double i, double j, double k);
 
 // Saltzman's skewed mesh (Dukowicz & Meltz 1992; the setup of Maire et al.,
 // 2007): each node of a structured mesh moves in x by

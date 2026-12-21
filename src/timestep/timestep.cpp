@@ -24,10 +24,16 @@ double dot(const Vec3& a, const Vec3& b) {
 
 double characteristic_length(const mesh::Mesh& m, Index c, const lagrangian::FaceVectors& faces,
                              double volume) {
+  // A side's cell faces are consecutive (an octant face split against finer
+  // cells is several), and its area is theirs together.
   double largest = 0.0;
-  for (Index j = m.cell_face_offset[c]; j < m.cell_face_offset[c + 1]; ++j) {
+  const Index last = m.cell_face_offset[c + 1];
+  for (Index j = m.cell_face_offset[c]; j < last;) {
+    const int side = m.cell_face_side[j];
     double area = 0.0;
-    for (const Index e : m.cell_face_corners_of(j)) area += std::sqrt(dot(faces[e], faces[e]));
+    for (; j < last && m.cell_face_side[j] == side; ++j) {
+      for (const Index e : m.cell_face_corners_of(j)) area += std::sqrt(dot(faces[e], faces[e]));
+    }
     largest = std::max(largest, area);
   }
   return volume / largest;

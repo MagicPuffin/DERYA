@@ -11,7 +11,8 @@ where it failed. Examples: [decks/sod.json](../decks/sod.json),
 [decks/noh.json](../decks/noh.json),
 [decks/saltzman.json](../decks/saltzman.json),
 [decks/taylor_green.json](../decks/taylor_green.json),
-[decks/leblanc.json](../decks/leblanc.json). The convergence families, the
+[decks/leblanc.json](../decks/leblanc.json),
+[decks/sod_uneven.json](../decks/sod_uneven.json). The convergence families, the
 same problems at 50/100/200 cells (LeBlanc 225/450/900, uniform and with
 a refined layer at the contact; Sedov 30/60/120; Kidder 10/20/40 in r;
 Guderley 50/100, the cells on r in [0, 2], of a mesh to r = 3, and 200,
@@ -32,6 +33,7 @@ silently ignored setting. The parser is in `src/io/deck.cpp`.
 | `mesh.x_segments` | array | no | Grades the mesh in x: `[[x0, x1, n], ...]`, `n` uniform cells on `[x0, x1]` each, contiguous (each `x0` equals the previous `x1`, exactly as written), from `mesh.min[0]` to `mesh.max[0]`, the `n` adding up to `mesh.cells[0]`. Not with `mesh.perturbation`. Example: `decks/convergence/leblanc_layer_225.json` |
 | `mesh.mapping` | string | no | `"cartesian"` (default) or `"polar"`: the box's x is the radius r (`mesh.min[0]` ≥ 0) and its y the angle theta in **degrees** (span at most 180, each cell less than 180), z unchanged; nodes at `(r cos theta, r sin theta, z)`. The sides keep their names: `x_min` the inner surface, `x_max` the outer, `y_min`/`y_max` the radial planes theta = `min[1]`/`max[1]`. The planes theta = 0, 90, 180 are exactly the coordinate planes. Walls go on the planes only; a curved side is `"outflow"` (a curved wall pins its nodes like an edge). With `min[0] = 0` the axis is one node per z level, the cells there triangular prisms and their `x_min` faces of zero area (any type; it acts on nothing). Works with `mesh.x_segments` (graded in r), not with `mesh.perturbation`. Regions and centroids are in the mapped x, y, z |
 | `mesh.producer` | string | no | What builds the mesh of the box: `"structured"` (default), the hand-rolled generator, or `"forest"`, a p4est brick of one tree per cell (`src/forest/`). The same nodes at the same positions, bit for bit, numbered in another order (below), so the states agree to round-off, not bit for bit (`decisions.md`, "Ordering"). Not `"forest"` on a polar axis (`mapping` `"polar"` with `min[0] = 0`). Every deck in `decks/` is on the forest, except Guderley's |
+| `mesh.refine` | array | no | Forest only: a static refined patch at t = 0. `[{"min": [x, y, z], "max": [x, y, z], "level": l}, ...]`, `l` in [1, 18]: every leaf whose center (in the mapped x, y, z) is in `[min, max)` is refined until it reaches `l` (the highest level of the boxes containing it); then a 2:1 balance across faces, edges and corners refines around the patch. A refined cell has 2^l cells per base cell in each direction, z included (`decisions.md`, "Thin slab on the forest"). Cells next to finer ones are polyhedra with hanging nodes (paper Sec. 4.2.3); nodes inside a base cell are placed by the box's mapping (on the arcs of a polar box). Example: `decks/sod_uneven.json` (Sod with x ≥ 0.6 refined once, paper Sec. 6.1) |
 | `mesh.perturbation` | string | no | Only `"saltzman"`: each node moves in x by `(y_max - y) sin(pi (x - x_min) / (x_max - x_min))` |
 | `eos.type` | string | yes | Only `"ideal_gas"` |
 | `eos.gamma` | number > 1 | yes | |
@@ -72,7 +74,7 @@ ring.
 | Key | Contents |
 |---|---|
 | `t`, `steps` | Time and number of steps taken |
-| `cells.centroid_{x,y,z}` | Mean of the cell's 8 nodes |
+| `cells.centroid_{x,y,z}` | Mean of the cell's nodes: its 8 corners, and its hanging nodes on a refined forest (so not the volume centroid of a cell with hanging nodes) |
 | `cells.volume`, `cells.mass`, `cells.density` | |
 | `cells.velocity_{x,y,z}` | |
 | `cells.pressure`, `cells.internal_energy` | Specific internal energy `E - |V|^2/2` |

@@ -772,6 +772,29 @@ stop and report rather than deciding to override it.
     `plot_taylor_green.py`'s mesh panel) run their decks on the
     structured mesh. Tests that address cells by structured position map
     them through a centroid match.
+    *Done in Task 35* with hanging nodes, one change from the above: the
+    nodes and faces are found by their **lattice points**, not by
+    `p8est_iterate`'s `is_hanging` flags. A brick's trees all share one
+    orientation, so each leaf's corners have integer coordinates in one
+    lattice (`P8EST_ROOT_LEN` per tree), every node is a corner of some
+    leaf, and 2:1 balance leaves no other point of a leaf's boundary to be
+    a corner of another than its 12 edge midpoints and 6 face centers. A
+    cell's nodes are then its 8 corners in p4est's order and those of the
+    18 points that are nodes (the paper's augmented cell, Fig. 6, without
+    the unused ones); a face is matched across its two cells by its axis
+    and its center. The same numbering as Task 34 (the uniform forest's
+    dumps are unchanged), and on one rank the same mesh the paper's three
+    passes build; the MPI task gives the ghost octants lattice points too.
+    A side against four finer leaves is four quads in the side's corner
+    order; otherwise one polygon with its edge-hanging nodes, 4 to 8 nodes.
+    `ForestMesh::node_hanging` marks the hanging nodes. Nodes inside a tree
+    at t = 0 are placed by the box's mapping (`mesh::structured_position`
+    at fractional lattice points; on a polar box, on the arcs). The deck's
+    `mesh.refine` refines by the mapped center of each leaf, then balances.
+    `Mesh::cell_face_side` names the octant side of each cell face, so
+    `lambda_c` (largest face area) takes a split side's four parts together:
+    otherwise a coarse cell with all six sides split would get 4x its edge.
+    On hexes it is the same arithmetic.
   - *Thin slab on the forest:* p8est refines isotropically, so a 2D
     problem refined to level l has 2^l cells in z, as the paper's Sod
     (1 x 1 x 50 refined into a 4 x 4 x 200 slab). The z walls are
@@ -825,7 +848,21 @@ stop and report rather than deciding to override it.
     hanging nodes). **Decided (Luca, 2026-12-21): all of its nodes**,
     hanging ones included; Task 35's linear-field test of the Green
     gradient checks it, and if it fails the task stops and reports
-    rather than switching to the corners; the least-squares gradients of the remap at domain
+    rather than switching to the corners.
+    *Checked in Task 35:* the test passes (thesis App. A.2: nodal values of
+    a linear field give its exact Green gradient on any closed polyhedron,
+    and the reconstruction about x_c gives the field at every node when
+    P_c is its value at x_c, as `initial_state` samples it). Found on the
+    way, for Luca: x_c over all nodes is not the volume centroid of a cell
+    with hanging nodes. A cube with one split side has 13 nodes and x_c
+    0.19 of its edge towards that side (the corners' mean is the
+    centroid). On the uneven Sod (x >= 0.6 refined), against the same 2x
+    jump with no hanging nodes (`x_segments`): equal to 3e-13 at order 1,
+    and at order 2 1.2% apart in the density of the jump's coarse cell
+    (L1 6.62e-3 against 6.60e-3); a temporary corners-only x_c brought
+    order 2 back to 5e-13. So the hanging nodes change a 1D flow only
+    through x_c. Kept as decided; whether to revisit is Luca's call
+    (`NOTES.md`, "Task 35"). Also open: the least-squares gradients of the remap at domain
     boundaries (the paper blames its Euler-AMR's loss of 1D-ness on
     them, Sec. 6.2); how the timestep's previous-step V_p (Task 23d)
     and `node_velocity` carry across a regrid (new nodes take the

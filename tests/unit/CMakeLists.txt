@@ -9,6 +9,7 @@ add_executable(unit_tests
   test_timestep.cpp
   test_driver.cpp
   test_forest.cpp
+  test_hanging.cpp
 )
 target_link_libraries(unit_tests PRIVATE Catch2::Catch2WithMain nlohmann_json::nlohmann_json eos mesh forest bc hydro sync timestep io app)
 target_compile_definitions(unit_tests PRIVATE

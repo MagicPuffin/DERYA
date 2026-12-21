@@ -43,12 +43,14 @@ inline std::array<double, 3> node(const Mesh& m, Index n) {
 
 // Structural invariants that must hold for any mesh, independent of numbering:
 //   - the CSR offsets start at 0, never decrease, and end at their arrays'
-//     sizes; every cell face's face corners are corners of that cell;
+//     sizes; every cell face's face corners are corners of that cell; a
+//     cell's faces come side by side (cell_face_side), all six sides;
 //   - each cell face j, read through its face corners, is face cell_faces[j]
 //     with the same orientation if the cell owns it and the reversed
 //     orientation if it is the neighbor;
 //   - geometrically, each face's right-hand normal points out of its owner
-//     (skipped for a zero-area face, the x_min faces on a polar axis).
+//     (skipped for a zero-area face, the x_min faces on a polar axis); a
+//     face has at least 4 nodes (more with hanging nodes).
 inline void check_offsets(const std::vector<Index>& offset, std::size_t entries) {
   REQUIRE(!offset.empty());
   CHECK(offset.front() == 0);
@@ -62,6 +64,18 @@ inline void check_face_consistency(const Mesh& m) {
   check_offsets(m.cell_face_corner_offset, m.cell_face_corners.size());
   check_offsets(m.face_node_offset, m.face_nodes.size());
   CHECK(m.cell_face_corner_offset.size() == m.cell_faces.size() + 1);
+  // Each cell's faces side by side, -x to +z, every side present.
+  REQUIRE(m.cell_face_side.size() == m.cell_faces.size());
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    INFO("cell " << c);
+    int next = 0;
+    for (Index j = m.cell_face_offset[c]; j < m.cell_face_offset[c + 1]; ++j) {
+      const int side = m.cell_face_side[j];
+      CHECK((side == next || side == next - 1));
+      if (side == next) ++next;
+    }
+    CHECK(next == mesh::kNumSides);
+  }
   for (Index c = 0; c < m.num_cells(); ++c) {
     for (Index j = m.cell_face_offset[c]; j < m.cell_face_offset[c + 1]; ++j) {
       INFO("cell " << c << ", cell face " << j);
@@ -86,23 +100,32 @@ inline void check_face_consistency(const Mesh& m) {
   for (Index f = 0; f < m.num_faces(); ++f) {
     INFO("face " << f);
     const IndexRange fn = m.face_nodes_of(f);
-    REQUIRE(fn.size() == 4);
-    const auto p0 = node(m, fn[0]), p1 = node(m, fn[1]);
-    const auto p2 = node(m, fn[2]), p3 = node(m, fn[3]);
-    // Normal from the diagonals: (p2 - p0) x (p3 - p1).
-    const std::array<double, 3> d1 = {p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]};
-    const std::array<double, 3> d2 = {p3[0] - p1[0], p3[1] - p1[1], p3[2] - p1[2]};
-    const std::array<double, 3> normal = {d1[1] * d2[2] - d1[2] * d2[1],
-                                          d1[2] * d2[0] - d1[0] * d2[2],
-                                          d1[0] * d2[1] - d1[1] * d2[0]};
+    REQUIRE(fn.size() >= 4);
+    std::array<double, 3> normal;
+    if (fn.size() == 4) {
+      // Normal from the diagonals: (p2 - p0) x (p3 - p1).
+      const auto p0 = node(m, fn[0]), p1 = node(m, fn[1]);
+      const auto p2 = node(m, fn[2]), p3 = node(m, fn[3]);
+      const std::array<double, 3> d1 = {p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]};
+      const std::array<double, 3> d2 = {p3[0] - p1[0], p3[1] - p1[1], p3[2] - p1[2]};
+      normal = {d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2],
+                d1[0] * d2[1] - d1[1] * d2[0]};
+    } else {
+      // A polygon with hanging nodes: its area vector (Eq. 5's sum).
+      normal = {};
+      for (const auto& v : mesh::face_area_vectors(m, f)) {
+        for (int d = 0; d < 3; ++d) normal[d] += v[d];
+      }
+    }
     std::array<double, 3> face_c{}, cell_c{};
     for (const Index n : fn) {
       const auto p = node(m, n);
       for (int d = 0; d < 3; ++d) face_c[d] += p[d] / fn.size();
     }
-    for (Index n : m.cell_nodes_of(m.face_owner[f])) {
+    const IndexRange owner_nodes = m.cell_nodes_of(m.face_owner[f]);
+    for (const Index n : owner_nodes) {
       const auto p = node(m, n);
-      for (int d = 0; d < 3; ++d) cell_c[d] += p[d] / 8.0;
+      for (int d = 0; d < 3; ++d) cell_c[d] += p[d] / owner_nodes.size();
     }
     if (normal == std::array<double, 3>{0.0, 0.0, 0.0}) continue;
     double outward = 0.0;

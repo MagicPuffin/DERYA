@@ -1588,7 +1588,7 @@ Tasks:
   choosing the producer; every v0.3 deck but Guderley on it, matched
   to the hand-rolled runs by centroid (the rule in `decisions.md`, at
   both orders); the forest reference hashes written once
-- **Task 35 — Hanging nodes**: a static refined patch (a deck key for
+- **Task 35 — Hanging nodes** — ✅ DONE (below): a static refined patch (a deck key for
   initial refinement), Sec. 4.2.3's conversion with face- and
   edge-hanging nodes; the node average x_c with hanging nodes over all
   of the cell's nodes (Luca, 2026-12-21), checked by a linear-field test
@@ -1626,6 +1626,60 @@ Tasks:
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
   check (v_z and the z layers at round-off) on the AMR runs; the report
   (`make_report.py`) extended with the v0.4 tables and figures
+
+## Task 35 — Hanging nodes — ✅ DONE
+Files: `src/forest/forest.{hpp,cpp}`, `src/mesh/mesh.{hpp,cpp}`,
+`src/timestep/timestep.{hpp,cpp}`, `src/io/deck.{hpp,cpp}`,
+`src/app/{driver.hpp,driver.cpp}`, `decks/sod_uneven.json` (new),
+`tests/unit/{test_forest,test_driver}.cpp`, `tests/unit/test_hanging.cpp`
+(new), `tests/unit/mesh_checks.hpp`, `tests/unit/CMakeLists.txt` (flagged:
+the new test file), `scripts/plot_sod_uneven.py` (new),
+`docs/figures/profiles_sod_uneven.png` (new),
+`docs/{decisions,deck_format,NOTES,vv_catalog,backlog}.md`, `README.md`.
+- [x] `Forest::mesh` with hanging nodes (Sec. 4.2.3): leaves and nodes
+      found by their lattice points (a brick's trees share one
+      orientation), every node a corner of some leaf, numbered by the first
+      pass as before; a cell's nodes are its 8 corners in p4est's order,
+      then the hanging ones at its edge midpoints (p4est's edge order) and
+      face centers, the paper's augmented cell (Fig. 6) without its unused
+      nodes; a side against four finer leaves is four quads, otherwise one
+      polygon of 4-8 nodes. Faces matched across cells by axis and center.
+      `ForestMesh::node_hanging`. Throws on a forest not 2:1 balanced. The
+      uniform forest's mesh is unchanged, bit for bit
+- [x] `Forest::refine(spec, level_at)` (by the mapped center of each
+      leaf) and the deck key `mesh.refine` (boxes and levels, forest
+      only), then a 2:1 balance; nodes inside a tree placed by the box's
+      mapping (`mesh::structured_position`, fractional lattice points)
+- [x] `Mesh::cell_face_side` (the octant side of each cell face), so
+      lambda_c sums a split side's four parts; on hexes the same
+      arithmetic, so every v0.3 dump unchanged
+- [x] x_c over all of a cell's nodes, as decided (Luca, 2026-12-21). The
+      linear-field test (`test_hanging.cpp`): nodal values of a linear
+      field give the exact Green gradient in every cell of a distorted
+      three-level mesh, and the reconstruction about x_c gives the field at
+      every corner. Passes. **Reported, not a failure of that test:** on a
+      1D flow the hanging nodes are invisible at order 1 but not at order 2,
+      through x_c alone (NOTES.md, "Task 35"; decisions.md)
+- [x] Tests (`test_hanging.cpp`, on a distorted mesh of levels 0-2 and a
+      polar annulus patch): a uniform state at rest stays at rest at both
+      orders; forces balance at every interior node, hanging ones included
+      (momentum), at both orders; a closed box conserves mass exactly and
+      energy and volume to 1e-13 over 50 steps at both orders; n_cp =
+      dV_c/dx_p at every corner (the GCL); lambda_c of a cube with split
+      sides is its edge. `test_forest.cpp`: the paper's Fig. 4 counted by
+      hand (11 cells, 37 nodes, 9 hanging, 50 faces; the coarse neighbors'
+      9 faces, 5 of 4 nodes and 4 of 5), a level-2 patch on uniform, graded
+      and polar boxes, a forest refined everywhere against the finer
+      structured mesh, refinement by position. ctest 155 green
+- [x] Sec. 6.1, the uneven-mesh Sod (Fig. 17), reported: `decks/sod_uneven.json`
+      (x >= 0.6 refined once). Equal to its twin without hanging nodes
+      (the same 2x jump by `x_segments`) to 3e-13 at order 1 (ctest); the
+      paper's up-shoot where the material from x = 0.6 sits (x = 0.733),
+      +2.0% (order 1) and +2.2% (order 2) above the exact plateau
+      (`vv_catalog.md`, `scripts/plot_sod_uneven.py`)
+- [x] Bit-identity: the structured producer against Task 26's hashes and
+      the forest against its Task 34 reference (`benchmark.py`), see
+      `NOTES.md`, "Task 35"
 
 ## Task 34 — A uniform forest as the mesh — ✅ DONE
 Files: `src/forest/*`, `src/mesh/mesh.{hpp,cpp}`, `src/io/deck.{hpp,cpp}`,

@@ -8,6 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dump.hpp"
@@ -184,11 +185,25 @@ lagrangian::EnergySource energy_source(const io::Deck& deck) {
 }
 
 mesh::Mesh initial_mesh(const io::Deck& deck) {
-  mesh::Mesh m = deck.producer == io::MeshProducer::Forest
-                     ? forest::Forest(deck.mesh.nx, deck.mesh.ny, deck.mesh.nz)
-                           .mesh(deck.mesh)
-                           .mesh
-                     : mesh::generate_structured_mesh(deck.mesh);
+  mesh::Mesh m;
+  if (deck.producer == io::MeshProducer::Forest) {
+    forest::Forest f(deck.mesh.nx, deck.mesh.ny, deck.mesh.nz);
+    if (!deck.refine.empty()) {
+      f.refine(deck.mesh, [&](const Vec3& x) {
+        int level = 0;
+        for (const io::RefineRegion& r : deck.refine) {
+          bool in = true;
+          for (int d = 0; d < 3; ++d) in = in && x[d] >= r.min[d] && x[d] < r.max[d];
+          if (in) level = std::max(level, r.level);
+        }
+        return level;
+      });
+      f.balance();
+    }
+    m = std::move(f.mesh(deck.mesh).mesh);
+  } else {
+    m = mesh::generate_structured_mesh(deck.mesh);
+  }
   if (deck.perturbation == io::MeshPerturbation::Saltzman) {
     mesh::apply_saltzman_skew(m, deck.mesh);
   }

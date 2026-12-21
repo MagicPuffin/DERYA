@@ -136,7 +136,15 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   `decks/` runs on it except Guderley's (its polar axis stays on the
   hand-rolled mesh). The runs match the hand-rolled ones cell by cell to
   1e-10 in density, with one exception traced to a round-off switch
-  (Noh at order 1, 1.2e-9). No refinement yet (hanging nodes are Task 35)
+  (Noh at order 1, 1.2e-9)
+- Hanging nodes (Task 35): `mesh.refine` refines a forest deck in boxes at
+  t = 0, then 2:1 balances it. Cells next to finer ones become polyhedra
+  with face- and edge-hanging nodes (paper Sec. 4.2.3), and the scheme runs
+  on them at both orders. A state at rest stays at rest, mass, energy and
+  volume are conserved to round-off, and a 1D Sod across a 2x jump matches
+  the same jump without hanging nodes to round-off at first order. The
+  paper's uneven-mesh Sod (Sec. 6.1, Fig. 17) is `decks/sod_uneven.json`
+  (see [docs/vv_catalog.md](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

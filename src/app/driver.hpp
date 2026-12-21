@@ -32,8 +32,9 @@ double kidder_focus_time(const io::Kidder& k, double gamma);
 double kidder_h(double t, double t_focus);
 double kidder_exact_density(const io::Kidder& k, double gamma, double t, double r);
 
-// The deck's mesh, from its producer (io::MeshProducer), perturbed if the
-// deck asks for it.
+// The deck's mesh, from its producer (io::MeshProducer), the forest refined
+// by the deck's mesh.refine boxes and 2:1 balanced, perturbed if the deck
+// asks for it.
 mesh::Mesh initial_mesh(const io::Deck& deck);
 
 // State on the deck's mesh (initial_mesh):

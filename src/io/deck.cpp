@@ -102,7 +102,8 @@ std::vector<double> parse_x_segments(const json& j, const std::string& path,
 mesh::StructuredMeshSpec parse_mesh(const json& j, MeshPerturbation& perturbation,
                                     MeshProducer& producer) {
   const std::string path = "mesh";
-  object(j, path, {"cells", "min", "max", "perturbation", "x_segments", "mapping", "producer"});
+  object(j, path,
+         {"cells", "min", "max", "perturbation", "x_segments", "mapping", "producer", "refine"});
   if (j.contains("producer")) {
     const std::string name = string(j.at("producer"), path + ".producer");
     if (name == "forest") {
@@ -167,6 +168,31 @@ mesh::StructuredMeshSpec parse_mesh(const json& j, MeshPerturbation& perturbatio
     }
   }
   return spec;
+}
+
+// mesh.refine: [{"min": [3], "max": [3], "level": l}, ...], forest only.
+std::vector<RefineRegion> parse_refine(const json& j, MeshProducer producer) {
+  const std::string path = "mesh.refine";
+  if (producer != MeshProducer::Forest) fail(path, "needs mesh.producer \"forest\"");
+  if (!j.is_array() || j.empty()) fail(path, "expected a non-empty array of boxes");
+  std::vector<RefineRegion> regions;
+  for (std::size_t i = 0; i < j.size(); ++i) {
+    const std::string item = path + "[" + std::to_string(i) + "]";
+    object(j[i], item, {"min", "max", "level"});
+    RefineRegion r;
+    r.min = vec3(required(j[i], item, "min"), item + ".min");
+    r.max = vec3(required(j[i], item, "max"), item + ".max");
+    for (int d = 0; d < 3; ++d) {
+      if (!(r.max[d] > r.min[d])) fail(item + ".max", "must exceed min in every direction");
+    }
+    const long level = integer(required(j[i], item, "level"), item + ".level");
+    if (level < 1 || level > kMaxRefineLevel) {
+      fail(item + ".level", "must be in [1, " + std::to_string(kMaxRefineLevel) + "]");
+    }
+    r.level = static_cast<int>(level);
+    regions.push_back(r);
+  }
+  return regions;
 }
 
 double parse_eos(const json& j) {
@@ -514,6 +540,9 @@ Deck parse_deck(const std::string& json_text, const std::string& base_dir) {
          {"mesh", "eos", "boundaries", "initial", "source", "time", "scheme", "output"});
   Deck deck;
   deck.mesh = parse_mesh(required(j, "deck", "mesh"), deck.perturbation, deck.producer);
+  if (j.at("mesh").contains("refine")) {
+    deck.refine = parse_refine(j.at("mesh").at("refine"), deck.producer);
+  }
   deck.gamma = parse_eos(required(j, "deck", "eos"));
   deck.boundaries = parse_boundaries(required(j, "deck", "boundaries"), deck.gamma);
   parse_initial(required(j, "deck", "initial"), deck, base_dir);

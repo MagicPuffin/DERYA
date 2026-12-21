@@ -77,11 +77,17 @@ void check_structured_spec(const StructuredMeshSpec& spec) {
   }
 }
 
-Vec3 structured_node_position(const StructuredMeshSpec& spec, Index i, Index j, Index k) {
+Vec3 structured_position(const StructuredMeshSpec& spec, double i, double j, double k) {
   const double dx = (spec.x_max - spec.x_min) / spec.nx;
   const double dy = (spec.y_max - spec.y_min) / spec.ny;
   const double dz = (spec.z_max - spec.z_min) / spec.nz;
-  const double x = spec.x_nodes.empty() ? spec.x_min + i * dx : spec.x_nodes[i];
+  double x = spec.x_min + i * dx;
+  if (!spec.x_nodes.empty()) {
+    const auto i0 = static_cast<std::size_t>(std::floor(i));
+    const double t = i - static_cast<double>(i0);
+    x = t == 0.0 ? spec.x_nodes[i0]
+                 : spec.x_nodes[i0] + t * (spec.x_nodes[i0 + 1] - spec.x_nodes[i0]);
+  }
   const double y = spec.y_min + j * dy;
   const double z = spec.z_min + k * dz;
   if (spec.mapping == MeshMapping::Polar) {
@@ -91,6 +97,10 @@ Vec3 structured_node_position(const StructuredMeshSpec& spec, Index i, Index j, 
     return {x * c, x * s, z};
   }
   return {x, y, z};
+}
+
+Vec3 structured_node_position(const StructuredMeshSpec& spec, Index i, Index j, Index k) {
+  return structured_position(spec, i, j, k);
 }
 
 Mesh generate_structured_mesh(const StructuredMeshSpec& spec) {
@@ -153,6 +163,7 @@ Mesh generate_structured_mesh(const StructuredMeshSpec& spec) {
   m.cell_faces.reserve(static_cast<std::size_t>(num_cells) * kHexFaces);
   m.cell_face_corner_offset.reserve(static_cast<std::size_t>(num_cells) * kHexFaces + 1);
   m.cell_face_corners.reserve(static_cast<std::size_t>(num_cells) * kHexFaces * kQuadNodes);
+  m.cell_face_side.reserve(static_cast<std::size_t>(num_cells) * kHexFaces);
   for (Index k = 0; k < nz; ++k) {
     for (Index j = 0; j < ny; ++j) {
       for (Index i = 0; i < nx; ++i) {
@@ -170,9 +181,12 @@ Mesh generate_structured_mesh(const StructuredMeshSpec& spec) {
           m.cell_faces.push_back(f);
         }
         m.cell_face_offset.push_back(static_cast<Index>(m.cell_faces.size()));
-        for (const auto& face : kHexFaceCorners) {
-          for (const int corner : face) m.cell_face_corners.push_back(first_corner + corner);
+        for (int l = 0; l < kHexFaces; ++l) {
+          for (const int corner : kHexFaceCorners[l]) {
+            m.cell_face_corners.push_back(first_corner + corner);
+          }
           m.cell_face_corner_offset.push_back(static_cast<Index>(m.cell_face_corners.size()));
+          m.cell_face_side.push_back(l);
         }
       }
     }
