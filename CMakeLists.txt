@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(hydro LANGUAGES CXX)
+project(hydro LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,8 +44,32 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(json)
 
-# p4est/libsc intentionally NOT fetched here — deferred to v0.4 per the
-# v0.1 backlog (v0.1-v0.3 use a minimal non-p4est structured mesh).
+# --- libsc and p4est (the forest, v0.4) -------------------------------------
+# decisions.md, "Mesh layout": both v2.8.8, libsc declared first, so p4est's
+# CMake finds SC::SC and skips its bundled libsc submodule. 3D only, their
+# tests and examples off, MPI following ENABLE_MPI (OFF until the MPI task).
+# jansson is optional in libsc and left off; zlib is the system's if found.
+set(SC_ENABLE_MPI ${ENABLE_MPI})
+set(SC_BUILD_TESTING OFF)
+set(SC_BUILD_EXAMPLES OFF)
+set(CMAKE_DISABLE_FIND_PACKAGE_jansson ON)
+FetchContent_Declare(
+  libsc
+  GIT_REPOSITORY https://github.com/cburstedde/libsc.git
+  GIT_TAG        v2.8.8
+)
+FetchContent_MakeAvailable(libsc)
+
+set(enable_p8est ON)
+set(enable_p6est OFF)
+set(P4EST_BUILD_TESTING OFF)
+set(P4EST_BUILD_EXAMPLES OFF)
+FetchContent_Declare(
+  p4est
+  GIT_REPOSITORY https://github.com/cburstedde/p4est.git
+  GIT_TAG        v2.8.8
+)
+FetchContent_MakeAvailable(p4est)
 
 add_subdirectory(src)
 

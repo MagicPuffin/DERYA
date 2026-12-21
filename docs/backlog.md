@@ -1579,7 +1579,7 @@ Tasks:
   measured (a slowdown is reported, not traded against bit-identity).
   Stop if a dump differs and 2-3 attempts don't find the reordered
   operation
-- **Task 33 — p4est and libsc in the build**, single rank: FetchContent
+- **Task 33 — p4est and libsc in the build** — ✅ DONE (below), single rank: FetchContent
   as decided, `C` enabled, `src/forest/` target; a smoke test that
   builds a brick forest (e.g. 3 x 2 x 1), refines one tree, balances,
   and iterates over it, checking the octant and hanging-face counts
@@ -1625,6 +1625,33 @@ Tasks:
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
   check (v_z and the z layers at round-off) on the AMR runs; the report
   (`make_report.py`) extended with the v0.4 tables and figures
+
+## Task 33 — p4est and libsc in the build — ✅ DONE
+Files: `CMakeLists.txt`, `src/CMakeLists.txt`, `src/forest/*` (new),
+`tests/unit/{CMakeLists.txt,test_forest.cpp}`,
+`docs/{SETUP,NOTES,backlog}.md`, `README.md`.
+- [x] libsc then p4est, both v2.8.8 by `FetchContent`, as decided: p4est
+      finds `SC::SC` and skips its submodule; `enable_p8est` on,
+      `enable_p6est` off; tests and examples off; `SC_ENABLE_MPI` from
+      `ENABLE_MPI` (OFF); jansson kept off with
+      `CMAKE_DISABLE_FIND_PACKAGE_jansson`; the system zlib found. The
+      project enables `C`
+- [x] `src/forest/` (target `forest`, links `P4EST::P4EST` privately; its
+      header declares p4est's structs, includes none of its headers):
+      `Forest(nx, ny, nz)` on a non-periodic brick, `tree_at(i, j, k)`,
+      `refine_tree(tree, level)`, `balance()` (faces, edges and corners),
+      `is_balanced()`, `leaves_per_level()` and `count_faces()` from
+      `p8est_iterate`. p4est's logging down to errors, once. It does not
+      link `mesh` yet: producing a `Mesh` is Task 34
+- [x] Smoke test (`test_forest.cpp`): a 3 x 2 x 1 brick, the corner tree
+      refined to level 2, balanced; leaves 6 -> 69 -> 90 (2, 24, 64 per
+      level), faces boundary/conforming/hanging 22/7/0 at level 0 and
+      112/189/10 after balance. Every count worked out by hand first and
+      matched on the first run. ctest 131 green
+- [x] `benchmark.py` once at 1 thread: all 8 dumps identical to Task
+      26's reference (the solver's targets don't link `forest`)
+- Found: a brick's trees are numbered in Morton order over (i, j, k)
+  (`NOTES.md`), so `tree_at` is the way from a brick position to a tree
 
 ## Task 32 — Polyhedral `Mesh` (CSR) — ✅ DONE
 Files: `src/mesh/mesh.{hpp,cpp}`, `src/hydro/*`, `src/timestep/*`,

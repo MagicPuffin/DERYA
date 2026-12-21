@@ -9,7 +9,8 @@
   nlohmann::json (v3.11.3) via `FetchContent`. Toolchain smoke test
   (`tests/unit/test_toolchain_smoke.cpp`) passes both cases via CTest.
 - Deliberately no p4est/libsc dependency yet — v0.1-v0.3 use a minimal
-  non-p4est structured mesh per the v0.1 backlog; p4est enters at v0.4.
+  non-p4est structured mesh per the v0.1 backlog; p4est enters at v0.4
+  (in the build since Task 33).
 - Python oracle pipeline verified: ExactPack installs from GitHub (not on
   PyPI), `IGEOS_Solver` (Sod-by-default) generates a correct Sod profile at
   t=0.2, `scripts/gen_oracle_data.py` writes `tests/oracle_data/sod.json`.
@@ -551,3 +552,32 @@ solver to this: the same steps in both orders agree to 1e-12
 (`test_hydro.cpp`, "steps do not depend on the order of a cell's
 corners").
 
+## Task 33 — p4est and libsc in the build
+
+Both v2.8.8 through `FetchContent`, configured without a hitch: p4est saw
+libsc's `SC::SC` and skipped its own submodule, zlib came from the system,
+jansson, MPI and p6est off. Their sources and builds add about 80 MB to
+`build/_deps/`. Their version comes from `git-version-gen` on the clone,
+so the configure log reads "2.8.8". The other local trees
+(`build-debug/`, `build-serial/`) fetch them on their next configure.
+
+**Tree numbering of a brick.** `p8est_connectivity_new_brick` numbers the
+trees in Morton (Z) order over (i, j, k), not lexicographically. On a
+4 x 4 x 1 brick, rows j = 3 down to 0:
+
+```
+10 11 14 15
+ 8  9 12 13
+ 2  3  6  7
+ 0  1  4  5
+```
+
+`Forest::tree_at` finds a tree from its first vertex, whose coordinates
+are its brick position (i, j, k). Task 34 will need it to place a tree's
+corners at the hand-rolled generator's node (i, j, k).
+
+**The smoke test's counts** were derived by hand before the first run
+(`test_forest.cpp` comments) and all matched: refining the corner tree of
+a 3 x 2 x 1 brick to level 2 and balancing with `P8EST_CONNECT_FULL`
+refines exactly the three trees touching it (two by a face, one by an
+edge) once, to 90 leaves.

@@ -9,6 +9,7 @@
 
 add_subdirectory(eos)
 add_subdirectory(mesh)
+add_subdirectory(forest)
 add_subdirectory(bc)
 add_subdirectory(sync)
 add_subdirectory(hydro)

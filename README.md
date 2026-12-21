@@ -127,6 +127,9 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   0.9). The finest mesh is 100 cells on r in [0, 2]: after the collapse the
   axis cells set dt, so 200 to t = 0.9 would take hours (see
   [docs/vv_catalog.md](docs/vv_catalog.md))
+- p4est and libsc (v2.8.8) in the build, single rank (Task 33): the
+  `forest` module builds a brick of trees, refines, 2:1 balances and
+  iterates over it. It does not produce the solver's mesh yet (Task 34)
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at
@@ -140,8 +143,9 @@ physics. See [docs/roadmap.md](docs/roadmap.md) for the reasons.
 
 ## Build and test
 
-Requires CMake ≥ 3.20 and a C++17 compiler. The first configure fetches
-Catch2 and nlohmann::json from GitHub.
+Requires CMake ≥ 3.20 and C and C++17 compilers. The first configure
+fetches Catch2, nlohmann::json, libsc and p4est from GitHub (p4est and
+libsc are C; libsc uses the system's zlib if it finds one).
 
 ```
 cmake --preset default        # build/: optimized, with debug symbols

@@ -11,9 +11,13 @@ cmake --build --preset default
 ctest --preset default
 ```
 
-First configure fetches Catch2 (v3.7.1) and nlohmann::json (v3.11.3) from
-GitHub via `FetchContent` — needs network access to `github.com`. No p4est
-dependency until v0.4 (see `docs/NOTES.md`).
+First configure fetches Catch2 (v3.7.1), nlohmann::json (v3.11.3), libsc
+(v2.8.8) and p4est (v2.8.8) from GitHub via `FetchContent` — needs network
+access to `github.com`. libsc and p4est are C, so a C compiler is needed
+too. libsc links the system's zlib when `find_package(ZLIB)` finds it
+(`zlib1g-dev` here), else builds its own. MPI is off (`ENABLE_MPI=OFF`,
+the default) and needs no MPI installation. Their sources and builds take
+about 80 MB under `build/_deps/`.
 
 ## Python tooling (oracle data generation)
 
