@@ -753,6 +753,25 @@ stop and report rather than deciding to override it.
     tree, octant level and global index, and per node, whether it hangs.
     The ghost layer (one layer of cells sharing a node, Sec. 4.2.2)
     arrives with MPI.
+    *Done in Task 34* for a forest with no refined leaf
+    (`Forest::mesh`, `forest.hpp`). Cells in p4est's leaf order, each
+    corner at the brick lattice point of its tree, placed by
+    `mesh::structured_node_position`, the generator's own function, so
+    the two producers' nodes are bit-identical. Nodes and faces are
+    numbered in the order a loop over the cells, then their corners
+    (faces), first reaches them: the paper's first pass (Sec. 4.2.3),
+    with no external cells on one rank. A face is owned by the first cell
+    to reach it, the lower-numbered, as on the structured mesh. The
+    forest hands back `ForestMesh`: the `Mesh`, each cell's tree and
+    level. The global index (equal to the local one on one rank) and the
+    hanging flags wait for MPI and Task 35, the tasks that use them.
+    The deck chooses the producer, `mesh.producer`: `"structured"` by
+    default, `"forest"` in every deck of `decks/` except Guderley's. A
+    forest on a polar axis is a deck error. Tools that read the
+    structured numbering (`plot_kidder.py`'s probes,
+    `plot_taylor_green.py`'s mesh panel) run their decks on the
+    structured mesh. Tests that address cells by structured position map
+    them through a centroid match.
   - *Thin slab on the forest:* p8est refines isotropically, so a 2D
     problem refined to level l has 2^l cells in z, as the paper's Sod
     (1 x 1 x 50 refined into a 4 x 4 x 200 slab). The z walls are
@@ -777,6 +796,13 @@ stop and report rather than deciding to override it.
        untraced one is a bug. The gated v0.3 quantities (L1, shock
        radii, entropy) must agree to the digits `vv_catalog.md` prints,
        at both orders.
+       *Task 34:* every deck within 1e-10 except Noh at order 1, 1.2e-9.
+       Traced: in the cold gas ahead of the shock, eps = E - |V|^2/2 is
+       the round-off of 0.5 - 0.5, +1 ulp in one producer's cell and -1
+       ulp in the other's, so `cell_thermo` keeps a sound speed of 8e-9
+       in one and clamps it to zero in the other. One node then takes a
+       2.5e-9 velocity precursor in one run only (`NOTES.md`, "Task 34").
+       Accepted, and held at 1e-8 in ctest.
     2. *Threads:* unchanged. Every forest dump stays bit-identical at 1,
        2 and 4 threads and from the build without OpenMP (Task 29's
        rules carry over to the CSR loops).

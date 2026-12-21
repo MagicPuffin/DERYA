@@ -9,7 +9,8 @@ then writes the tables to OUT/report.md and the figures to FIGURES:
 - Taylor-Green, order 2 unlimited at 10/20/40, next to Georges' thesis's
   Table 3.1(b) (taylor_green_convergence.py), and the mesh and profiles at
   the finest size, both orders, profiles_taylor_green_<n>.png
-  (plot_taylor_green.py);
+  (plot_taylor_green.py, which runs that size again on the structured
+  mesh, whose numbering its mesh panel reads; Task 34);
 - v0.3: Kidder at 10/20/40 and its figure at 10 (plot_kidder.py); with
   --expensive also LeBlanc (uniform and with the refined layer) at
   225/450/900, Sedov at 30/60/120 and Guderley at 50/100 (and 200 to t =

@@ -581,3 +581,70 @@ corners at the hand-rolled generator's node (i, j, k).
 a 3 x 2 x 1 brick to level 2 and balancing with `P8EST_CONNECT_FULL`
 refines exactly the three trees touching it (two by a face, one by an
 edge) once, to 90 leaves.
+
+## Task 34 — the uniform forest as the mesh (2026-12-21)
+
+`Forest::mesh` turns an unrefined brick forest into a `Mesh`, and
+`mesh.producer: "forest"` puts a deck on it; every deck in `decks/` but
+Guderley's now is. The nodes are the structured generator's, bit for bit
+(`mesh::structured_node_position`), in another numbering.
+
+**Across the switch** (rule 1 of `decisions.md`, "Ordering"). Each small
+deck at both orders, structured against forest, cells matched by
+centroid; the largest relative density difference, and the step counts
+(the same in every case):
+
+| Deck | order 1 | order 2 | steps (o1 / o2) |
+|---|---|---|---|
+| Sod (100x2x2) | 8.4e-14 | 1.1e-13 | 211 / 212 |
+| Noh (100) | **1.2e-9** | 8.9e-14 | 856 / 999 |
+| Saltzman (100x10) | 5.1e-13 | 5.5e-13 | 1052 / 1122 |
+| Kidder 10 | 1.0e-13 | 1.6e-13 | 221 / 227 |
+| Taylor-Green 20 | 9.8e-15 | 1.2e-14 | 117 / 139 |
+| Sedov 30 | 3.5e-14 | 2.7e-14 | 508 / 512 |
+| LeBlanc layer 225 | 1.9e-12 | 1.7e-11 | 1702 / 1936 |
+
+ctest holds these (`test_driver.cpp`, "producers: ..."), at 1e-10 except
+Noh at order 1.
+
+**Noh at order 1, traced.** The 100 x 1 x 1 brick's cells come out in the
+structured order, so only round-off differs (the corner order, face
+ownership). Probing cells 22-24 on both producers: below 1e-12 up to step
+300, then 2.8e-10 at step 301, in gas still at rho = 1 ahead of the
+shock. Probing every node: the node at x0 = 0.24 has V + 1 = 1.4-1.6e-15 on
+both at step 300, then 2.5e-9 on the structured mesh and 1.1e-14 on the
+forest at step 301, and the 2.5e-9 stays. A temporary print of the Newton
+iteration count showed the same count on both at every step, so not that.
+The cells: at step 300, cell 23 (cold, eps = E - |V|^2/2 a round-off of
+0.5 - 0.5) has eps = +5.6e-17 on the structured mesh and -5.6e-17 on the
+forest. `cell_thermo` clamps the negative one to zero, so the sound speed
+is 7.9e-9 in one run and 0 in the other, and with it the node's impedance:
+a discrete switch on the sign of one ulp. Accepted (1e-8 in ctest). The
+order-2 run, and every other deck, stays within 2e-11.
+
+**Bit-identity** (`benchmark.py`, all decks). The forest reference,
+`tests/reference_dumps/forest/hashes.json`, was written once at 1 thread,
+3 repeats, all identical (Chrome at ~0.3 core during it). Then, 1 repeat
+each: the forest at 2 and 4 threads and from `build-serial`, all 7 decks
+identical to it; the structured producer at 2 threads, all 8 decks
+identical to Task 26's reference, and Sod 200 and Guderley 50 from
+`build-serial` too. So the generator's refactor (node positions from
+`structured_node_position`) changed nothing.
+
+**Speed.** Forest against structured, wall s at 1 thread (the structured
+numbers are Task 32's, a different session; same machine): Sod 200 o1
+2.27 / 2.49, o2 7.75 / 8.19, Noh 200 o1 3.29 / 3.30, o2 12.18 / 11.56,
+Sedov 60 176.2 / 174.5, Kidder 20 16.05 / 15.61, Taylor-Green 80 81.6 /
+79.4. Within the ~5% noise: the numbering is no worse for the cache on
+these meshes. At 2 threads in this session, Sedov 60 108.0 s on the
+forest against 100.1 s structured, Taylor-Green 51.9 / 49.6, Kidder 10.85
+/ 10.27 (5-8% slower, one repeat each, desktop load); not chased.
+
+**The V&V report on the forest.** `make_report.py --expensive --fresh
+--jobs 4`: every table identical to the 2026-12-20 report, digit for
+digit, gates PASS. The only text that differs is three full-precision
+notes, LeBlanc 900's shock (8.38344366485757 vs ...351) and Kidder 40's
+order-1 entropy (0.0899248877018 vs ...0215), in the 13th-14th digit. 1 h
+36 min wall, 4.8 h CPU, against 1 h 16 min in Task 30: the
+Taylor-Green 160 figure runs again on the structured mesh, and the
+machine had desktop load.

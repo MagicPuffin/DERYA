@@ -290,7 +290,8 @@ def radial_l1_density_error(dump, exact, window=math.inf):
 
 def ring_spread(dump, n_r):
     """The largest spread (max - min) of cell density over a ring of a polar
-    mesh with n_r cells in r (cell i + n_r j, ring i): Guderley's symmetry
+    mesh with n_r cells in r (cell i + n_r j, ring i, the structured mesh's
+    numbering: Guderley stays on it, decisions.md): Guderley's symmetry
     measure. Radial bins (symmetry_spread) do not work on it: the rings
     compress by up to 75 in density, so a bin of the initial cell width holds
     several rings, across the shock."""
@@ -301,7 +302,8 @@ def ring_spread(dump, n_r):
 
 
 def ray_shock_radii(dump, n_r, level):
-    """Per ray j of a polar mesh with n_r cells in r (cell i + n_r j): the
+    """Per ray j of a polar mesh with n_r cells in r (cell i + n_r j, the
+    structured mesh's numbering, as ring_spread): the
     radius where the density first exceeds level going out from the axis,
     linear between the two cells' centroid radii (the first cell's radius if
     it already does)."""
@@ -336,12 +338,14 @@ def symmetry_spread(dump, width, behind):
 
 
 def shell_radii(dump, n_r):
-    """Mean radius of the nodes on the inner (i = 0) and outer (i = n_r)
-    surfaces of a polar mesh with n_r cells in r (node i + (n_r + 1) j')."""
+    """Mean radius of the nodes on the inner and outer surfaces of a polar
+    mesh with n_r cells in r: the len(nodes) / (n_r + 1) nodes of smallest
+    and of largest radius. Kidder's flow keeps its rings in order, so these
+    are the surfaces' nodes whatever the producer's numbering."""
     nodes = dump["nodes"]
-    radii = [math.hypot(x, y) for x, y in zip(nodes["x"], nodes["y"])]
-    inner = radii[0::n_r + 1]
-    outer = radii[n_r::n_r + 1]
+    radii = sorted(math.hypot(x, y) for x, y in zip(nodes["x"], nodes["y"]))
+    per_ring = len(radii) // (n_r + 1)
+    inner, outer = radii[:per_ring], radii[-per_ring:]
     return sum(inner) / len(inner), sum(outer) / len(outer)
 
 

@@ -1,0 +1,70 @@
+{
+  "build": "cecc5d2-dirty",
+  "machine": "Intel(R) Core(TM) i7-7500U CPU @ 2.70GHz",
+  "repeat": 3,
+  "decks": {
+    "sod_200_o1": {
+      "dumps": {
+        "final": "465dbc117d4d2dbef72efe7b57f334cbaa42b112295b8440038e7d41506f7fb3"
+      },
+      "steps": 426,
+      "cpu_s": 2.273,
+      "wall_s": 2.275,
+      "peak_rss_mb": 19.1
+    },
+    "sod_200_o2": {
+      "dumps": {
+        "final": "bf781bb1433ddfdcd9cea2167b14a945261a3da0892ff16597040c0f6294d648"
+      },
+      "steps": 427,
+      "cpu_s": 7.743,
+      "wall_s": 7.75,
+      "peak_rss_mb": 19.1
+    },
+    "noh_200_o1": {
+      "dumps": {
+        "final": "88f3762b9646d652faa77ddb2c0171c599c3877e7f53bb89f34eb3f38450fb44"
+      },
+      "steps": 1532,
+      "cpu_s": 3.289,
+      "wall_s": 3.291,
+      "peak_rss_mb": 19.1
+    },
+    "noh_200_o2": {
+      "dumps": {
+        "final": "fc884966b370abffc16641b25f6344de2684b5ae2aab21038b88d003b5cf0531"
+      },
+      "steps": 1836,
+      "cpu_s": 12.153,
+      "wall_s": 12.177,
+      "peak_rss_mb": 19.1
+    },
+    "sedov_60_o2": {
+      "dumps": {
+        "final": "8c021728b10f1e1b35965f054441a8a18244a230c287886ad65ccc7550555b72"
+      },
+      "steps": 1616,
+      "cpu_s": 176.012,
+      "wall_s": 176.202,
+      "peak_rss_mb": 21.9
+    },
+    "kidder_20_o2": {
+      "dumps": {
+        "final": "83396c16beee92a20bfd25506fd8a367dc39ae961201cbbc0ebd5f8fe2c4fa16"
+      },
+      "steps": 456,
+      "cpu_s": 16.035,
+      "wall_s": 16.051,
+      "peak_rss_mb": 22.3
+    },
+    "taylor_green_80_o2": {
+      "dumps": {
+        "final": "3180b97a6cfe3760f85e3b35548f8970b8dbeb0c63eaa92a6c336c39ae47e051"
+      },
+      "steps": 562,
+      "cpu_s": 81.584,
+      "wall_s": 81.639,
+      "peak_rss_mb": 26.8
+    }
+  }
+}

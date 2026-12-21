@@ -129,7 +129,14 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - p4est and libsc (v2.8.8) in the build, single rank (Task 33): the
   `forest` module builds a brick of trees, refines, 2:1 balances and
-  iterates over it. It does not produce the solver's mesh yet (Task 34)
+  iterates over it
+- The forest as the solver's mesh (Task 34): `mesh.producer: "forest"`
+  meshes the deck's box as a p4est brick of one tree per cell, the same
+  nodes as the hand-rolled mesh in p4est's numbering. Every deck in
+  `decks/` runs on it except Guderley's (its polar axis stays on the
+  hand-rolled mesh). The runs match the hand-rolled ones cell by cell to
+  1e-10 in density, with one exception traced to a round-off switch
+  (Noh at order 1, 1.2e-9). No refinement yet (hanging nodes are Task 35)
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

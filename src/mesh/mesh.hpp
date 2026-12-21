@@ -194,6 +194,17 @@ struct StructuredMeshSpec {
 // The axis node is on both radial planes, so walls there pin it in x and y.
 Mesh generate_structured_mesh(const StructuredMeshSpec& spec);
 
+// Throws std::invalid_argument if spec is not a valid structured mesh: a
+// count below 1, x_nodes not nx + 1 values, or a polar box out of range
+// (above). generate_structured_mesh checks it.
+void check_structured_spec(const StructuredMeshSpec& spec);
+
+// The position of structured node (i, j, k), 0 <= i <= nx, 0 <= j <= ny,
+// 0 <= k <= nz, before any perturbation: the generator's, bit for bit (so
+// another producer of the same box places its nodes exactly there). On a
+// polar axis, every (0, j, k) of one k is at the same point.
+Vec3 structured_node_position(const StructuredMeshSpec& spec, Index i, Index j, Index k);
+
 // Saltzman's skewed mesh (Dukowicz & Meltz 1992; the setup of Maire et al.,
 // 2007): each node of a structured mesh moves in x by
 //   (y_max - y) sin(pi (x - x_min) / (x_max - x_min)),

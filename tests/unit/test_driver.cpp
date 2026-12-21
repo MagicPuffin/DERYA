@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -126,6 +127,80 @@ double l1_density_error(const json& dump, const json& oracle, double area) {
   return l1;
 }
 
+// For each cell of a, the cell of b whose centroid (node average) is the
+// same to 1e-12 of the mesh's extent: two producers' meshes of one box
+// matched cell by cell (decisions.md, "Ordering"). Exactly one must match.
+std::vector<Index> match_cells(const hydro::mesh::Mesh& a, const hydro::mesh::Mesh& b) {
+  REQUIRE(a.num_cells() == b.num_cells());
+  const auto centroids = [](const hydro::mesh::Mesh& m) {
+    std::vector<Vec3> x(m.num_cells(), Vec3{0.0, 0.0, 0.0});
+    for (Index c = 0; c < m.num_cells(); ++c) {
+      const hydro::mesh::IndexRange nodes = m.cell_nodes_of(c);
+      for (const Index p : nodes) {
+        x[c][0] += m.node_x[p] / nodes.size();
+        x[c][1] += m.node_y[p] / nodes.size();
+        x[c][2] += m.node_z[p] / nodes.size();
+      }
+    }
+    return x;
+  };
+  const std::vector<Vec3> xa = centroids(a), xb = centroids(b);
+  double extent = 0.0;
+  for (const Vec3& x : xa) {
+    for (const double v : x) extent = std::max(extent, std::abs(v));
+  }
+  const double tol = 1e-12 * extent;
+  std::vector<Index> by_x(b.num_cells());
+  for (Index c = 0; c < b.num_cells(); ++c) by_x[c] = c;
+  std::sort(by_x.begin(), by_x.end(), [&](Index i, Index j) { return xb[i][0] < xb[j][0]; });
+  std::vector<Index> match(a.num_cells(), -1);
+  for (Index c = 0; c < a.num_cells(); ++c) {
+    auto it = std::lower_bound(by_x.begin(), by_x.end(), xa[c][0] - tol,
+                               [&](Index i, double x) { return xb[i][0] < x; });
+    int found = 0;
+    for (; it != by_x.end() && xb[*it][0] <= xa[c][0] + tol; ++it) {
+      if (std::abs(xb[*it][1] - xa[c][1]) <= tol && std::abs(xb[*it][2] - xa[c][2]) <= tol) {
+        match[c] = *it;
+        ++found;
+      }
+    }
+    INFO("cell " << c);
+    REQUIRE(found == 1);
+  }
+  return match;
+}
+
+// For each node of a, the node of b at the same position, bit for bit (both
+// producers place a node exactly where the other does).
+std::vector<Index> match_nodes(const hydro::mesh::Mesh& a, const hydro::mesh::Mesh& b) {
+  REQUIRE(a.num_nodes() == b.num_nodes());
+  std::map<Vec3, Index> at;
+  for (Index p = 0; p < b.num_nodes(); ++p) at[{b.node_x[p], b.node_y[p], b.node_z[p]}] = p;
+  std::vector<Index> match(a.num_nodes());
+  for (Index p = 0; p < a.num_nodes(); ++p) {
+    const auto it = at.find({a.node_x[p], a.node_y[p], a.node_z[p]});
+    REQUIRE(it != at.end());
+    match[p] = it->second;
+  }
+  return match;
+}
+
+// The deck's mesh, and the structured generator's of the same box (Task 34:
+// tests that address cells by structured position, i + nx (j + ny k), read
+// the deck's cell match[c], whichever producer it names).
+struct StructuredOrder {
+  std::vector<Index> cells;  // cells[structured cell] = the deck's cell
+  std::vector<Index> nodes;  // likewise for nodes
+};
+StructuredOrder structured_order(const json& deck) {
+  const Deck d = parse_deck(deck.dump());
+  Deck structured = d;
+  structured.producer = hydro::io::MeshProducer::Structured;
+  const hydro::mesh::Mesh a = hydro::app::initial_mesh(structured);
+  const hydro::mesh::Mesh b = hydro::app::initial_mesh(d);
+  return {match_cells(a, b), match_nodes(a, b)};
+}
+
 }  // namespace
 
 TEST_CASE("parse_deck: a valid deck, with defaults", "[io]") {
@@ -133,6 +208,7 @@ TEST_CASE("parse_deck: a valid deck, with defaults", "[io]") {
   CHECK(d.mesh.nx == 4);
   CHECK(d.mesh.ny == 1);
   CHECK(d.mesh.nz == 1);
+  CHECK(d.producer == hydro::io::MeshProducer::Structured);
   CHECK(d.mesh.x_max == 1.0);
   CHECK(d.mesh.z_max == 0.25);
   CHECK(d.gamma == 1.4);
@@ -162,6 +238,12 @@ TEST_CASE("parse_deck: a valid deck, with defaults", "[io]") {
   CHECK(e.max_steps == 10);
   CHECK(e.output == "out.json");
   CHECK(e.log_every == 0);
+
+  j = small_deck();
+  j["mesh"]["producer"] = "forest";
+  CHECK(parse_deck(j.dump()).producer == hydro::io::MeshProducer::Forest);
+  j["mesh"]["producer"] = "structured";
+  CHECK(parse_deck(j.dump()).producer == hydro::io::MeshProducer::Structured);
 }
 
 TEST_CASE("parse_deck: rejects bad decks, naming the key", "[io]") {
@@ -199,6 +281,16 @@ TEST_CASE("parse_deck: rejects bad decks, naming the key", "[io]") {
   j = small_deck();
   j["time"]["max_growth"] = 0.9;
   check_rejected(j, "time.max_growth");
+  j = small_deck();
+  j["mesh"]["producer"] = "octree";
+  check_rejected(j, "mesh.producer: expected \"structured\" or \"forest\"");
+  // The forest has no polar axis (decisions.md, "The hand-rolled mesh").
+  j = small_deck();
+  j["mesh"]["mapping"] = "polar";
+  j["mesh"]["max"] = {1, 90, 0.25};
+  CHECK_NOTHROW(parse_deck(j.dump()));
+  j["mesh"]["producer"] = "forest";
+  check_rejected(j, "mesh.producer: \"forest\" cannot mesh a polar axis");
 }
 
 TEST_CASE("parse_deck: piston boundaries and the Saltzman perturbation", "[io]") {
@@ -637,6 +729,7 @@ TEST_CASE("parse_deck: the Kidder shell profile", "[io]") {
   check_rejected(j, "initial.kidder: needs mesh.mapping \"polar\"");
   j = base;
   j["mesh"]["min"] = {0.0, 0.0, 0.0};
+  j["mesh"]["producer"] = "structured";  // the forest rejects the axis first
   check_rejected(j, "initial.kidder: needs an inner radius mesh.min[0] > 0");
 }
 
@@ -1214,7 +1307,8 @@ TEST_CASE("hydro_run: the same dump at 1, 2 and 4 threads", "[app][integration]"
   // (Kidder); a polar axis with outflow (Guderley); an energy source,
   // unlimited (Taylor-Green). And a failing run reports the same cell (the
   // lowest, as serially) at every thread count. A build without OpenMP runs
-  // each serially, and the test still holds.
+  // each serially, and the test still holds. Since Task 34 the decks are on
+  // the forest, Guderley's on the structured mesh: both producers.
   const auto dir = std::filesystem::temp_directory_path();
   const auto slurp = [](const std::string& path) {
     std::ifstream in(path, std::ios::binary);
@@ -1285,14 +1379,18 @@ TEST_CASE("hydro_run: the same dump at 1, 2 and 4 threads", "[app][integration]"
     check_same(run_threads("taylor_green", deck));
   }
   SECTION("a failing run names the same cell") {
-    // Sod at cfl 3 tangles in step 2: cell 50 first, and its copies 150,
+    // Sod at cfl 3 tangles in step 2: structured cell 50, and its copies 150,
     // 250 and 350 (the flow is uniform in y and z), in other threads' cells.
+    // The run names the lowest of them in the deck's numbering.
     json deck = read_deck_json("sod");
     deck["time"]["cfl"] = 3.0;
+    const std::vector<Index> cell = structured_order(deck).cells;
+    const Index first = std::min({cell[50], cell[150], cell[250], cell[350]});
     const auto errors = run_threads("sod_tangled", deck, true);
     check_same(errors);
     CHECK_THAT(errors[0], ContainsSubstring("step 2 "));
-    CHECK_THAT(errors[0], ContainsSubstring("cell 50 has non-positive volume"));
+    CHECK_THAT(errors[0], ContainsSubstring("cell " + std::to_string(first) +
+                                            " has non-positive volume"));
   }
 }
 
@@ -1350,13 +1448,15 @@ TEST_CASE("hydro_run: Sod at second order stays 1D", "[app][integration]") {
   const auto vy = cells["velocity_y"].get<std::vector<double>>();
   const auto vz = cells["velocity_z"].get<std::vector<double>>();
   REQUIRE(rho.size() == 400);
-  for (std::size_t c = 0; c < rho.size(); ++c) {
+  const std::vector<Index> cell = structured_order(deck).cells;
+  for (std::size_t s = 0; s < rho.size(); ++s) {
+    const Index c = cell[s];
     INFO("cell " << c);
     CHECK_THAT(vy[c], WithinAbs(0.0, 1e-12));
     CHECK_THAT(vz[c], WithinAbs(0.0, 1e-12));
-    // Cell (i, j, k) is c = i + 100 (j + 2 k); compare with (i, 0, 0).
-    CHECK_THAT(rho[c], WithinRel(rho[c % 100], 1e-12));
-    CHECK_THAT(vx[c], WithinAbs(vx[c % 100], 1e-12));
+    // Structured cell (i, j, k) is s = i + 100 (j + 2 k); compare with (i, 0, 0).
+    CHECK_THAT(rho[c], WithinRel(rho[cell[s % 100]], 1e-12));
+    CHECK_THAT(vx[c], WithinAbs(vx[cell[s % 100]], 1e-12));
   }
   const double l1 = l1_density_error(dump, read_oracle("sod"), 0.02 * 0.02);
   INFO("L1 density error " << l1);
@@ -1472,17 +1572,19 @@ TEST_CASE("hydro_run: Saltzman piston against the exact solution", "[app][integr
   CHECK_THAT(u_sum / m_sum, WithinRel(1.0, 0.01));
   CHECK_THAT(eps_sum / m_sum, WithinRel(0.5, 0.02));
 
-  // Shock position in each row (cells j*nx + i): the last cell with rho > 2.5
-  // and the next one bracket it, within 2 initial cells of x = 0.8.
+  // Shock position in each row (structured cells j*nx + i): the last cell
+  // with rho > 2.5 and the next one bracket it, within 2 initial cells of
+  // x = 0.8.
+  const std::vector<Index> cell = structured_order(read_deck_json("saltzman")).cells;
   for (std::size_t j = 0; j < ny; ++j) {
     std::size_t last = 0;
     for (std::size_t i = 0; i < nx; ++i) {
-      if (rho[j * nx + i] > 2.5) last = i;
+      if (rho[cell[j * nx + i]] > 2.5) last = i;
     }
     INFO("row " << j);
     REQUIRE(last + 1 < nx);
-    CHECK(x[j * nx + last] > 0.78);
-    CHECK(x[j * nx + last + 1] < 0.82);
+    CHECK(x[cell[j * nx + last]] > 0.78);
+    CHECK(x[cell[j * nx + last + 1]] < 0.82);
   }
 
   const double l1 = l1_density_error(dump, oracle, 0.1 * 0.01);
@@ -1657,10 +1759,11 @@ TEST_CASE("hydro_run: cylindrical Sedov at both orders, 30x30", "[app][integrati
     CHECK_THAT(e / lz, WithinRel(0.246019 + (1.44 - 0.04 * 0.04) * 1e-6 / 0.4, 1e-12));
 
     // Mirror symmetry about the diagonal: cell (i, j) against (j, i).
+    const std::vector<Index> cell = structured_order(deck).cells;
     double mirror = 0.0;
     for (std::size_t j = 0; j < n; ++j) {
       for (std::size_t i = 0; i < n; ++i) {
-        mirror = std::max(mirror, std::abs(rho[j * n + i] - rho[i * n + j]));
+        mirror = std::max(mirror, std::abs(rho[cell[j * n + i]] - rho[cell[i * n + j]]));
       }
     }
     CHECK(mirror < 1e-10);
@@ -1778,14 +1881,16 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
     CHECK_THAT(m, WithinRel(mass0, 1e-14));
 
     // The shell's surfaces: the mean radius of the nodes at i = 0 and i = nr
-    // (node i + (nr + 1) (j + (nt + 1) k)), against h 0.9 and h 1.
+    // (structured node i + (nr + 1) (j + (nt + 1) k)), against h 0.9 and h 1.
+    const StructuredOrder order = structured_order(deck);
     const auto nx = dump["nodes"]["x"].get<std::vector<double>>();
     const auto ny = dump["nodes"]["y"].get<std::vector<double>>();
     double inner = 0.0, outer = 0.0;
     std::size_t count = 0;
     for (std::size_t q = 0; q < nx.size(); q += nr + 1, ++count) {
-      inner += std::hypot(nx[q], ny[q]);
-      outer += std::hypot(nx[q + nr], ny[q + nr]);
+      const Index in = order.nodes[q], out = order.nodes[q + nr];
+      inner += std::hypot(nx[in], ny[in]);
+      outer += std::hypot(nx[out], ny[out]);
     }
     inner /= count;
     outer /= count;
@@ -1794,7 +1899,8 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
     double mirror = 0.0;
     for (std::size_t j = 0; j < nt; ++j) {
       for (std::size_t i = 0; i < nr; ++i) {
-        mirror = std::max(mirror, std::abs(rho[j * nr + i] - rho[(nt - 1 - j) * nr + i]));
+        mirror = std::max(mirror, std::abs(rho[order.cells[j * nr + i]] -
+                                           rho[order.cells[(nt - 1 - j) * nr + i]]));
       }
     }
     INFO("L1 " << l1[k] << ", radii " << inner << " " << outer << ", entropy " << entropy
@@ -2132,4 +2238,99 @@ TEST_CASE("v0.2 gate: Saltzman at 50x5 cells", "[app][integration]") {
   const auto first = family_errors("saltzman", n, 1, area);
   const auto second = family_errors("saltzman", n, 2, area);
   check_gate(first, second);
+}
+
+namespace {
+
+// Task 34, the bit-identity rule across the switch (decisions.md,
+// "Ordering", rule 1): a v0.3 deck on the uniform forest against the same
+// deck on the structured mesh, at orders 1 and 2 (order 2 as the deck has it:
+// SP-V, or Taylor-Green's unlimited). The same steps to the same t_end, and
+// the cells, matched by centroid on the initial meshes, agree in density to
+// bound[order - 1], relative: 1e-10 unless a larger difference has been
+// traced to a discrete switch. Measured, the largest relative density
+// difference per deck at orders 1 / 2: Sod 8e-14 / 1e-13, Noh 1.2e-9 /
+// 9e-14, Saltzman 5e-13 / 6e-13, Kidder 10 1e-13 / 2e-13, Taylor-Green 1e-14
+// / 1e-14, Sedov 30 4e-14 / 3e-14, LeBlanc layer 225 2e-12 / 2e-11.
+void check_producers_match(const std::string& name, std::array<double, 2> bound = {1e-10,
+                                                                                   1e-10}) {
+  for (const int order : {1, 2}) {
+    INFO(name << ", order " << order);
+    json deck = read_deck_json(name);
+    if (order == 1) {
+      deck["scheme"] = {{"order", 1}};
+    } else {
+      deck["scheme"]["order"] = 2;
+    }
+    deck["output"] = {{"log_every", 0}};
+    deck["mesh"]["producer"] = "structured";
+    const Deck structured = parse_deck(deck.dump());
+    deck["mesh"]["producer"] = "forest";
+    const Deck forest = parse_deck(deck.dump());
+    std::ostringstream log;
+    const hydro::app::RunResult a = hydro::app::run(structured, log);
+    const hydro::app::RunResult b = hydro::app::run(forest, log);
+    CHECK(a.steps == b.steps);
+    CHECK(a.t == b.t);
+    const std::vector<Index> match =
+        match_cells(hydro::app::initial_mesh(structured), hydro::app::initial_mesh(forest));
+    const hydro::eos::IdealGasEOS eos(structured.gamma);
+    const auto density = [&](const HydroState& s) {
+      return hydro::lagrangian::cell_thermo(s, hydro::lagrangian::cell_face_vectors(s.mesh), eos)
+          .density;
+    };
+    const std::vector<double> rho_a = density(a.state), rho_b = density(b.state);
+    double worst = 0.0;
+    Index worst_cell = 0;
+    for (Index c = 0; c < a.state.mesh.num_cells(); ++c) {
+      const double diff = std::abs(rho_a[c] - rho_b[match[c]]) / rho_a[c];
+      if (diff > worst) {
+        worst = diff;
+        worst_cell = c;
+      }
+    }
+    INFO("largest relative density difference " << worst << ", structured cell " << worst_cell);
+    CHECK(worst <= bound[order - 1]);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("producers: Sod on the forest matches the structured mesh", "[app][integration]") {
+  check_producers_match("sod");
+}
+
+TEST_CASE("producers: Noh on the forest matches the structured mesh", "[app][integration]") {
+  // Order 1: 1.2e-9, traced (hydro_run --probe, Task 34) to a discrete
+  // switch. In the cold gas ahead of the shock, eps = E - |V|^2/2 is a
+  // round-off of 0.5 - 0.5: at step 300 it is +5.6e-17 in structured cell 23
+  // and -5.6e-17 in the forest's, so cell_thermo keeps a sound speed of
+  // 7.9e-9 in one and clamps it to 0 in the other. With it, node x = 0.24
+  // takes a 2.5e-9 velocity precursor in one run only, carried to the end.
+  check_producers_match("noh", {1e-8, 1e-10});
+}
+
+TEST_CASE("producers: Saltzman on the forest matches the structured mesh",
+          "[app][integration]") {
+  check_producers_match("saltzman");
+}
+
+TEST_CASE("producers: Kidder 10 on the forest matches the structured mesh",
+          "[app][integration]") {
+  check_producers_match("convergence/kidder_10");
+}
+
+TEST_CASE("producers: Taylor-Green on the forest matches the structured mesh",
+          "[app][integration]") {
+  check_producers_match("taylor_green");
+}
+
+TEST_CASE("producers: Sedov 30 on the forest matches the structured mesh",
+          "[app][integration]") {
+  check_producers_match("convergence/sedov_30");
+}
+
+TEST_CASE("producers: LeBlanc layer 225 on the forest matches the structured mesh",
+          "[app][integration]") {
+  check_producers_match("convergence/leblanc_layer_225");
 }

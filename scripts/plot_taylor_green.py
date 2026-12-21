@@ -9,9 +9,10 @@ t_end: its pressure and y-velocity against x, over the exact stationary
 profiles on y = 1/2, p = (rho c1^2 / 4) (cos(2 pi x) - 1) + c2 and v = -c1
 cos(pi x). Both are flat in y there, so the band's own spread in y adds
 only O(1/n^2). The cells are not a fixed row: the vortex carries the mesh
-round. Takes the dumps of `taylor_green_convergence.py --workdir DIR`
-(--dumps DIR, both orders there), else runs them. Run on demand, not from
-ctest.
+round. Runs on the structured mesh, whose numbering the mesh panel
+reshapes (the deck's forest matches it to round-off), into DIR/structured
+with --dumps DIR, reusing the dumps there, else in a temporary directory.
+Run on demand, not from ctest.
 
 Usage:
   python3 scripts/plot_taylor_green.py [--size 40] [--dumps DIR]
@@ -50,8 +51,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--size", type=int, default=40, help="cells per side")
     parser.add_argument("--dumps", type=pathlib.Path, default=None,
-                        help="taylor_green_convergence.py --workdir directory (reused, "
-                             "or written)")
+                        help="keep the runs in DIR/structured (reused, or written)")
     parser.add_argument("--deck", type=pathlib.Path,
                         default=REPO / "decks" / "taylor_green.json")
     parser.add_argument("--hydro-run", type=pathlib.Path,
@@ -62,9 +62,13 @@ def main():
     output = args.output or REPO / "docs" / "figures" / f"profiles_taylor_green_{n}.png"
 
     base = json.loads(args.deck.read_text())
+    # The mesh panel reshapes the structured mesh's numbering, so these runs
+    # are on it (the forest's states match it to round-off, decisions.md,
+    # "Ordering"), kept apart from the deck's own runs.
+    base["mesh"]["producer"] = "structured"
     tg = tgc.constants(base)
     with tempfile.TemporaryDirectory() as tmp:
-        work = args.dumps or pathlib.Path(tmp)
+        work = (args.dumps or pathlib.Path(tmp)) / "structured"
         work.mkdir(parents=True, exist_ok=True)
         dumps = [tgc.run_one(args.hydro_run, base, n, order, limiter, work, reuse=True)[0]
                  for _, order, limiter in SCHEMES]

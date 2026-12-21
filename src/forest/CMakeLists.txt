@@ -2,4 +2,4 @@
 # Its public header stays free of them, so linking forest does not expose p4est.
 add_library(forest STATIC forest.cpp)
 target_include_directories(forest PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(forest PRIVATE P4EST::P4EST)
+target_link_libraries(forest PUBLIC mesh PRIVATE P4EST::P4EST)

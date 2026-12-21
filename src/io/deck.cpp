@@ -99,9 +99,18 @@ std::vector<double> parse_x_segments(const json& j, const std::string& path,
   return nodes;
 }
 
-mesh::StructuredMeshSpec parse_mesh(const json& j, MeshPerturbation& perturbation) {
+mesh::StructuredMeshSpec parse_mesh(const json& j, MeshPerturbation& perturbation,
+                                    MeshProducer& producer) {
   const std::string path = "mesh";
-  object(j, path, {"cells", "min", "max", "perturbation", "x_segments", "mapping"});
+  object(j, path, {"cells", "min", "max", "perturbation", "x_segments", "mapping", "producer"});
+  if (j.contains("producer")) {
+    const std::string name = string(j.at("producer"), path + ".producer");
+    if (name == "forest") {
+      producer = MeshProducer::Forest;
+    } else if (name != "structured") {
+      fail(path + ".producer", "expected \"structured\" or \"forest\"");
+    }
+  }
   if (j.contains("perturbation")) {
     if (string(j.at("perturbation"), path + ".perturbation") != "saltzman") {
       fail(path + ".perturbation", "only \"saltzman\" is supported");
@@ -147,6 +156,10 @@ mesh::StructuredMeshSpec parse_mesh(const json& j, MeshPerturbation& perturbatio
       if (!(span <= 180.0)) fail(path + ".max[1]", "polar: theta may span at most 180 degrees");
       if (!(span / spec.ny < 180.0)) {
         fail(path + ".cells[1]", "polar: each cell must span less than 180 degrees");
+      }
+      if (producer == MeshProducer::Forest && spec.x_min == 0.0) {
+        fail(path + ".producer",
+             "\"forest\" cannot mesh a polar axis (mesh.min[0] = 0); use \"structured\"");
       }
       spec.mapping = mesh::MeshMapping::Polar;
     } else if (mapping != "cartesian") {
@@ -500,7 +513,7 @@ Deck parse_deck(const std::string& json_text, const std::string& base_dir) {
   object(j, "deck",
          {"mesh", "eos", "boundaries", "initial", "source", "time", "scheme", "output"});
   Deck deck;
-  deck.mesh = parse_mesh(required(j, "deck", "mesh"), deck.perturbation);
+  deck.mesh = parse_mesh(required(j, "deck", "mesh"), deck.perturbation, deck.producer);
   deck.gamma = parse_eos(required(j, "deck", "eos"));
   deck.boundaries = parse_boundaries(required(j, "deck", "boundaries"), deck.gamma);
   parse_initial(required(j, "deck", "initial"), deck, base_dir);

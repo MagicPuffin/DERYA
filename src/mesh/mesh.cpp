@@ -55,35 +55,49 @@ std::array<double, 2> cos_sin_degrees(double theta) {
   }
 }
 
-void check_polar(const StructuredMeshSpec& spec) {
+}  // namespace
+
+void check_structured_spec(const StructuredMeshSpec& spec) {
+  if (spec.nx < 1 || spec.ny < 1 || spec.nz < 1) {
+    throw std::invalid_argument("structured mesh: nx, ny and nz must be >= 1");
+  }
+  if (!spec.x_nodes.empty() && spec.x_nodes.size() != static_cast<std::size_t>(spec.nx) + 1) {
+    throw std::invalid_argument("structured mesh: x_nodes needs nx + 1 values");
+  }
+  if (spec.mapping != MeshMapping::Polar) return;
   if (!(spec.x_min >= 0.0)) {
-    throw std::invalid_argument("generate_structured_mesh: polar needs r = x_min >= 0");
+    throw std::invalid_argument("structured mesh: polar needs r = x_min >= 0");
   }
   const double span = spec.y_max - spec.y_min;
   if (!(span > 0.0 && span <= 180.0)) {
-    throw std::invalid_argument(
-        "generate_structured_mesh: polar needs 0 < y_max - y_min <= 180 degrees");
+    throw std::invalid_argument("structured mesh: polar needs 0 < y_max - y_min <= 180 degrees");
   }
   if (!(span / spec.ny < 180.0)) {
-    throw std::invalid_argument(
-        "generate_structured_mesh: polar cells must span less than 180 degrees");
+    throw std::invalid_argument("structured mesh: polar cells must span less than 180 degrees");
   }
 }
 
-}  // namespace
+Vec3 structured_node_position(const StructuredMeshSpec& spec, Index i, Index j, Index k) {
+  const double dx = (spec.x_max - spec.x_min) / spec.nx;
+  const double dy = (spec.y_max - spec.y_min) / spec.ny;
+  const double dz = (spec.z_max - spec.z_min) / spec.nz;
+  const double x = spec.x_nodes.empty() ? spec.x_min + i * dx : spec.x_nodes[i];
+  const double y = spec.y_min + j * dy;
+  const double z = spec.z_min + k * dz;
+  if (spec.mapping == MeshMapping::Polar) {
+    // The last plane exactly as given (y_min + ny dy need not be).
+    const double theta = j == spec.ny ? spec.y_max : y;
+    const auto [c, s] = cos_sin_degrees(theta);
+    return {x * c, x * s, z};
+  }
+  return {x, y, z};
+}
 
 Mesh generate_structured_mesh(const StructuredMeshSpec& spec) {
+  check_structured_spec(spec);
   const Index nx = spec.nx, ny = spec.ny, nz = spec.nz;
-  if (!spec.x_nodes.empty() && spec.x_nodes.size() != static_cast<std::size_t>(nx) + 1) {
-    throw std::invalid_argument("generate_structured_mesh: x_nodes needs nx + 1 values");
-  }
-  const double dx = (spec.x_max - spec.x_min) / nx;
-  const double dy = (spec.y_max - spec.y_min) / ny;
-  const double dz = (spec.z_max - spec.z_min) / nz;
-  const bool polar = spec.mapping == MeshMapping::Polar;
-  if (polar) check_polar(spec);
   // Polar with r_min = 0: one node per k on the axis.
-  const bool axis = polar && spec.x_min == 0.0;
+  const bool axis = spec.mapping == MeshMapping::Polar && spec.x_min == 0.0;
 
   // node_ids[(k (ny+1) + j) (nx+1) + i]: the id of structured node (i, j, k).
   std::vector<Index> node_ids((nx + 1) * (ny + 1) * (nz + 1));
@@ -120,19 +134,10 @@ Mesh generate_structured_mesh(const StructuredMeshSpec& spec) {
           continue;
         }
         id = static_cast<Index>(m.node_x.size());
-        const double x = spec.x_nodes.empty() ? spec.x_min + i * dx : spec.x_nodes[i];
-        const double y = spec.y_min + j * dy;
-        if (polar) {
-          // The last plane exactly as given (y_min + ny dy need not be).
-          const double theta = j == ny ? spec.y_max : y;
-          const auto [c, s] = cos_sin_degrees(theta);
-          m.node_x.push_back(x * c);
-          m.node_y.push_back(x * s);
-        } else {
-          m.node_x.push_back(x);
-          m.node_y.push_back(y);
-        }
-        m.node_z.push_back(spec.z_min + k * dz);
+        const Vec3 x = structured_node_position(spec, i, j, k);
+        m.node_x.push_back(x[0]);
+        m.node_y.push_back(x[1]);
+        m.node_z.push_back(x[2]);
       }
     }
   }

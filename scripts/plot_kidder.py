@@ -38,6 +38,9 @@ def run(hydro_run, n, scheme, work):
     """The dump and the probed (t, inner radius, outer radius) of one run."""
     deck = json.loads((cv.DECKS / f"kidder_{n}.json").read_text())
     deck["scheme"] = scheme
+    # The probes below name the structured mesh's nodes; the forest's states
+    # match it to round-off (decisions.md, "Ordering").
+    deck["mesh"]["producer"] = "structured"
     tag = "_".join(f"{k}{v}" for k, v in scheme.items())
     deck_path, dump_path = work / f"kidder_{tag}.json", work / f"kidder_{tag}_dump.json"
     probe_path = work / f"kidder_{tag}_probes.jsonl"

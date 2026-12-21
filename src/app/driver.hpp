@@ -32,7 +32,11 @@ double kidder_focus_time(const io::Kidder& k, double gamma);
 double kidder_h(double t, double t_focus);
 double kidder_exact_density(const io::Kidder& k, double gamma, double t, double r);
 
-// State on the deck's structured mesh, perturbed if the deck asks for it:
+// The deck's mesh, from its producer (io::MeshProducer), perturbed if the
+// deck asks for it.
+mesh::Mesh initial_mesh(const io::Deck& deck);
+
+// State on the deck's mesh (initial_mesh):
 // each cell takes the background state, overridden by every region whose box
 // [min, max) contains its centroid (the last such region wins); or, for a
 // Taylor-Green deck, the profile at its centroid; for a Kidder deck, the

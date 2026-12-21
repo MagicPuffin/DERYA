@@ -12,6 +12,7 @@
 
 #include "dump.hpp"
 #include "eos.hpp"
+#include "forest.hpp"
 #include "mesh.hpp"
 #include "scheme.hpp"
 #include "timestep.hpp"
@@ -182,11 +183,20 @@ lagrangian::EnergySource energy_source(const io::Deck& deck) {
   return {};
 }
 
-HydroState initial_state(const io::Deck& deck) {
-  mesh::Mesh m = mesh::generate_structured_mesh(deck.mesh);
+mesh::Mesh initial_mesh(const io::Deck& deck) {
+  mesh::Mesh m = deck.producer == io::MeshProducer::Forest
+                     ? forest::Forest(deck.mesh.nx, deck.mesh.ny, deck.mesh.nz)
+                           .mesh(deck.mesh)
+                           .mesh
+                     : mesh::generate_structured_mesh(deck.mesh);
   if (deck.perturbation == io::MeshPerturbation::Saltzman) {
     mesh::apply_saltzman_skew(m, deck.mesh);
   }
+  return m;
+}
+
+HydroState initial_state(const io::Deck& deck) {
+  mesh::Mesh m = initial_mesh(deck);
   const auto n = static_cast<std::size_t>(m.num_cells());
   std::vector<double> rho(n), vx(n), vy(n), vz(n), eps(n);
   for (Index c = 0; c < m.num_cells(); ++c) {

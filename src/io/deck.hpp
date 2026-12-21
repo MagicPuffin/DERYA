@@ -92,6 +92,12 @@ enum class EnergySourceType { None, TaylorGreen };
 // Node perturbation applied to the structured mesh.
 enum class MeshPerturbation { None, Saltzman };
 
+// What builds the mesh from the deck's box: the structured generator
+// (mesh::generate_structured_mesh), or a p4est brick forest of one tree per
+// cell (forest::Forest::mesh), the same nodes numbered in another order. Not
+// the forest on a polar axis.
+enum class MeshProducer { Structured, Forest };
+
 // A dump at time t, written to path (relative to the current directory).
 struct DumpRequest {
   double t = 0.0;
@@ -108,6 +114,7 @@ struct DumpRequest {
 struct Deck {
   mesh::StructuredMeshSpec mesh;
   MeshPerturbation perturbation = MeshPerturbation::None;
+  MeshProducer producer = MeshProducer::Structured;
   double gamma = 0.0;
   bc::BoundarySet boundaries;
   RegionState background;

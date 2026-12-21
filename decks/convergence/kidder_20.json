@@ -1,6 +1,6 @@
 {
   "mesh": {"cells": [20, 80, 1], "min": [0.9, 0.0, 0.0], "max": [1.0, 90.0, 0.005],
-           "mapping": "polar"},
+           "mapping": "polar", "producer": "forest"},
   "eos": {"type": "ideal_gas", "gamma": 2.0},
   "boundaries": {
     "x_min": {"type": "pressure", "law": "kidder", "p0": 1.0, "t_focus": 0.21794494717703364},

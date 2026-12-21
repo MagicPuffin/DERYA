@@ -1,5 +1,6 @@
 {
-  "mesh": {"cells": [120, 120, 1], "min": [0.0, 0.0, 0.0], "max": [1.2, 1.2, 0.01]},
+  "mesh": {"cells": [120, 120, 1], "min": [0.0, 0.0, 0.0], "max": [1.2, 1.2, 0.01],
+           "producer": "forest"},
   "eos": {"type": "ideal_gas", "gamma": 1.4},
   "boundaries": {
     "x_min": "symmetry",

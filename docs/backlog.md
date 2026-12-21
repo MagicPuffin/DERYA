@@ -1583,7 +1583,7 @@ Tasks:
   as decided, `C` enabled, `src/forest/` target; a smoke test that
   builds a brick forest (e.g. 3 x 2 x 1), refines one tree, balances,
   and iterates over it, checking the octant and hanging-face counts
-- **Task 34 — A uniform forest as the mesh**: the brick of trees to
+- **Task 34 — A uniform forest as the mesh** — ✅ DONE (below): the brick of trees to
   `Mesh` (Sec. 4.2.3 with no hanging nodes), the deck's `mesh` section
   choosing the producer; every v0.3 deck but Guderley on it, matched
   to the hand-rolled runs by centroid (the rule in `decisions.md`, at
@@ -1625,6 +1625,53 @@ Tasks:
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
   check (v_z and the z layers at round-off) on the AMR runs; the report
   (`make_report.py`) extended with the v0.4 tables and figures
+
+## Task 34 — A uniform forest as the mesh — ✅ DONE
+Files: `src/forest/*`, `src/mesh/mesh.{hpp,cpp}`, `src/io/deck.{hpp,cpp}`,
+`src/app/{driver.hpp,driver.cpp,CMakeLists.txt}`, `decks/**` (all but
+Guderley's), `tests/unit/{test_forest,test_driver,test_mesh}.cpp`,
+`tests/unit/mesh_checks.hpp` (new, the mesh invariants moved out of
+`test_mesh.cpp` to share them), `tests/reference_dumps/forest/hashes.json`
+(new), `scripts/{benchmark,convergence,make_report,plot_kidder,plot_taylor_green}.py`,
+`docs/{decisions,deck_format,NOTES,backlog}.md`, `README.md`.
+- [x] `Forest::mesh(spec)` (Sec. 4.2.3, no hanging nodes): cells in
+      p4est's leaf order, 8 corners in p4est's order, 6 faces -x..+z,
+      nodes and faces numbered as a loop over the cells first reaches
+      them (the paper's first pass), each face owned by the lower cell;
+      node positions from `mesh::structured_node_position`, factored out
+      of the generator, so both producers' nodes are bit-identical.
+      Returns `ForestMesh` (the mesh, each cell's tree and level). Throws
+      on refined leaves, a polar axis, or a box not the brick's
+- [x] `mesh.producer` (`"structured"` default, `"forest"`); a forest on a
+      polar axis is a deck error. Every deck but Guderley's on the forest
+- [x] Tests: the forest mesh equals the generator's renumbered (nodes bit
+      for bit, cells as corner sets; uniform, graded, polar), the mesh
+      invariants and closed cells, the numbering rules, p4est's cell
+      order on 2 x 2 x 1, the rejections; a face-orientation mutation
+      fails 59 checks. Tests that read structured positions (Sod's 1D
+      check, Saltzman's rows, Sedov's and Kidder's mirrors, Kidder's
+      surfaces, the failing-run cell) map them through a centroid match.
+      ctest 141 green
+- [x] Across the switch, both orders, matched by centroid (ctest,
+      "producers: ..."): Sod, Saltzman, Kidder 10, Taylor-Green, Sedov
+      30, LeBlanc layer 225 within 2e-11 in density; Noh order 2 9e-14.
+      **Noh order 1, 1.2e-9**, traced with `--probe` to a discrete
+      switch: a cold cell's eps one ulp above zero on one producer, one
+      below (clamped) on the other, so a sound speed of 8e-9 against 0
+      (`NOTES.md`, "Task 34"); held at 1e-8. The same step counts
+      everywhere
+- [x] Forest reference hashes written once (1 thread, 3 repeats); the
+      forest bit-identical at 2 and 4 threads and from `build-serial`;
+      the structured producer still identical to Task 26's hashes
+- [x] `make_report.py --expensive --fresh` on the forest decks (Guderley
+      on the structured mesh): every table identical to the 2026-12-20
+      report, digit for digit, gates PASS; the only differences are three
+      full-precision notes (LeBlanc 900's shock, Kidder 40's entropy) in
+      the 13th-14th digit. 1 h 36 min wall, 4.8 h CPU (Task 30: 1 h 16 min;
+      plus Taylor-Green 160 rerun on the structured mesh for its figure)
+- Found: a 1D brick (n x 1 x 1) numbers its cells in the structured
+  order; the forest is as fast as the structured mesh at 1 thread
+  (within 5%)
 
 ## Task 33 — p4est and libsc in the build — ✅ DONE
 Files: `CMakeLists.txt`, `src/CMakeLists.txt`, `src/forest/*` (new),

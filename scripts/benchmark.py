@@ -10,7 +10,7 @@ wall time, the speedup in wall time against the reference (the v0.3.5
 gate's clock, Task 26; CPU time grows with threads), the peak RSS, and
 whether every dump (the
 final one and Guderley's intermediate ones) has the SHA-256 recorded in
-tests/reference_dumps/hashes.json. The dumps are JSON written with
+the producer's reference (below). The dumps are JSON written with
 round-trip doubles (nlohmann::json), so equal hashes mean bit-identical
 states. The repeats must give the same hashes too: a run that does not is
 reported as nondeterministic. Exits 1 if any dump differs from the
@@ -20,15 +20,23 @@ reference or any run fails.
 header; without it the environment's OMP_NUM_THREADS, if any, is left as it
 is. A build without OpenMP ignores it.
 
---write-reference records the hashes and timings, once, from the build
-before any v0.3.5 change (Task 26); it refuses to overwrite the file
+--producer picks the mesh producer of every deck (decisions.md,
+"Ordering", rule 4): "structured" (the default), the hand-rolled mesh,
+checked against Task 26's hashes, tests/reference_dumps/hashes.json; or
+"forest", the uniform p4est forest, checked against
+tests/reference_dumps/forest/hashes.json, without Guderley (its polar axis
+stays on the structured mesh).
+
+--write-reference records the hashes and timings, once: the structured
+reference from the build before any v0.3.5 change (Task 26), the forest's
+when the uniform forest was done (Task 34); it refuses to overwrite the file
 without --force. The timings are this machine's (an i7-7500U, 2 cores), so
 the speedups mean something only here. Run on demand, not from ctest: ~9
 min per repeat on this machine (Sedov 60 ~4 min, Taylor-Green 80 ~3 min).
 
 Usage:
   python3 scripts/benchmark.py [--decks sod_200_o1 ...] [--repeat 3]
-      [--threads N] [--hydro-run build/src/app/hydro_run] [--workdir DIR]
+      [--producer structured|forest] [--threads N] [--hydro-run build/src/app/hydro_run] [--workdir DIR]
       [--write-reference [--force]]
 """
 import argparse
@@ -44,7 +52,10 @@ import time
 
 REPO = pathlib.Path(__file__).parent.parent
 DECKS = REPO / "decks"
-REFERENCE = REPO / "tests" / "reference_dumps" / "hashes.json"
+REFERENCE = {
+    "structured": REPO / "tests" / "reference_dumps" / "hashes.json",
+    "forest": REPO / "tests" / "reference_dumps" / "forest" / "hashes.json",
+}
 
 # name -> (deck, order, t_end or None for the deck's own).
 BENCHMARK = {
@@ -57,13 +68,17 @@ BENCHMARK = {
     "guderley_50_o2": ("convergence/guderley_50.json", 2, 0.6),
     "taylor_green_80_o2": ("taylor_green.json", 2, None),
 }
+# The decks the forest runs: all but Guderley's.
+FOREST = [name for name in BENCHMARK if not name.startswith("guderley")]
 
 
-def prepare(name, work):
-    """Write the deck for this benchmark into work; returns (deck path,
-    {dump label: path}). Input files by absolute path, all dumps into work."""
+def prepare(name, work, producer):
+    """Write the deck for this benchmark into work, on the producer's mesh;
+    returns (deck path, {dump label: path}). Input files by absolute path,
+    all dumps into work."""
     deck_file, order, t_end = BENCHMARK[name]
     deck = json.loads((DECKS / deck_file).read_text())
+    deck["mesh"]["producer"] = producer
     if name.startswith("taylor_green"):
         deck["mesh"]["cells"] = [80, 80, 1]
     deck.setdefault("scheme", {})["order"] = order
@@ -134,20 +149,29 @@ def cpu_model():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--decks", nargs="+", choices=list(BENCHMARK), default=list(BENCHMARK))
+    parser.add_argument("--decks", nargs="+", choices=list(BENCHMARK),
+                        help="default: every deck of the producer")
+    parser.add_argument("--producer", choices=list(REFERENCE), default="structured")
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--threads", type=int,
                         help="OMP_NUM_THREADS for hydro_run (default: the environment's)")
     parser.add_argument("--hydro-run", default=str(REPO / "build" / "src" / "app" / "hydro_run"))
     parser.add_argument("--workdir", help="keep the decks and dumps here (default: a temporary dir)")
     parser.add_argument("--write-reference", action="store_true",
-                        help=f"record the hashes and timings in {REFERENCE.relative_to(REPO)}")
+                        help="record the hashes and timings in the producer's reference")
     parser.add_argument("--force", action="store_true",
                         help="with --write-reference, overwrite an existing reference")
     args = parser.parse_args()
-    if args.write_reference and REFERENCE.exists() and not args.force:
-        sys.exit(f"{REFERENCE} exists: the reference is the pre-v0.3.5 build's; --force to replace it")
-    reference = json.loads(REFERENCE.read_text()) if REFERENCE.exists() else {"decks": {}}
+    decks = FOREST if args.producer == "forest" else list(BENCHMARK)
+    if args.decks is None:
+        args.decks = decks
+    elif not set(args.decks) <= set(decks):
+        sys.exit(f"--producer {args.producer} runs only {' '.join(decks)}")
+    reference_path = REFERENCE[args.producer]
+    if args.write_reference and reference_path.exists() and not args.force:
+        sys.exit(f"{reference_path} exists: it is written once and kept; --force to replace it")
+    reference = (json.loads(reference_path.read_text()) if reference_path.exists()
+                 else {"decks": {}})
     env = dict(os.environ)
     if args.threads is not None:
         if args.threads < 1:
@@ -157,13 +181,13 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = pathlib.Path(args.workdir or tmp).resolve()
         work.mkdir(parents=True, exist_ok=True)
-        print(f"hydro_run: {args.hydro_run}, OMP_NUM_THREADS="
+        print(f"hydro_run: {args.hydro_run}, producer {args.producer}, OMP_NUM_THREADS="
               f"{env.get('OMP_NUM_THREADS', '(unset)')}", flush=True)
         print(f"{'deck':<20} {'steps':>6} {'cpu s':>9} {'wall s':>9} {'ref s':>9} {'speedup':>8} "
               f"{'RSS MB':>8}  dumps", flush=True)
         results, ok = {}, True
         for name in args.decks:
-            deck_path, dumps = prepare(name, work)
+            deck_path, dumps = prepare(name, work, args.producer)
             try:
                 runs = [run(args.hydro_run, deck_path, dumps, env) for _ in range(args.repeat)]
             except RuntimeError as err:
@@ -196,16 +220,16 @@ def main():
                              "wall_s": round(wall, 3), "peak_rss_mb": round(rss, 1)}
 
     if args.write_reference:
-        if not ok or len(results) != len(BENCHMARK):
+        if not ok or len(results) != len(decks):
             sys.exit("not written: every deck must run, deterministically")
-        REFERENCE.parent.mkdir(parents=True, exist_ok=True)
-        REFERENCE.write_text(json.dumps({
+        reference_path.parent.mkdir(parents=True, exist_ok=True)
+        reference_path.write_text(json.dumps({
             "build": build_id(),
             "machine": cpu_model(),
             "repeat": args.repeat,
             "decks": results,
         }, indent=2) + "\n")
-        print(f"wrote {REFERENCE.relative_to(REPO)}")
+        print(f"wrote {reference_path.relative_to(REPO)}")
     sys.exit(0 if ok else 1)
 
 
