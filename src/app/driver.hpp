@@ -56,6 +56,8 @@ struct RunResult {
   lagrangian::HydroState state;
   double t = 0.0;
   long steps = 0;
+  // Second-order steps that failed and were redone at first order (run).
+  long first_order_steps = 0;
   // Euler mode, summed over the run (remap::RemapStats): remaps done,
   // substeps included; faces whose second-order correction the FCR cut; and
   // cells left without their upper internal-energy bound.
@@ -105,16 +107,22 @@ struct Probes {
 // given the previous step's V_p for its limiter), in Euler mode (io::Ale)
 // followed by the remap back to the initial mesh, the last step cut to land
 // on t_end; with AMR (io::Amr), every stride-th step but one ending on t_end
-// followed by a regrid (amr::regrid) by the deck's flags at the step's end
+// followed (in Euler mode after its remap; the regridded mesh is then the one
+// remapped back to) by a regrid (amr::regrid) by the deck's flags at the step's end
 // (towards the regions' levels, or by its criterion: amr::indicator and
 // amr::flags), a line to log for each regrid that refused a coarsening, and
 // the cell count on each progress line; likewise a step cut to land on each of deck.dumps' times, where
 // the state is written to that dump's path (io::write_dump) and a line to
 // log. The growth limit on dt applies to the stable dt, so a cut step does
-// not slow the next. Writes a progress line every deck.log_every steps and a
-// summary at the end to log. Throws std::runtime_error, with the step and
-// time, if a step fails (tangled mesh, negative internal energy, Newton
-// failure) or max_steps is reached before t_end. Throws std::invalid_argument,
+// not slow the next. A second-order step that throws
+// lagrangian::NumericalFailure (tangled mesh, negative internal energy,
+// Newton failure) is redone at first order from the same state with the same
+// dt, with a line to log
+// (RunResult::first_order_steps; decisions.md, "Numerical failure policy").
+// Writes a progress line every deck.log_every steps and a summary at the end
+// to log. Throws std::runtime_error, with the step and time, if a step fails
+// (at first order, or redone at first order) or max_steps is reached before
+// t_end. Throws std::invalid_argument,
 // before the first step, if a probed id is not a cell (node) of the mesh, or
 // if an AMR deck is probed (its ids change at each regrid).
 RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes = {});

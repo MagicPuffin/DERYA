@@ -1615,7 +1615,7 @@ Tasks:
   5.3), eps_T = 1/5, the 1-cell buffer, the stride; Sod-AMR,
   Woodward-Colella-AMR and Sedov-AMR in Lagrange mode against the gate;
   the stride-10 check against no striding
-- **Task 39 — Indirect Euler-AMR**: regridding on the Euler mesh; the
+- **Task 39 — Indirect Euler-AMR** — ✅ DONE (below): regridding on the Euler mesh; the
   same three problems in Euler mode against the gate
 - **Task 40 — MPI**: libsc with MPI (`ENABLE_MPI=ON`, the system MPI
   flagged as the one system package), the ghost layer of Sec. 4.2.2,
@@ -1965,3 +1965,64 @@ producers), the Euler and static-AMR Sod dumps identical to Task 37's build.
 - **Not done:** Sedov-AMR's runtime against the uniform 120's 19.5 min
   (reported in the gate) was not measured on a quiet machine
 
+## Task 39 — Indirect Euler-AMR — ✅ DONE
+Files: `src/app/driver.{hpp,cpp}`, `src/io/deck.{hpp,cpp}`,
+`src/hydro/hydro.{hpp,cpp}`, `scripts/amr_gate.py`,
+`tests/unit/{test_driver,test_hydro}.cpp`,
+`docs/{decisions,deck_format,NOTES,vv_catalog,roadmap,backlog}.md`, `README.md`.
+The regrid and remap modules are not touched. **Flagged:** the hydro
+module only gains an exception type, `NumericalFailure` (a
+`std::runtime_error`), thrown in place of `std::runtime_error` for its
+three numerical failures, so that the failure policy retries only those. Every reference dump
+unchanged (`benchmark.py`, both producers); the Euler-AMR Sod gate dump is
+identical from the build before the failure policy and after.
+- [x] Euler-AMR: the deck's `amr` block allowed with `ale.mode = "euler"`.
+      The regrid follows the step's remap (paper Sec. 5.4), and the
+      regridded mesh, with Alg. 1's positions, becomes the mesh every later
+      step remaps back to, its remap stencils rebuilt. On the regular
+      Euler mesh item 3 moves nothing and the guard never acts. Alg. 2 can
+      move a node by an ulp (the forest's lattice formula against corner
+      means), which runs a round-off preprocessing remap. Left as is
+      (`decisions.md`, "AMR", "Indirect Euler-AMR")
+- [x] **Numerical failure policy** (Luca, 2026-12-22): a second-order step
+      whose numbers fail (`NumericalFailure`: a tangled cell, a negative
+      internal energy, Newton) is redone at first order from the same state and dt; the
+      retry's result checked at once; logged, counted in the summary line
+      ("N steps redone at first order", only when N > 0). Needed by
+      Woodward-Colella in Euler mode, which without it stops at the blast
+      waves' collision on every mesh tried (125, 500 x 4 x 4, both
+      Euler-AMR runs): the second-order step cools the last cold cell
+      between the fronts to a negative internal energy (`decisions.md`,
+      "Numerical failure policy")
+- [x] Gate (`scripts/amr_gate.py --modes euler`, Euler runs as variants of
+      `decks/amr/`), items 1-3 in Euler mode, **all pass**: conservation to
+      7.9e-15 across every regrid; Sod Euler-AMR L1 1.101x the uniform
+      200 x 4 x 4 Euler run's with at most 855 of 3200 cells, the uniform
+      Euler L1 1.052x the Lagrangian (Fig. 19); Woodward-Colella Euler-AMR
+      L1 0.395x the uniform 125 Euler run's, 10.9x Lagrange-AMR's (one step
+      redone at first order in each run). Sedov Euler-AMR reported: shock
+      0.9906, L1 5.7x the uniform Lagrangian 120's. No striding 5% better on
+      Sod (Lagrange-AMR: 4.7% worse). `vv_catalog.md`, "Euler-AMR against
+      the v0.4 gate"
+- [x] Tests (ctest 191 green): `test_driver.cpp`: the `amr` block parsed in
+      Euler mode; Sod Euler-AMR by Ao2 at half the gate's size, walls at the
+      ends, against the uniform 100 x 4 x 4 Euler run (L1 1.07x, at most 732
+      of 1600 cells, whole-run conservation to 1e-13, every node on the
+      finest lattice); the failure policy (Woodward-Colella 125 in Euler
+      mode reaching t_end with its one retried step and conserving; Sod at
+      CFL 6 failing at both orders with both errors); an Euler-AMR deck in
+      the thread-count test. `test_hydro.cpp`: a negative internal energy
+      throws `NumericalFailure`. The pressure-law test (a boundary law past
+      its domain still fails the step, not retried) unchanged and green
+- **Open, flagged for Task 41:** the Euler-AMR runs are further from 1D
+  than Lagrange-AMR's (z layers up to 3e-4 apart in density on Sedov and
+  Woodward-Colella, 3.3e-5 on Sod). New clue: on Sod-AMR the transverse
+  velocity appears in the **first hydro step after a regrid** (2e-15 to
+  7.6e-5 at step 31, after the regrid at step 30; again at step 91).
+  Task 38's step 191 also comes right after a regrid (`NOTES.md`, "Task 39")
+- **Not done:** Task 36b (exact swept-region centroids) stays unscheduled.
+  Its trigger was Euler-AMR "clearly more diffusive than the paper's (Fig.
+  20 plateau ~4.9%)". Ours is 1.09% on the paper's metric (normalization
+  uncertain) and within 1.1x of our uniform Euler run, and on the Euler
+  mesh the regrids need almost no preprocessing remap (3 on Sod, 6 on
+  Sedov, all of round-off moves)

@@ -677,9 +677,13 @@ TEST_CASE("parse_deck: the amr block", "[io]") {
   bad = j;
   bad["mesh"]["producer"] = "structured";
   check_rejected(bad, "amr: needs mesh.producer \"forest\"");
-  bad = j;
-  bad["ale"] = {{"mode", "euler"}};
-  check_rejected(bad, "amr: needs ale.mode \"lagrange\"");
+  // Task 39: Euler-AMR.
+  json euler = j;
+  euler["ale"] = {{"mode", "euler"}};
+  const Deck f = parse_deck(euler.dump());
+  CHECK(f.ale.mode == hydro::io::AleMode::Euler);
+  REQUIRE(f.amr.has_value());
+  CHECK(f.amr->stride == 3);
 }
 
 TEST_CASE("parse_deck: the amr criterion", "[io]") {
@@ -1385,6 +1389,48 @@ TEST_CASE("run: a failing step reports where it failed", "[app]") {
                     ContainsSubstring("step 1 from t = 0"));
 }
 
+TEST_CASE("run: a second-order step that fails is redone at first order", "[app]") {
+  // Task 39 (decisions.md, "Numerical failure policy"). Woodward-Colella on
+  // 125 x 1 x 1 in Euler mode, order-2 hydro and remap: at the collision of
+  // the two blast waves (step 409, t = 0.0258) the second-order step leaves
+  // the last cold cell between them with a negative internal energy. That step
+  // is redone at first order, logged and counted, and the run reaches t_end,
+  // conserving mass and total energy (walls at both ends). Only numerical
+  // failures are retried: a boundary law outside its domain still fails the
+  // step ("run: the steps see the time, through a pressure law").
+  json j = read_deck_json("amr/woodward_colella_125");
+  j["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
+  j["output"] = {{"log_every", 0}};
+  const Deck d = parse_deck(j.dump());
+  std::ostringstream log;
+  const auto r = hydro::app::run(d, log);
+  CHECK(r.t == 0.038);
+  CHECK(r.first_order_steps == 1);
+  CHECK_THAT(log.str(), ContainsSubstring("step 409 from t = 0.0257916 redone at first order: "
+                                          "cell 85 has negative internal energy"));
+  CHECK_THAT(log.str(), ContainsSubstring(", 1 step redone at first order\n"));
+  const HydroState start = hydro::app::initial_state(d);
+  double m0 = 0.0, m1 = 0.0, e0 = 0.0, e1 = 0.0;
+  for (Index c = 0; c < start.mesh.num_cells(); ++c) {
+    m0 += start.mass[c];
+    e0 += start.mass[c] * start.total_energy[c];
+    m1 += r.state.mass[c];
+    e1 += r.state.mass[c] * r.state.total_energy[c];
+  }
+  CHECK_THAT(m1, WithinRel(m0, 1e-13));
+  CHECK_THAT(e1, WithinRel(e0, 1e-13));
+
+  // A step that fails at first order too fails the run, with both errors:
+  // Sod at cfl 6, whose first step leaves a cell with a negative internal
+  // energy at either order (the first-order result checked at once).
+  json sod = read_deck_json("sod");
+  sod["time"]["cfl"] = 6.0;
+  sod["scheme"] = {{"order", 2}};
+  CHECK_THROWS_WITH(hydro::app::run(parse_deck(sod.dump()), log),
+                    ContainsSubstring("step 1 from t = 0 failed: cell ") &&
+                        ContainsSubstring("(redone at first order; at second order: cell "));
+}
+
 TEST_CASE("run: probes trace cells and nodes, and change nothing", "[app]") {
   const Deck deck = parse_deck(small_deck().dump());
   std::ostringstream log, quiet, trace;
@@ -1605,6 +1651,13 @@ TEST_CASE("hydro_run: the same dump at 1, 2 and 4 threads", "[app][integration]"
     json deck = read_deck_json("amr/sod_amr");
     deck["time"]["t_end"] = 0.03;
     check_same(run_threads("sod_ao2", deck));
+  }
+  SECTION("Sod Euler-AMR by the Ao2 criterion, order 2") {
+    // Task 39: regrids of the Euler mesh, the remap back to the new mesh.
+    json deck = read_deck_json("amr/sod_amr");
+    deck["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
+    deck["time"]["t_end"] = 0.03;
+    check_same(run_threads("sod_ao2_euler", deck));
   }
   SECTION("a failing run names the same cell") {
     // Sod at cfl 3 tangles in step 2: structured cell 50, and its copies 150,
@@ -2810,6 +2863,79 @@ TEST_CASE("hydro_run: Sod-AMR by Ao2 against the uniform finest mesh", "[app][in
     if (std::abs(xc[c][0] - 0.5) < 0.01) CHECK_THAT(v, WithinRel(std::pow(0.01, 3), 1e-3));
     if (std::abs(xc[c][0] - 0.5) > 0.2) CHECK_THAT(v, WithinRel(std::pow(0.04, 3), 1e-3));
   }
+}
+
+TEST_CASE("hydro_run: Sod Euler-AMR by Ao2 against the uniform Euler finest mesh",
+          "[app][integration]") {
+  // Task 39: the half-size Sod-AMR above (base 25 x 1 x 1, Ao2 at T = 0.02,
+  // lmax 2) in indirect Euler mode, second-order remap, against the uniform
+  // 100 x 4 x 4 Euler run, with the gate's bounds: L1 at most 1.2x, at most
+  // 50% of its cells after every regrid. Walls at both ends (no wave reaches
+  // them by t = 0.2), so the whole run conserves mass and total energy (its
+  // exact initial values: the initial adaptation samples the deck's state on
+  // the refined mesh). After every regrid the step remaps back to the
+  // regridded mesh: the mesh stays the forest's, every node on the finest
+  // lattice (spacing 0.01). The uniform run is 1D to round-off; the AMR run
+  // is not (gate item 6, open for Task 41: a hydro step right after a
+  // regrid creates the transverse velocity, NOTES.md "Task 39"), so only a
+  // loose bound guards it here. Measured: L1 7.74e-3 against 7.26e-3
+  // (1.07x), at most 732 cells, z layers 1.8e-5 apart in density.
+  json amr = read_deck_json("amr/sod_amr");
+  amr["mesh"]["cells"] = {25, 1, 1};
+  amr["mesh"]["max"] = {1.0, 0.04, 0.04};
+  for (json& r : amr["initial"]["regions"]) r["max"] = {0.5, 0.04, 0.04};
+  amr["boundaries"]["x_min"] = "symmetry";
+  amr["boundaries"]["x_max"] = "symmetry";
+  amr["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
+  amr["output"] = {{"log_every", 0}};
+  json uniform = amr;
+  uniform.erase("amr");
+  uniform["mesh"]["cells"] = {100, 4, 4};
+  const json oracle = read_oracle("sod");
+  const auto rho_ex = oracle["density"].get<std::vector<double>>();
+  const auto l1 = [&](const HydroState& s, double one_d) {
+    const Columns cols = slab_columns(s);
+    INFO("transverse velocity " << cols.transverse << ", z-layer spread " << cols.spread);
+    CHECK(cols.transverse < one_d);
+    CHECK(cols.spread < one_d);
+    const auto faces = hydro::lagrangian::cell_face_vectors(s.mesh);
+    const auto thermo = hydro::lagrangian::cell_thermo(s, faces, hydro::eos::IdealGasEOS(1.4));
+    const auto xc = hydro::lagrangian::cell_centers(s.mesh);
+    double e = 0.0;
+    for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+      e += std::abs(thermo.density[c] - exact_at(oracle, rho_ex, xc[c][0])) *
+           hydro::lagrangian::cell_volume(s.mesh, c, faces) / (0.04 * 0.04);
+    }
+    return e;
+  };
+  std::ostringstream log;
+  const auto r = hydro::app::run(parse_deck(amr.dump()), log);
+  const auto u = hydro::app::run(parse_deck(uniform.dump()), log);
+  const double l1_amr = l1(r.state, 1e-3), l1_uniform = l1(u.state, 1e-12);
+  INFO("L1 Euler-AMR " << l1_amr << ", uniform Euler " << l1_uniform << "; at most "
+                       << r.amr_max_cells << " cells");
+  CHECK(r.regrids >= 10);
+  CHECK(r.amr_refused == 0);
+  CHECK(r.amr_conservation < 1e-12);
+  CHECK(r.amr_volume_change < 1e-12);
+  CHECK(r.amr_max_cells <= 800);
+  CHECK(l1_amr <= 1.2 * l1_uniform);
+  double m1 = 0.0, e1 = 0.0;
+  for (Index c = 0; c < r.state.mesh.num_cells(); ++c) {
+    m1 += r.state.mass[c];
+    e1 += r.state.mass[c] * r.state.total_energy[c];
+  }
+  const double half = 0.5 * 0.04 * 0.04;  // the volume of each side
+  CHECK_THAT(m1, WithinRel((1.0 + 0.125) * half, 1e-13));
+  CHECK_THAT(e1, WithinRel((1.0 + 0.1) / 0.4 * half, 1e-13));
+  const hydro::mesh::Mesh& m = r.state.mesh;
+  double off = 0.0;
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    for (const double x : {m.node_x[p], m.node_y[p], m.node_z[p]}) {
+      off = std::max(off, std::abs(x / 0.01 - std::round(x / 0.01)));
+    }
+  }
+  CHECK(off < 1e-12);
 }
 
 TEST_CASE("hydro_run: Sod with static AMR regions conserves and stays 1D", "[app][integration]") {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <stdexcept>
 #include <vector>
 
 #include "bc.hpp"
@@ -88,9 +89,19 @@ struct StepTopology {
   mesh::NodeCorners corners;
 };
 
+// What the step throws when its numbers fail: a tangled cell or a negative
+// internal energy (cell_thermo), or a nodal solve that does not converge
+// (nodal_velocities). Other errors in a step, such as a boundary law outside
+// its domain, are plain std::runtime_error. The driver redoes a second-order
+// step that throws this at first order (decisions.md, "Numerical failure
+// policy").
+struct NumericalFailure : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
 // Cell thermodynamics at the current geometry: rho_c = m_c / V_c, and P_c,
 // a_c and the shock coefficient Gamma_c from the EOS, at eps_c = E_c -
-// |V_c|^2/2. Throws std::runtime_error on a cell with non-positive volume (a
+// |V_c|^2/2. Throws NumericalFailure on a cell with non-positive volume (a
 // tangled mesh) or a negative eps_c beyond round-off (1e-13 of the larger of
 // the cell's kinetic energy and the largest |E_c| of the mesh), which is
 // clamped to 0.
@@ -165,7 +176,7 @@ NodalSystem assemble_nodal_system(const HydroState& s,
 // mean of the surrounding cell velocities (moved onto the walls). Where M_p is
 // singular (cold cells all moving alike) the forces do not depend on V_p and
 // it keeps that initial value. Throws
-// std::runtime_error if Newton does not converge. The sums per node run over
+// NumericalFailure if Newton does not converge. The sums per node run over
 // topology->corners (mesh::node_corners(s.mesh), built here if topology is
 // null).
 std::vector<Vec3> nodal_velocities(const HydroState& s,

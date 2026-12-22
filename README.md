@@ -156,8 +156,8 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   second-order remap, 9.69e-3 with the first, against 3.53e-3 in Lagrange
   mode, the flow 1D to round-off (see
   [docs/vv_catalog.md](docs/vv_catalog.md))
-- Refinement and coarsening (Task 37): `"amr"` regrids a forest deck in
-  Lagrange mode every few steps, by static regions or by the paper's
+- Refinement and coarsening (Task 37): `"amr"` regrids a forest deck
+  every few steps, by static regions or by the paper's
   criteria (Task 38, below). It covers the paper's node placement and
   volume-conserving preprocessing (Sec. 5.1, Algs. 1-2) and the AMR remap
   (Sec. 5.2, first or second order). A coarsening that would tangle is
@@ -172,6 +172,16 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   Woodward-Colella, Sedov), checked by `python3 scripts/amr_gate.py`
   against their uniform comparators (see
   [docs/vv_catalog.md](docs/vv_catalog.md))
+- Euler-AMR (Task 39): `"amr"` with `"ale": {"mode": "euler"}` regrids the
+  Euler mesh after the step's remap, and later steps remap back to the
+  regridded mesh. The gate's Euler items pass (`amr_gate.py --modes
+  euler`): Sod Euler-AMR within 1.1x of the uniform Euler run's L1 with at
+  most 27% of its cells, and Woodward-Colella Euler-AMR at 0.4x the uniform
+  125 Euler run's
+- Numerical failure policy (Task 39): a second-order step that fails
+  (tangled cell, negative internal energy, Newton failure) is redone at
+  first order with the same dt, logged and counted. Woodward-Colella in
+  Euler mode needs it once per run, at the blast waves' collision
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

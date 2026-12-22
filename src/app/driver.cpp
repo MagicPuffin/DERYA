@@ -284,6 +284,26 @@ std::pair<double, double> relative_changes(const Totals& a, const Totals& b) {
   return {q, std::abs(b.volume - a.volume) / a.volume};
 }
 
+// What a step changes: the node positions and the cells' velocities and total
+// energies (the masses are fixed). Saved before a second-order step, so that
+// one that fails can be redone at first order from the same state.
+struct StepStart {
+  std::vector<double> x, y, z, vel_x, vel_y, vel_z, total_energy;
+};
+StepStart step_start(const HydroState& s) {
+  return {s.mesh.node_x, s.mesh.node_y, s.mesh.node_z, s.vel_x, s.vel_y, s.vel_z,
+          s.total_energy};
+}
+void restore(HydroState& s, StepStart&& start) {
+  s.mesh.node_x = std::move(start.x);
+  s.mesh.node_y = std::move(start.y);
+  s.mesh.node_z = std::move(start.z);
+  s.vel_x = std::move(start.vel_x);
+  s.vel_y = std::move(start.vel_y);
+  s.vel_z = std::move(start.vel_z);
+  s.total_energy = std::move(start.total_energy);
+}
+
 }  // namespace
 
 namespace {
@@ -412,9 +432,9 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
   // topology (until a regrid changes it).
   lagrangian::StepTopology topology = lagrangian::step_topology(r.state.mesh, deck.scheme);
   // Indirect Euler: the mesh every step is remapped back to, and the remap's
-  // stencils.
+  // stencils (Euler-AMR: the regridded mesh, after each regrid).
   const bool euler = deck.ale.mode == io::AleMode::Euler;
-  const remap::Positions reference = remap::positions(r.state.mesh);
+  remap::Positions reference = remap::positions(r.state.mesh);
   lagrangian::NodeNeighborhoods remap_stencils;
   if (euler) remap_stencils = lagrangian::node_neighborhoods(r.state.mesh);
   double dt_prev = deck.dt_initial;
@@ -437,8 +457,37 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
           next_dump < deck.dumps.size() ? deck.dumps[next_dump].t : deck.t_end;
       const bool last = dt >= target - r.t;
       if (last) dt = target - r.t;
-      node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
-                                               deck.scheme, source, node_velocity, &topology);
+      if (deck.scheme.order == 1) {
+        node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
+                                                 deck.scheme, source, node_velocity, &topology);
+      } else {
+        // A second-order step whose numbers fail is redone at first order,
+        // from the same state with the same dt (decisions.md, "Numerical
+        // failure policy").
+        StepStart start = step_start(r.state);
+        try {
+          node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
+                                                   deck.scheme, source, node_velocity,
+                                                   &topology);
+        } catch (const lagrangian::NumericalFailure& second) {
+          restore(r.state, std::move(start));
+          lagrangian::Scheme first = deck.scheme;
+          first.order = 1;
+          try {
+            node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
+                                                     first, source, node_velocity, &topology);
+            // Its result checked now (a step's is otherwise checked by the
+            // next one), so that the run fails here, with both errors.
+            lagrangian::cell_thermo(r.state, lagrangian::cell_face_vectors(r.state.mesh), eos);
+          } catch (const std::runtime_error& e) {
+            throw std::runtime_error(std::string(e.what()) + " (redone at first order; at " +
+                                     "second order: " + second.what() + ")");
+          }
+          ++r.first_order_steps;
+          log << "step " << r.steps + 1 << " from t = " << r.t
+              << " redone at first order: " << second.what() << '\n';
+        }
+      }
       if (euler) {
         const remap::RemapStats stats = remap::remap(r.state, reference, deck.boundaries,
                                                      deck.ale.remap_order, remap_stencils);
@@ -456,6 +505,10 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
         if (stats.refined > 0 || stats.coarsened > 0) {
           ++r.regrids;
           topology = lagrangian::step_topology(r.state.mesh, deck.scheme);
+          if (euler) {
+            reference = remap::positions(r.state.mesh);
+            remap_stencils = lagrangian::node_neighborhoods(r.state.mesh);
+          }
           const auto [q, v] = relative_changes(before, totals(r.state));
           r.amr_conservation = std::max(r.amr_conservation, q);
           r.amr_volume_change = std::max(r.amr_volume_change, v);
@@ -505,6 +558,10 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
         << " cells after a regrid; relative changes across a regrid at most "
         << r.amr_conservation << " in mass, momentum and energy, " << r.amr_volume_change
         << " in volume), " << r.state.mesh.num_cells() << " cells";
+  }
+  if (r.first_order_steps > 0) {
+    log << ", " << r.first_order_steps << " step" << (r.first_order_steps > 1 ? "s" : "")
+        << " redone at first order";
   }
   log << '\n';
   return r;

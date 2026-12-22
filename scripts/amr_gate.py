@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""The v0.4 gate's Lagrange-AMR items (roadmap.md, "v0.4 gate"): Sod-AMR,
-Woodward-Colella-AMR and Sedov-AMR against their uniform comparators.
+"""The v0.4 gate's AMR items (roadmap.md, "v0.4 gate"): Sod-AMR,
+Woodward-Colella-AMR and Sedov-AMR against their uniform comparators, in
+Lagrange mode (Task 38) and in indirect Euler mode (Task 39).
 
 Runs hydro_run on decks/amr/ (Ao2 at T = 0.02, eps_T = 1/5, a 1-cell
-buffer, stride 10, lmax 2, order-2 hydro and remap) and on the comparators,
-and checks:
+buffer, stride 10, lmax 2, order-2 hydro and remap) and on the comparators;
+the Euler runs are the same decks with ale.mode "euler" (remap order 2).
+Lagrange mode checks:
   1. conservation: every regrid's relative change of mass, momentum and
      total energy, and of the mesh volume, at most 1e-12 (the run's summary
      line); refused coarsenings counted;
@@ -16,6 +18,15 @@ and checks:
      cells outside a window 0.001 wide centred on the reference's spike;
   4. Sedov-AMR: the densest cell's radius within 0.05 of 1, L1 at most 1.2x
      v0.3's uniform 120 at order 2 (1.896e-2, vv_catalog.md).
+Euler mode checks:
+  1. conservation, as above;
+  2. Sod-AMR: L1 at most 1.2x the uniform 200 x 4 x 4 Euler run's, at most
+     1600 cells after every regrid;
+  3. Woodward-Colella: L1 against the Lagrangian reference below the uniform
+     125 Euler run's.
+Reported in Euler mode: the uniform Euler run's L1 against the Lagrangian
+one's (the paper's Fig. 19), Woodward-Colella's Euler-AMR against
+Lagrange-AMR, Sedov-AMR (shock radius, L1, symmetry; not gated).
 Reported, not gated: the stride-10 run against no striding (Sod), Adiff at
 T = 0.05 on each problem, the paper's RMS metric on Sod (its Fig. 20: ~3.9%),
 Sedov's symmetry and cell count over time, the runtimes, and the thin slab
@@ -30,7 +41,7 @@ centroids.
 
 Usage:
   python3 scripts/amr_gate.py [--work DIR] [--reuse] [--jobs 4] [--threads 1]
-      [--skip-sedov] [--hydro-run build/src/app/hydro_run]
+      [--modes lagrange,euler] [--skip-sedov] [--hydro-run build/src/app/hydro_run]
 """
 import argparse
 import concurrent.futures
@@ -54,33 +65,54 @@ WC_SPIKE_PAPER = 0.764           # paper Fig. 23
 WC_WINDOW = 0.001
 
 
-def variant(name, stride=None, criterion=None):
-    """A gate deck, its stride or criterion changed."""
+def variant(name, stride=None, criterion=None, euler=False):
+    """A gate deck, its stride or criterion changed, or in Euler mode."""
     deck = json.loads((DECKS / f"{name}.json").read_text())
     if stride is not None:
         deck["amr"]["stride"] = stride
     if criterion is not None:
         deck["amr"]["criterion"].update(criterion)
+    if euler:
+        deck["ale"] = {"mode": "euler", "remap_order": 2}
     return deck
+
+
+ADIFF = {"type": "adiff", "threshold": 0.05}
 
 
 RUNS = {
     "sod_amr": lambda: variant("sod_amr"),
     "sod_amr_stride1": lambda: variant("sod_amr", stride=1),
-    "sod_amr_adiff": lambda: variant("sod_amr", criterion={"type": "adiff", "threshold": 0.05}),
+    "sod_amr_adiff": lambda: variant("sod_amr", criterion=ADIFF),
     "sod_200": lambda: variant("sod_200"),
     "woodward_colella_amr": lambda: variant("woodward_colella_amr"),
-    "woodward_colella_amr_adiff": lambda: variant(
-        "woodward_colella_amr", criterion={"type": "adiff", "threshold": 0.05}),
+    "woodward_colella_amr_adiff": lambda: variant("woodward_colella_amr", criterion=ADIFF),
     "woodward_colella_500": lambda: variant("woodward_colella_500"),
     "woodward_colella_125": lambda: variant("woodward_colella_125"),
     "sedov_amr": lambda: variant("sedov_amr"),
-    "sedov_amr_adiff": lambda: variant("sedov_amr", criterion={"type": "adiff", "threshold": 0.05}),
+    "sedov_amr_adiff": lambda: variant("sedov_amr", criterion=ADIFF),
+    "sod_amr_euler": lambda: variant("sod_amr", euler=True),
+    "sod_amr_euler_stride1": lambda: variant("sod_amr", stride=1, euler=True),
+    "sod_amr_euler_adiff": lambda: variant("sod_amr", criterion=ADIFF, euler=True),
+    "sod_200_euler": lambda: variant("sod_200", euler=True),
+    "woodward_colella_amr_euler": lambda: variant("woodward_colella_amr", euler=True),
+    "woodward_colella_amr_euler_adiff": lambda: variant(
+        "woodward_colella_amr", criterion=ADIFF, euler=True),
+    "woodward_colella_125_euler": lambda: variant("woodward_colella_125", euler=True),
+    "sedov_amr_euler": lambda: variant("sedov_amr", euler=True),
 }
 # Longest first, so that a pool of workers finishes early.
-ORDER = ["sedov_amr", "sedov_amr_adiff", "woodward_colella_500", "woodward_colella_amr",
-         "woodward_colella_amr_adiff", "sod_amr_stride1", "sod_amr", "sod_amr_adiff", "sod_200",
-         "woodward_colella_125"]
+ORDER = ["sedov_amr_euler", "sedov_amr", "sedov_amr_adiff", "woodward_colella_500",
+         "woodward_colella_amr_euler", "woodward_colella_amr_euler_adiff", "woodward_colella_amr",
+         "woodward_colella_amr_adiff", "sod_amr_euler_stride1", "sod_amr_stride1", "sod_amr_euler",
+         "sod_amr_euler_adiff", "sod_200_euler", "sod_amr", "sod_amr_adiff", "sod_200",
+         "woodward_colella_125_euler", "woodward_colella_125"]
+# The runs each mode's checks read (Euler's compare with Lagrangian runs).
+MODES = {
+    "lagrange": {n for n in ORDER if "euler" not in n},
+    "euler": {n for n in ORDER if "euler" in n} | {"sod_200", "woodward_colella_500",
+                                                    "woodward_colella_amr"},
+}
 
 SUMMARY = re.compile(
     r"(?P<regrids>\d+) regrids \((?P<refined>\d+) cells refined, (?P<coarsened>\d+) families "
@@ -89,6 +121,7 @@ SUMMARY = re.compile(
     r"most (?P<max_cells>\d+) cells after a regrid; relative changes across a regrid at most "
     r"(?P<conservation>\S+) in mass, momentum and energy, (?P<volume>\S+) in volume\)")
 PROGRESS = re.compile(r"step (\d+)  t = (\S+)  dt = \S+  cells = (\d+)")
+REDONE = re.compile(r"(\d+) steps? redone at first order\n")
 
 
 def run_one(hydro_run, name, work, threads, reuse):
@@ -112,6 +145,8 @@ def run_one(hydro_run, name, work, threads, reuse):
     result = {"dump": json.loads(dump_path.read_text())}
     elapsed = re.search(r"elapsed (\S+) s", log)
     result["time"] = float(elapsed.group(1)) if elapsed else None
+    redone = REDONE.search(log)
+    result["redone"] = int(redone.group(1)) if redone else 0
     match = SUMMARY.search(log)
     if match:
         result["amr"] = {k: float(v) if k in ("conservation", "volume") else int(v)
@@ -202,11 +237,17 @@ def main():
                         help="with --work: read a run whose deck is unchanged there")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--threads", type=int, default=1, help="OMP_NUM_THREADS of each run")
+    parser.add_argument("--modes", default="lagrange,euler",
+                        help="comma-separated: lagrange, euler (each mode's runs and checks)")
     parser.add_argument("--skip-sedov", action="store_true")
     parser.add_argument("--hydro-run", type=pathlib.Path,
                         default=REPO / "build" / "src" / "app" / "hydro_run")
     args = parser.parse_args()
-    names = [n for n in ORDER if not (args.skip_sedov and n.startswith("sedov"))]
+    modes = args.modes.split(",")
+    if not modes or not set(modes) <= set(MODES):
+        parser.error(f"--modes: expected a list of {', '.join(MODES)}")
+    wanted = set().union(*(MODES[m] for m in modes))
+    names = [n for n in ORDER if n in wanted and not (args.skip_sedov and n.startswith("sedov"))]
     with tempfile.TemporaryDirectory() as tmp:
         work = (args.work or pathlib.Path(tmp)).resolve()
         work.mkdir(parents=True, exist_ok=True)
@@ -243,53 +284,16 @@ def main():
         a = r[n]["amr"]
         check(f"{n}: mass, momentum, energy {a['conservation']:.1e}, volume {a['volume']:.1e}; "
               f"{stats(n)}", a["conservation"] <= 1e-12 and a["volume"] <= 1e-12,
-              gated=n in ("sod_amr", "woodward_colella_amr", "sedov_amr"))
+              gated=n in ("sod_amr", "woodward_colella_amr", "sedov_amr", "sod_amr_euler",
+                          "woodward_colella_amr_euler", "sedov_amr_euler"))
 
     def l1(n, exact):
         return cv.l1_density_error(r[n]["dump"], exact)
 
-    if not {"sod_amr", "sod_200"} & set(failed):
-        print("2. Sod-AMR (base 50 x 1 x 1, finest 200 x 4 x 4)")
-        u = l1("sod_200", cv.sod_exact)
-        a = l1("sod_amr", cv.sod_exact)
-        check(f"L1 {a:.4e} against uniform {u:.4e}: {a / u:.3f}x (at most 1.2x)", a <= 1.2 * u)
-        check(f"at most {r['sod_amr']['amr']['max_cells']} cells after a regrid (at most 1600)",
-              r["sod_amr"]["amr"]["max_cells"] <= 1600)
-        for n in ("sod_amr_stride1", "sod_amr_adiff"):
-            if n not in failed:
-                b = l1(n, cv.sod_exact)
-                check(f"{n}: L1 {b:.4e} ({b / a:.3f}x stride 10 Ao2, {b / u:.3f}x uniform); "
-                      f"{stats(n)}", True, gated=False)
-        for n in ("sod_200", "sod_amr", "sod_amr_adiff"):
-            if n not in failed:
-                check(f"{n}: the paper's RMS metric {sod_rms(r[n]['dump']):.2f}% "
-                      f"(Fig. 20: Lagrange-AMR ~3.9%)", True, gated=False)
-
-    wc = ("woodward_colella_500", "woodward_colella_amr", "woodward_colella_125")
-    if not set(wc) & set(failed):
-        print("3. Woodward-Colella (reference uniform 500 x 4 x 4)")
-        ref = r["woodward_colella_500"]["dump"]
-        _, pts = profile(ref)
-        spike = max(pts, key=lambda p: p[1])[0]
-        check(f"reference spike at x = {spike:.4f} (paper {WC_SPIKE_PAPER}, within 0.005)",
-              abs(spike - WC_SPIKE_PAPER) <= 0.005)
-        a = wc_l1(r["woodward_colella_amr"]["dump"], ref, spike)
-        u = wc_l1(r["woodward_colella_125"]["dump"], ref, spike)
-        check(f"Lagrange-AMR L1 {a:.4e} against uniform 125's {u:.4e}: {a / u:.3f}x "
-              f"(at most 0.5x)", a <= 0.5 * u)
-        cells = r["woodward_colella_amr"]["amr"]["max_cells"]
-        check(f"at most {cells} cells after a regrid (at most 4000)", cells <= 4000)
-        if "woodward_colella_amr_adiff" not in failed:
-            b = wc_l1(r["woodward_colella_amr_adiff"]["dump"], ref, spike)
-            check(f"Adiff at 0.05: L1 {b:.4e} ({b / u:.3f}x uniform 125); "
-                  f"{stats('woodward_colella_amr_adiff')}", True, gated=False)
-
-    if not args.skip_sedov and "sedov_amr" not in failed:
-        print("4. Sedov-AMR (base 30 x 30 x 1, finest in-plane 120)")
-        for n in ("sedov_amr", "sedov_amr_adiff"):
+    def sedov(names_gated):
+        for n, gated in names_gated:
             if n in failed:
                 continue
-            gated = n == "sedov_amr"
             d = r[n]["dump"]
             a = cv.radial_l1_density_error(d, cv.sedov_exact)
             shock = cv.densest_radius(d)
@@ -309,6 +313,99 @@ def main():
                       ", ".join(f"t={t:.2f}: {c}" for t, c in sample) +
                       f"; final {len(d['cells']['density'])}", True, gated=False)
 
+    lagrange, euler = "lagrange" in modes, "euler" in modes
+    if lagrange and not {"sod_amr", "sod_200"} & set(failed):
+        print("2. Sod-AMR (base 50 x 1 x 1, finest 200 x 4 x 4)")
+        u = l1("sod_200", cv.sod_exact)
+        a = l1("sod_amr", cv.sod_exact)
+        check(f"L1 {a:.4e} against uniform {u:.4e}: {a / u:.3f}x (at most 1.2x)", a <= 1.2 * u)
+        check(f"at most {r['sod_amr']['amr']['max_cells']} cells after a regrid (at most 1600)",
+              r["sod_amr"]["amr"]["max_cells"] <= 1600)
+        for n in ("sod_amr_stride1", "sod_amr_adiff"):
+            if n not in failed:
+                b = l1(n, cv.sod_exact)
+                check(f"{n}: L1 {b:.4e} ({b / a:.3f}x stride 10 Ao2, {b / u:.3f}x uniform); "
+                      f"{stats(n)}", True, gated=False)
+        for n in ("sod_200", "sod_amr", "sod_amr_adiff"):
+            if n not in failed:
+                check(f"{n}: the paper's RMS metric {sod_rms(r[n]['dump']):.2f}% "
+                      f"(Fig. 20: Lagrange-AMR ~3.9%)", True, gated=False)
+
+    wc = ("woodward_colella_500", "woodward_colella_amr", "woodward_colella_125")
+    if lagrange and not set(wc) & set(failed):
+        print("3. Woodward-Colella (reference uniform 500 x 4 x 4)")
+        ref = r["woodward_colella_500"]["dump"]
+        _, pts = profile(ref)
+        spike = max(pts, key=lambda p: p[1])[0]
+        check(f"reference spike at x = {spike:.4f} (paper {WC_SPIKE_PAPER}, within 0.005)",
+              abs(spike - WC_SPIKE_PAPER) <= 0.005)
+        a = wc_l1(r["woodward_colella_amr"]["dump"], ref, spike)
+        u = wc_l1(r["woodward_colella_125"]["dump"], ref, spike)
+        check(f"Lagrange-AMR L1 {a:.4e} against uniform 125's {u:.4e}: {a / u:.3f}x "
+              f"(at most 0.5x)", a <= 0.5 * u)
+        cells = r["woodward_colella_amr"]["amr"]["max_cells"]
+        check(f"at most {cells} cells after a regrid (at most 4000)", cells <= 4000)
+        if "woodward_colella_amr_adiff" not in failed:
+            b = wc_l1(r["woodward_colella_amr_adiff"]["dump"], ref, spike)
+            check(f"Adiff at 0.05: L1 {b:.4e} ({b / u:.3f}x uniform 125); "
+                  f"{stats('woodward_colella_amr_adiff')}", True, gated=False)
+
+    if lagrange and not args.skip_sedov and "sedov_amr" not in failed:
+        print("4. Sedov-AMR (base 30 x 30 x 1, finest in-plane 120)")
+        sedov([("sedov_amr", True), ("sedov_amr_adiff", False)])
+
+    if euler and not {"sod_amr_euler", "sod_200_euler", "sod_200"} & set(failed):
+        print("2. Sod Euler-AMR (base 50 x 1 x 1, finest 200 x 4 x 4)")
+        u = l1("sod_200_euler", cv.sod_exact)
+        a = l1("sod_amr_euler", cv.sod_exact)
+        lag = l1("sod_200", cv.sod_exact)
+        check(f"L1 {a:.4e} against uniform Euler {u:.4e}: {a / u:.3f}x (at most 1.2x)",
+              a <= 1.2 * u)
+        cells = r["sod_amr_euler"]["amr"]["max_cells"]
+        check(f"at most {cells} cells after a regrid (at most 1600)", cells <= 1600)
+        check(f"uniform Euler L1 {u:.4e} against uniform Lagrange {lag:.4e}: {u / lag:.3f}x "
+              f"(Fig. 19: Euler above Lagrange)", u > lag, gated=False)
+        for n in ("sod_amr_euler_stride1", "sod_amr_euler_adiff"):
+            if n not in failed:
+                b = l1(n, cv.sod_exact)
+                check(f"{n}: L1 {b:.4e} ({b / a:.3f}x stride 10 Ao2, {b / u:.3f}x uniform "
+                      f"Euler); {stats(n)}", True, gated=False)
+        for n in ("sod_200_euler", "sod_amr_euler", "sod_amr_euler_adiff"):
+            if n not in failed:
+                check(f"{n}: the paper's RMS metric {sod_rms(r[n]['dump']):.2f}% "
+                      f"(Fig. 20: Euler-AMR ~4.9%)", True, gated=False)
+
+    wc = ("woodward_colella_500", "woodward_colella_amr_euler", "woodward_colella_125_euler")
+    if euler and not set(wc) & set(failed):
+        print("3. Woodward-Colella Euler-AMR (reference uniform 500 x 4 x 4 Lagrangian)")
+        ref = r["woodward_colella_500"]["dump"]
+        _, pts = profile(ref)
+        spike = max(pts, key=lambda p: p[1])[0]
+        a = wc_l1(r["woodward_colella_amr_euler"]["dump"], ref, spike)
+        u = wc_l1(r["woodward_colella_125_euler"]["dump"], ref, spike)
+        check(f"Euler-AMR L1 {a:.4e} against uniform 125 Euler's {u:.4e}: {a / u:.3f}x "
+              f"(below 1x)", a < u)
+        check(f"at most {r['woodward_colella_amr_euler']['amr']['max_cells']} cells after a "
+              f"regrid (8000 at the finest level)", True, gated=False)
+        if "woodward_colella_amr" not in failed:
+            b = wc_l1(r["woodward_colella_amr"]["dump"], ref, spike)
+            check(f"Euler-AMR against Lagrange-AMR (L1 {b:.4e}): {a / b:.2f}x "
+                  f"(the paper: \"much higher\")", True, gated=False)
+        if "woodward_colella_amr_euler_adiff" not in failed:
+            b = wc_l1(r["woodward_colella_amr_euler_adiff"]["dump"], ref, spike)
+            check(f"Adiff at 0.05: L1 {b:.4e} ({b / u:.3f}x uniform 125 Euler); "
+                  f"{stats('woodward_colella_amr_euler_adiff')}", True, gated=False)
+
+    if euler and not args.skip_sedov and "sedov_amr_euler" not in failed:
+        print("4. Sedov Euler-AMR (reported, not gated)")
+        sedov([("sedov_amr_euler", False)])
+
+    redone = [n for n in names if n not in failed and r[n]["redone"]]
+    if redone:
+        print("Second-order steps redone at first order (decisions.md, \"Numerical failure "
+              "policy\")")
+        for n in redone:
+            check(f"{n}: {r[n]['redone']}", True, gated=False)
     print("Thin slab (reported; gated in Task 41)")
     for n in names:
         if n in failed or "amr" not in r[n]:
@@ -318,7 +415,7 @@ def main():
     print("Runtimes (OMP_NUM_THREADS={}, jobs={}): ".format(args.threads, args.jobs) +
           ", ".join(f"{n} {r[n]['time']:.0f} s" for n in names
                     if n not in failed and r[n].get("time") is not None))
-    print("gate (Lagrange-AMR items 1-4):", "PASS" if ok else "FAIL")
+    print(f"gate (items 1-4, {' and '.join(modes)}):", "PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 
 

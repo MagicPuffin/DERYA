@@ -377,7 +377,8 @@ TEST_CASE("cell_thermo: negative eps within round-off of the flow is clamped",
   CHECK_THROWS_AS(cell_thermo(s, faces, eos), std::runtime_error);
   s.total_energy[0] = 1.0;
   s.total_energy[2] = -1e-10;
-  CHECK_THROWS_AS(cell_thermo(s, faces, eos), std::runtime_error);
+  // A numerical failure (Task 39: the driver redoes such a second-order step).
+  CHECK_THROWS_AS(cell_thermo(s, faces, eos), hydro::lagrangian::NumericalFailure);
 }
 
 TEST_CASE("corner_impedances and assemble_nodal_system: hand-computed corner",

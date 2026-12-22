@@ -1090,11 +1090,27 @@ stop and report rather than deciding to override it.
     rebuilt after every regrid that changes the mesh.
   - *Driver:* a regrid after every `amr.stride`-th step (10 by default,
     the paper's), except a step ending on t_end. Each cell is flagged
-    towards its target level, one level per regrid. Lagrange mode only for
-    now (Euler-AMR is Task 39). Probing an AMR run is refused, since its
+    towards its target level, one level per regrid. Euler mode too since
+    Task 39 (below). Probing an AMR run is refused, since its
     ids change. Everything in `src/amr/` is serial except the remap calls,
     so AMR dumps are bit-identical at any thread count (ctest's thread
     test).
+  - *Indirect Euler-AMR* (Task 39). The regrid follows the step's remap
+    back to the Euler mesh (paper Sec. 5.4: "the AMR procedure is called
+    after the remapping step"), so it adapts a regular mesh. The regridded
+    mesh, with Alg. 1's positions, then becomes the mesh every later step
+    is remapped back to, and the remap's stencils are rebuilt with it. So
+    the Euler mesh is the forest's own geometry at all times, its nodes
+    on their lattice points to round-off. On such a mesh item 3 moves
+    nothing (every edge-hanging node already sits at its midpoint) and
+    the guard never acts. Alg. 2 can move a node by an ulp: a node placed
+    by the forest's lattice formula, at t = 0 or by `Forest::mesh`, is not
+    always the corner mean to the last bit (1e-16 on Sod-AMR, 3 of 21
+    regrids). That runs a preprocessing remap of round-off volumes, which
+    is conservative and changes the state by round-off. It is left as is:
+    snapping such moves to zero would need a tolerance in the regrid, and
+    placing the forest's nodes by corner means would change every forest
+    dump. The criterion, flags and AMR remap are those of Lagrange mode.
   - *Boundaries:* the preprocessing moves nodes to means of other nodes.
     On a planar side that stays on the plane. On a curved side (a polar
     box's arcs) it would cut the chord, and an outflow or pressure side
@@ -1171,6 +1187,45 @@ stop and report rather than deciding to override it.
     energy and volume before and after every regrid that changes the mesh,
     and reports the largest relative changes and the most cells after a
     regrid in the summary line (`scripts/amr_gate.py` reads them).
+
+- **Numerical failure policy** (Task 39, chosen by Luca on 2026-12-22, the
+  recommended option): **a second-order step that fails is redone at
+  first order** from the same state with the same dt. "Fails" means the
+  step's numbers fail: a tangled cell, a negative internal energy, or a
+  Newton failure, thrown as `lagrangian::NumericalFailure`. Other errors in
+  a step are not retried. A boundary law outside its domain (Kidder's
+  pressure past t_focus) is a deck error, and a first-order step, which
+  evaluates the law only at t^n, would hide it (caught by ctest's
+  pressure-law test). Only what a step changes is saved before it (node positions,
+  cell velocities and total energies), and the retry's result is checked
+  at once (`cell_thermo`), so a retry that fails too fails the run there,
+  with both errors. Each retry is logged with its step, time and the
+  second-order error, and counted in the summary line ("N steps redone at
+  first order", printed only when N > 0). Nothing else changes: a run that
+  never fails is bit-identical, and a failure outside the step (the
+  timestep controller, a remap, a regrid) fails the run as before.
+  - *Why it was needed:* Woodward-Colella in indirect Euler mode at the
+    gate's settings (order-2 hydro, order-2 remap) died at the collision of
+    the two blast waves (t = 0.026-0.027 of 0.038), on the uniform 125
+    and 500 x 4 x 4 meshes and in both Euler-AMR runs. The second-order
+    Lagrangian step cools the last cold cell between the converging fronts
+    while compressing it (in one step its density rises 1.009 to 1.017
+    while its internal energy falls 0.018 to 0.005), until the predictor
+    leaves it negative. The remap barely touches it. The first-order nodal
+    solve produces entropy and the second-order reconstruction does not
+    guarantee it. The same deck in Lagrange mode passes the collision
+    (why, not traced). CFL 0.1 fails the same way, so
+    a smaller dt is no cure. Remap order 1, hydro order 1 and 250 x 2 x 2
+    get through.
+  - *Alternatives not taken:* report the gate item as failing and decide
+    later; run Woodward-Colella's Euler items at remap order 1, against the
+    gate's wording (fixed before any run). A per-cell fallback (not
+    tried) would need the nodal solve redone around the cell, since the
+    nodal velocities couple neighbors.
+  - The roadmap had listed this policy as an open gap, to be decided "when
+    it's first hit". This covers the step only. Negative states from a
+    remap or a regrid still fail the run (the remap's FCR and the AMR
+    remap's positivity fallback guard those).
 
 ## Testing
 - **Tier 1 — unit tests (Catch2):** one function/equation at a time, test

@@ -535,15 +535,11 @@ AmrCriterion parse_amr_criterion(const json& j) {
 }
 
 // amr: {"stride": n, "remap_order": 1 or 2, and either "regions": [{"min",
-// "max", "level", "from", "until"}, ...] or "criterion"}, forest and Lagrange
-// mode only.
+// "max", "level", "from", "until"}, ...] or "criterion"}, forest only.
 void parse_amr(const json& j, Deck& deck) {
   const std::string path = "amr";
   object(j, path, {"stride", "remap_order", "regions", "criterion"});
   if (deck.producer != MeshProducer::Forest) fail(path, "needs mesh.producer \"forest\"");
-  if (deck.ale.mode != AleMode::Lagrange) {
-    fail(path, "needs ale.mode \"lagrange\" (regridding in Euler mode is not done yet)");
-  }
   Amr amr;
   if (j.contains("stride")) {
     amr.stride = integer(j.at("stride"), path + ".stride");

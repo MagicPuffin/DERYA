@@ -160,7 +160,11 @@ paper's: it reports curves, not bounds.
 *Progress (Task 38):* items 1-4 in Lagrange mode **pass**
 (`scripts/amr_gate.py`, `vv_catalog.md`, "Lagrange-AMR against the v0.4
 gate"). Item 6 does not hold yet on those runs (|v_z| up to 3e-5), open for
-Task 41 (`NOTES.md`, "Task 38"). Euler-AMR is Task 39, MPI Task 40.
+Task 41 (`NOTES.md`, "Task 38"). *Task 39:* items 1-3 in Euler mode **pass**
+(`vv_catalog.md`, "Euler-AMR against the v0.4 gate"). Woodward-Colella needs
+the new numerical failure policy (one step per run redone at first order,
+`decisions.md`). Item 6 is further off in Euler mode (z layers up to 3e-4
+apart), still open for Task 41. MPI is Task 40.
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).
@@ -228,9 +232,11 @@ hand-rolled mesh (`decisions.md`, "Parallelism"):
   run is not the uninterrupted one.
 - **Units/normalization convention** — not yet decided against CINDER's;
   needs resolving before the v1.0 science demo, not before.
-- **Numerical failure policy** — negative density/pressure, EOS
-  out-of-domain, NaN propagation: no policy chosen yet. Decide deliberately
-  when it's first hit rather than leaving to whatever the first crash does.
+- **Numerical failure policy** — first hit in Task 39 (Woodward-Colella
+  in Euler mode). Decided for the step: a second-order step that fails is
+  redone at first order (`decisions.md`, "Numerical failure policy").
+  Still open: EOS out-of-domain and NaN propagation in general, and
+  failures outside the step (remap, regrid), which still stop the run.
 - **p4est Part II gap (rezoning/disentangling)** — NOT blocking v1.0 (Tier B
   is out of scope). Revisit only if/when a Tier B decision is made later.
   Lagrange-AMR's coarsening uses the disentangler in the paper (Sec.

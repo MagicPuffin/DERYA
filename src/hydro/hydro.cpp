@@ -51,17 +51,17 @@ constexpr double kMinJacobianTrace =
     std::numeric_limits<double>::min() / kNewtonRegularization;
 
 // The error cell_thermo throws for cell c, which failed one of its checks.
-std::runtime_error thermo_failure(const HydroState& s,
-                                  const FaceVectors& faces, Index c) {
+NumericalFailure thermo_failure(const HydroState& s,
+                                const FaceVectors& faces, Index c) {
   const double volume = cell_volume(s.mesh, c, faces);
   if (!(volume > 0.0)) {
-    return std::runtime_error("cell " + std::to_string(c) + " has non-positive volume " +
-                              std::to_string(volume));
+    return NumericalFailure("cell " + std::to_string(c) + " has non-positive volume " +
+                            std::to_string(volume));
   }
   const Vec3 v = cell_velocity(s, c);
   const double eps = s.total_energy[c] - 0.5 * dot(v, v);
-  return std::runtime_error("cell " + std::to_string(c) + " has negative internal energy " +
-                            std::to_string(eps));
+  return NumericalFailure("cell " + std::to_string(c) + " has negative internal energy " +
+                          std::to_string(eps));
 }
 
 // Component of x tangent to the (orthonormal) wall normals of the basis.
@@ -464,8 +464,8 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
     }
     if (max_step <= kStepRoundoff * speed) return V;
   }
-  throw std::runtime_error("nodal solver: Newton did not converge in " +
-                           std::to_string(kMaxNewtonIterations) + " iterations");
+  throw NumericalFailure("nodal solver: Newton did not converge in " +
+                         std::to_string(kMaxNewtonIterations) + " iterations");
 }
 
 FaceCornerValues nodal_pressures(const HydroState& s,

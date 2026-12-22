@@ -124,8 +124,9 @@ struct Ale {
   int remap_order = 2;
 };
 
-// Regridding of a forest mesh in Lagrange mode (amr::regrid, paper Sec. 5):
-// every `stride` steps, after the step, each cell is flagged by one of:
+// Regridding of a forest mesh (amr::regrid, paper Sec. 5): every `stride`
+// steps, after the step (in Euler mode, after its remap), each cell is
+// flagged by one of:
 //   - static regions (Task 37): towards its target level, one level per
 //     regrid (refined below it, coarsened above it when its whole family
 //     is). A cell's target is the highest level of the regions active at

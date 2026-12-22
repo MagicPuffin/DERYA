@@ -904,3 +904,67 @@ the gate's size (L1 7.13e-3 against 7.16e-3, at most 620 of 1600 cells),
 energy spike on a refined slab. `benchmark.py`: every reference dump identical, both
 producers (8 structured, 7 forest), so the line-source spike changed no
 one-layer deck.
+
+## Task 39 — indirect Euler-AMR (2026-12-22)
+
+The driver change is small: in Euler mode the regrid follows the step's
+remap, and the regridded mesh becomes the one every later step remaps back
+to, with its stencils rebuilt. The gate's Euler items pass
+(`vv_catalog.md`, "Euler-AMR against the v0.4 gate"). Choices in
+`decisions.md`, "AMR" (Indirect Euler-AMR) and "Numerical failure policy".
+Found on the way:
+
+**Alg. 2 moves Euler nodes by an ulp.** A node placed by the forest's
+lattice formula (`Forest::mesh`) is not always its coarse cell's corner
+mean to the last bit: 1e-16 at x = 0.515 on Sod-AMR, in 3 of 21 regrids.
+Each runs a preprocessing remap of round-off volumes, conservative and
+harmless. Left as is: snapping would need a tolerance in the regrid, and
+placing the forest's nodes by corner means would change every forest dump.
+
+**Woodward-Colella dies in Euler mode, AMR or not.** At the gate's settings
+(order-2 hydro and remap) every Euler run stopped at the collision of the
+two blast waves: uniform 125 at step 409 (t = 0.0258), uniform 500 x 4 x 4
+at t = 0.0274, Euler-AMR at 0.0274 with either criterion. A trace of the
+failing cell (125, cell 85, x = 0.684) between step and remap:
+
+| step | after | density | internal energy |
+|---|---|---|---|
+| 407 | step | 1.00917 | 0.01769 |
+| 407 | remap | 1.00918 | 0.01792 |
+| 408 | step | 1.01749 | 0.00471 |
+| 408 | remap | 1.01751 | 0.00541 |
+| 409 | predictor | | < 0 (thrown) |
+
+Its neighbors move at +3.7 (left) and -1.8 (right). It is the last cold cell
+between the fronts, and the step compresses it while taking its internal
+energy away. The remap adds a little. Hydro order 1 survives (the first-order
+nodal solve produces entropy), and so do remap order 1 and 250 x 2 x 2. CFL
+0.1 fails the same way, and Lagrange mode at 125 passes. Luca chose to redo
+a failed second-order step at first order. Each Euler run then needs
+exactly one such step. The policy as built saves only what a step changes
+(nodes, velocities, total energies), and its dump is identical to a
+first try that copied the whole state. It also checks the retry's result
+at once: a step's result is otherwise first checked by the next step's
+timestep controller, outside the retry. Sod at CFL 6 showed it: the run
+went on with the retry's negative energy and died one step later with a
+stale message. A first version retried any `std::runtime_error`, and
+ctest's pressure-law test caught it: Kidder's pressure law past t_focus
+(a deck error) was retried at first order, which reads the law only at t^n,
+and the run went one step further. The step's numerical failures are now
+their own type, `NumericalFailure`, and only those are retried.
+
+**The transverse velocity starts in the first step after a regrid** (gate
+item 6, open for Task 41). A trace of max |v_y|, |v_z| after each step,
+remap and regrid on Sod Euler-AMR: 2.1e-15 after the regrid at step 30,
+7.6e-5 after step 31's hydro step, then decaying (4e-9 by step 89), then
+1.4e-4 after step 91, right after the regrid at step 90. Task 38's Lagrange
+trace found the same jump at step 191, also the first step after a regrid,
+which went unnoticed then. `previous_velocity` (the interpolated V_p of new
+nodes) is only read at pressure faces, which Sod has none of, so it is not
+the cause. The next thing to check is the near-rest switch of SP-V (1e-2 of
+the neighbors' largest |V|) in the newly refined cells of mirror pairs.
+
+**Numbers:** ctest 191 green, 2 new cases (Sod Euler-AMR at half size,
+the failure policy) and an Euler-AMR deck in the thread-count test.
+Gate runs at one thread, 3-4 jobs, loaded machine: Sedov Euler-AMR 3880 s,
+Woodward-Colella Euler-AMR 112 s, Sod Euler-AMR 22 s.

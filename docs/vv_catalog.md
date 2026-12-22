@@ -802,6 +802,66 @@ measurements.
   tree per cross-section, levels 0, 1 and 2 side by side). Open for Task
   41 (`NOTES.md`, "Task 38").
 
+## Euler-AMR against the v0.4 gate (Task 39)
+
+The gate's Euler-AMR items (`roadmap.md`, "v0.4 gate", items 1-4), by
+`python3 scripts/amr_gate.py --modes euler`: the decks of the Lagrange-AMR
+section above with `ale.mode` `"euler"` (remap order 2 every step; the
+regrid follows the step's remap and the regridded mesh becomes the one
+remapped back to, `decisions.md`, "AMR"). Bounds fixed in Task 31; **all
+gated items pass.** Run at one thread per job, 3-4 jobs at once, on a loaded
+machine: the times are not measurements.
+
+| Problem | Run | L1 density | against | cells after a regrid, at most | steps | regrids |
+|---|---|---|---|---|---|---|
+| Sod (base 50 x 1 x 1) | uniform 200 x 4 x 4, Lagrange | 3.528e-3 | | 3200 | 427 | |
+| | uniform 200 x 4 x 4, Euler | 3.710e-3 | 1.052x Lagrange (Fig. 19) | 3200 | 214 | |
+| | **Euler-AMR, Ao2** | 4.086e-3 | **1.101x** uniform Euler (≤ 1.2) | **855** (≤ 1600) | 212 | 21 |
+| | Euler-AMR, Ao2, no striding | 3.890e-3 | 1.048x | 848 | 214 | 125 |
+| | Euler-AMR, Adiff, T = 0.05 | 3.630e-3 | 0.978x | 1093 | 210 | 20 |
+| Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1, Euler | 2.516e-1 | | 125 | 576 | |
+| | **Euler-AMR, Ao2** | 9.939e-2 | **0.395x** (< 1) | 1441 | 2268 | 221 |
+| | Euler-AMR, Adiff, T = 0.05 | 9.215e-2 | 0.366x | 2407 | 2281 | 226 |
+| Sedov (base 30 x 30 x 1), reported | v0.3 uniform 120, Lagrange | 1.896e-2 | | 14400 | 5233 | |
+| | Euler-AMR, Ao2 | 1.086e-1 | 5.73x | 32575 | 4868 | 447 |
+
+- *Conservation* (item 1): across every regrid of every Euler-AMR run, mass,
+  momentum and total energy change by at most 7.9e-15 relative, the mesh
+  volume by 8.0e-15. No coarsening refused, no regrid held: the Euler mesh
+  is regular, so the guard never acts. The preprocessing moves nodes only
+  by an ulp (Alg. 2's corner means against the forest's lattice formula;
+  3 preprocessing remaps on Sod-AMR, 6 on Sedov).
+- *Woodward-Colella* needs the numerical failure policy (`decisions.md`):
+  at the blast waves' collision one second-order step in each run (uniform
+  125 at t = 0.0258, Euler-AMR at 0.0274) is redone at first order. Without
+  it all three runs stop there, and so does the uniform 500 x 4 x 4 in
+  Euler mode. Euler-AMR's L1 is 10.9x Lagrange-AMR's (9.109e-3), the
+  paper's "much higher". Euler-AMR takes 2268 steps against Lagrange-AMR's
+  7317: the Euler cells do not shrink in the shocked shells.
+- *Sedov Euler-AMR* (reported, not gated): shock radius (densest cell)
+  0.9906, L1 5.7x the uniform Lagrangian 120's. The Euler mesh smears the
+  thin shell, as the paper's lmax = 2 Euler-AMR does (Fig. 29). Diagonal
+  symmetry to 2.1e-6, radial-bin spread 0.53 (Lagrange-AMR: 0.74). The mesh
+  grows with the blast: 1523 cells at t = 0.01, 9188 at 0.21, 22117 at 0.58,
+  32575 at t = 1.
+- *The stride*: no striding gives Sod 5% *less* L1 than every 10 steps,
+  where Lagrange-AMR had 4.7% more. Not traced. A likely reason: Task 38
+  put Lagrange's loss down to each regrid's preprocessing remap, and on the
+  Euler mesh there is none to speak of (its nodes sit on their lattice
+  points), so more frequent regrids just follow the fronts more closely.
+- *The paper's RMS metric* (Fig. 20): 1.09% for Sod Euler-AMR, 1.05% for
+  the uniform Euler run, against the paper's ~4.9% Euler-AMR plateau (the
+  same uncertain normalization as in the Lagrange section).
+- **Thin slab (item 6, gated in Task 41): not at round-off**, as in
+  Lagrange-AMR but larger. The z layers of a column differ by up to 3.3e-5
+  in density on Sod, 2.5e-4 on Woodward-Colella, 3.0e-4 on Sedov; |v_z| up
+  to 3.7e-5. On Sod-AMR the transverse velocity jumps from 2e-15 to 7.6e-5
+  in the first step after the regrid at step 30, and again after the one
+  at step 90, then decays. Each time it is the hydro step, not the remap
+  or the regrid (`NOTES.md`, "Task 39"). The paper reports a loss of 1D in
+  its Euler-AMR Sod too (Fig. 22), which it puts down to its least squares
+  near boundaries.
+
 ## Methodology (run alongside every test, not a test itself)
 - **Grid Convergence Index / Richardson extrapolation** (Roache) — run every
   test at ≥3 resolutions, assert observed order matches formal order, not
