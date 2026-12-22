@@ -157,13 +157,20 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   mode, the flow 1D to round-off (see
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - Refinement and coarsening (Task 37): `"amr"` regrids a forest deck in
-  Lagrange mode every few steps, with static regions by time for now (the
-  paper's criteria are Task 38). It covers the paper's node placement and
+  Lagrange mode every few steps, by static regions or by the paper's
+  criteria (Task 38, below). It covers the paper's node placement and
   volume-conserving preprocessing (Sec. 5.1, Algs. 1-2) and the AMR remap
   (Sec. 5.2, first or second order). A coarsening that would tangle is
   refused and logged. Every new cell has the volume of what it replaced,
   mass, momentum and total energy are conserved to round-off, and a refine
   then coarsen gives back the mesh and the state (see
+  [docs/vv_catalog.md](docs/vv_catalog.md))
+- AMR criteria and Lagrange-AMR (Task 38): `"amr": {"criterion": ...}`
+  refines and coarsens by the paper's Ao2 or Adiff (Sec. 5.3), with a
+  buffer of refined cells, after adapting the mesh to the initial state.
+  The v0.4 gate's Lagrange-AMR decks are in `decks/amr/` (Sod,
+  Woodward-Colella, Sedov), checked by `python3 scripts/amr_gate.py`
+  against their uniform comparators (see
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme

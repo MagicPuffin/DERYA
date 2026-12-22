@@ -46,7 +46,7 @@ mesh::Mesh initial_mesh(const io::Deck& deck);
 // (io::radial_profile_at; throws std::runtime_error outside the table).
 // eps = P / ((gamma - 1) rho), except in the cells of the deck's energy
 // spike (io::EnergySpike), whose eps holds the spike's energy. Throws
-// std::runtime_error if no cell has a node at the spike's point.
+// std::runtime_error if no cell has a node on the spike's line.
 lagrangian::HydroState initial_state(const io::Deck& deck);
 
 // The deck's energy source (empty for none).
@@ -64,14 +64,22 @@ struct RunResult {
   long remap_unbounded_cells = 0;
   // AMR (io::Amr), summed over the run (amr::RegridStats): regrids that
   // changed the mesh, cells refined, families coarsened, coarsenings refused
-  // (tangled), refined cells remapped at first order, and the
-  // preprocessing's remaps.
+  // (tangled), regrids held off non-star cells (amr::RegridStats::held),
+  // refined cells remapped at first order, and the preprocessing's remaps.
   long regrids = 0;
   long amr_refined = 0;
   long amr_coarsened = 0;
   long amr_refused = 0;
+  long amr_held = 0;
   long amr_first_order = 0;
   long amr_ale_substeps = 0;
+  // The most cells after any regrid (the initial mesh's not counted), and
+  // the largest relative changes a regrid made to the total mass, momentum
+  // (each component, against sum m |V|) and total energy, and to the mesh
+  // volume (the v0.4 gate's item 1).
+  long amr_max_cells = 0;
+  double amr_conservation = 0.0;
+  double amr_volume_change = 0.0;
 };
 
 // Cells and nodes to trace through a run (hydro_run --probe, --probe-node).
@@ -97,8 +105,10 @@ struct Probes {
 // given the previous step's V_p for its limiter), in Euler mode (io::Ale)
 // followed by the remap back to the initial mesh, the last step cut to land
 // on t_end; with AMR (io::Amr), every stride-th step but one ending on t_end
-// followed by a regrid (amr::regrid) towards the regions' levels at the
-// step's end, a line to log for each regrid that refused a coarsening; likewise a step cut to land on each of deck.dumps' times, where
+// followed by a regrid (amr::regrid) by the deck's flags at the step's end
+// (towards the regions' levels, or by its criterion: amr::indicator and
+// amr::flags), a line to log for each regrid that refused a coarsening, and
+// the cell count on each progress line; likewise a step cut to land on each of deck.dumps' times, where
 // the state is written to that dump's path (io::write_dump) and a line to
 // log. The growth limit on dt applies to the stable dt, so a cut step does
 // not slow the next. Writes a progress line every deck.log_every steps and a

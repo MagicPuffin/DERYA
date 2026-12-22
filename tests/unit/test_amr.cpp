@@ -382,3 +382,97 @@ TEST_CASE("amr: bad arguments throw", "[amr]") {
   CHECK_THROWS_AS(regrid(s.forest, s.topology, kBox, s.state, wrong, flag, kClosedBox, 2),
                   std::invalid_argument);
 }
+
+// Task 38: a cell refined in the same regrid as its finer neighbor. The
+// neighbor's new children put nodes at quarter points of the cell's side,
+// off its own refinement lattice; their parent places them.
+TEST_CASE("amr: a cell and its finer neighbor refined in one regrid", "[amr]") {
+  for (const int order : {1, 2}) {
+    Setup s = make_setup(three_levels, uniform_state);
+    const double volume = total_volume(s.state.mesh);
+    const Index cells = s.state.mesh.num_cells();
+    std::vector<int> flag(s.topology.cell_level.size(), 0);
+    long flagged = 0;
+    for (std::size_t c = 0; c < flag.size(); ++c) {
+      if (s.topology.cell_level[c] < 2) {
+        flag[c] = 1;
+        ++flagged;
+      }
+    }
+    std::vector<Vec3> v;
+    const RegridStats stats = regrid(s.forest, s.topology, kBox, s.state, v, flag, kClosedBox, order);
+    CHECK(stats.refined == flagged);
+    CHECK(s.state.mesh.num_cells() == cells + 7 * flagged);
+    CHECK_THAT(total_volume(s.state.mesh), WithinRel(volume, 1e-14));
+    const auto faces = cell_face_vectors(s.state.mesh);
+    for (Index c = 0; c < s.state.mesh.num_cells(); ++c) {
+      CHECK_THAT(s.state.mass[c] / cell_volume(s.state.mesh, c, faces), WithinRel(1.3, 1e-13));
+    }
+  }
+}
+
+namespace {
+
+// One tree refined once, its center node pushed along the diagonal by
+// `shift` (of the tree's edge) in each direction: the child it is pushed
+// into becomes a dart, as a Lagrangian flow can leave cells (Sedov's center),
+// not star-shaped about its centroid, with positive volumes.
+Mesh dented(Forest& forest, ForestMesh& topology, const StructuredMeshSpec& box, double shift) {
+  topology = forest.mesh(box);
+  Mesh m = std::move(topology.mesh);
+  topology.mesh = Mesh{};
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    if (m.node_x[p] == 0.5 && m.node_y[p] == 0.5 && m.node_z[p] == 0.5) {
+      m.node_x[p] += shift;
+      m.node_y[p] += shift;
+      m.node_z[p] += shift;
+    }
+  }
+  return m;
+}
+
+}  // namespace
+
+// Task 38: a cell the flow has left non-star. A regrid that would move one
+// of its nodes (here Alg. 2, coarsening its family) is held: the flags
+// around it dropped, nothing changed. A regrid elsewhere that leaves it as
+// it was does not check it.
+TEST_CASE("amr: a regrid is held off a non-star cell, which it otherwise leaves alone", "[amr]") {
+  const StructuredMeshSpec unit{1, 1, 1, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0};
+  Forest forest(1, 1, 1);
+  forest.refine_tree(0, 1);
+  ForestMesh topology;
+  HydroState s = uniform_state(dented(forest, topology, unit, 0.35));
+  const auto x = positions(s.mesh);
+  const auto faces = cell_face_vectors(s.mesh);
+  int non_star = 0;
+  for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+    REQUIRE(cell_volume(s.mesh, c, faces) > 0.0);
+    non_star += !cell_is_valid(s.mesh, x, c);
+  }
+  REQUIRE(non_star > 0);
+  const HydroState before = s;
+  std::vector<Vec3> v;
+  RegridStats stats = regrid(forest, topology, unit, s, v, std::vector<int>(8, -1), kClosedBox, 2);
+  CHECK(stats.held >= 1);
+  CHECK(stats.coarsened == 0);
+  CHECK(forest.num_leaves() == 8);
+  CHECK(s.mass == before.mass);
+  CHECK(s.mesh.node_x == before.mesh.node_x);
+
+  // Two trees, the first refined and dented as above, the second refined
+  // now: the dented children keep their nodes and positions, unchecked.
+  const StructuredMeshSpec pair{2, 1, 1, 0.0, 2.0, 0.0, 1.0, 0.0, 1.0};
+  Forest two(2, 1, 1);
+  two.refine_tree(two.tree_at(0, 0, 0), 1);
+  HydroState t = uniform_state(dented(two, topology, pair, 0.35));
+  std::vector<int> flag(topology.cell_level.size(), 0);
+  for (std::size_t c = 0; c < flag.size(); ++c) flag[c] = topology.cell_level[c] == 0 ? 1 : 0;
+  const double volume = total_volume(t.mesh);
+  stats = regrid(two, topology, pair, t, v, flag, kClosedBox, 2);
+  CHECK(stats.refined == 1);
+  CHECK(stats.held == 0);
+  CHECK(stats.moved_nodes == 0);
+  CHECK(t.mesh.num_cells() == 16);
+  CHECK_THAT(total_volume(t.mesh), WithinRel(volume, 1e-14));
+}

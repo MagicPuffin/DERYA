@@ -12,6 +12,7 @@ add_executable(unit_tests
   test_hanging.cpp
   test_remap.cpp
   test_amr.cpp
+  test_criteria.cpp
 )
 target_link_libraries(unit_tests PRIVATE Catch2::Catch2WithMain nlohmann_json::nlohmann_json eos mesh forest bc hydro sync timestep remap amr io app)
 target_compile_definitions(unit_tests PRIVATE

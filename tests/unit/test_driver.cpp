@@ -669,14 +669,64 @@ TEST_CASE("parse_deck: the amr block", "[io]") {
   bad["amr"]["regions"] = json::array();
   check_rejected(bad, "amr.regions: expected a non-empty array of boxes");
   bad = j;
-  bad["amr"]["criterion"] = "ao2";
-  check_rejected(bad, "amr.criterion: unknown key");
+  bad["amr"]["criterion"] = {{"type", "ao2"}, {"threshold", 0.02}, {"max_level", 2}};
+  check_rejected(bad, "amr: needs exactly one of \"regions\" and \"criterion\"");
+  bad["amr"].erase("regions");
+  bad["amr"].erase("criterion");
+  check_rejected(bad, "amr: needs exactly one of \"regions\" and \"criterion\"");
   bad = j;
   bad["mesh"]["producer"] = "structured";
   check_rejected(bad, "amr: needs mesh.producer \"forest\"");
   bad = j;
   bad["ale"] = {{"mode", "euler"}};
   check_rejected(bad, "amr: needs ale.mode \"lagrange\"");
+}
+
+TEST_CASE("parse_deck: the amr criterion", "[io]") {
+  using hydro::io::AmrCriterionType;
+  json j = small_deck();
+  j["mesh"]["producer"] = "forest";
+  j["amr"] = json::parse(
+      R"({"criterion": {"type": "ao2", "threshold": 0.02, "max_level": 2}})");
+  const Deck d = parse_deck(j.dump());
+  REQUIRE(d.amr.has_value());
+  CHECK(d.amr->regions.empty());
+  REQUIRE(d.amr->criterion.has_value());
+  CHECK(d.amr->criterion->type == AmrCriterionType::Ao2);
+  CHECK(d.amr->criterion->threshold == 0.02);
+  CHECK(d.amr->criterion->coarsen_ratio == 0.2);
+  CHECK(d.amr->criterion->max_level == 2);
+  CHECK(d.amr->criterion->buffer == 1);
+  j["amr"]["criterion"] = json::parse(R"({"type": "adiff", "threshold": 0.05, "max_level": 3,
+                                          "coarsen_ratio": 0.25, "buffer": 0})");
+  const Deck e = parse_deck(j.dump());
+  CHECK(e.amr->criterion->type == AmrCriterionType::Adiff);
+  CHECK(e.amr->criterion->threshold == 0.05);
+  CHECK(e.amr->criterion->coarsen_ratio == 0.25);
+  CHECK(e.amr->criterion->max_level == 3);
+  CHECK(e.amr->criterion->buffer == 0);
+
+  json bad = j;
+  bad["amr"]["criterion"]["type"] = "richardson";
+  check_rejected(bad, "amr.criterion.type: expected \"adiff\" or \"ao2\"");
+  bad = j;
+  bad["amr"]["criterion"]["threshold"] = 0;
+  check_rejected(bad, "amr.criterion.threshold: must be > 0");
+  bad = j;
+  bad["amr"]["criterion"].erase("threshold");
+  check_rejected(bad, "amr.criterion.threshold: missing");
+  bad = j;
+  bad["amr"]["criterion"]["coarsen_ratio"] = 1.0;
+  check_rejected(bad, "amr.criterion.coarsen_ratio: must be in [0, 1)");
+  bad = j;
+  bad["amr"]["criterion"]["max_level"] = 0;
+  check_rejected(bad, "amr.criterion.max_level: must be in [1, 18]");
+  bad = j;
+  bad["amr"]["criterion"]["buffer"] = -1;
+  check_rejected(bad, "amr.criterion.buffer: must be >= 0");
+  bad = j;
+  bad["amr"]["criterion"]["eps_T"] = 0.2;
+  check_rejected(bad, "amr.criterion.eps_T: unknown key");
 }
 
 // Task 37: static regions refine a uniform state at rest, then let it
@@ -1205,7 +1255,7 @@ TEST_CASE("parse_deck: the energy spike", "[io]") {
   check_rejected(j, "initial.taylor_green: excludes background, regions and energy_spike");
 }
 
-TEST_CASE("initial_state: the energy spike goes into the cells at its point", "[app]") {
+TEST_CASE("initial_state: the energy spike goes into the cells on its line", "[app]") {
   using hydro::eos::IdealGasEOS;
   const double cell_mass = 2.0 * 0.25 * 0.25 * 0.25;  // rho = 2, cubic cells of 0.25
   const double eps_background = 1e-6 / (0.4 * 2.0);
@@ -1243,11 +1293,34 @@ TEST_CASE("initial_state: the energy spike goes into the cells at its point", "[
     CHECK_THAT(t.total_energy[c], WithinRel(eps, 1e-14));
   }
 
-  // At a point no node is at.
+  // A line source along z: on a forest whose corner tree is refined once
+  // (two z layers there), its two children on the z axis, one per layer,
+  // alike, whatever at[2].
+  j = spike_deck();
+  j["mesh"]["producer"] = "forest";
+  j["mesh"]["refine"] = {{{"min", {0, 0, 0}}, {"max", {0.25, 0.25, 0.25}}, {"level", 1}}};
+  j["initial"]["energy_spike"]["at"] = {0, 0, 0.2};
+  const HydroState u = hydro::app::initial_state(parse_deck(j.dump()));
+  const double child_mass = cell_mass / 8.0;
+  int on_axis = 0;
+  for (Index c = 0; c < u.mesh.num_cells(); ++c) {
+    INFO("cell " << c);
+    const auto nodes = u.mesh.cell_nodes_of(c);
+    const bool axis = std::any_of(nodes.begin(), nodes.end(), [&](Index p) {
+      return u.mesh.node_x[p] == 0.0 && u.mesh.node_y[p] == 0.0;
+    });
+    on_axis += axis;
+    if (axis) CHECK_THAT(u.total_energy[c], WithinRel(0.125 / (2 * child_mass), 1e-14));
+  }
+  CHECK(on_axis == 2);
+  CHECK_THAT(total(u), WithinRel(0.125 + 15 * cell_mass * eps_background +
+                                     6 * child_mass * eps_background, 1e-12));
+
+  // On a line no node is on.
   j = spike_deck();
   j["initial"]["energy_spike"]["at"] = {0.1, 0, 0};
   CHECK_THROWS_WITH(hydro::app::initial_state(parse_deck(j.dump())),
-                    ContainsSubstring("no cell has a node at the energy spike's point"));
+                    ContainsSubstring("no cell has a node on the energy spike's line"));
 }
 
 TEST_CASE("thin_slab_warnings: a thin extrusion warns, cubic cells do not", "[io]") {
@@ -1525,6 +1598,13 @@ TEST_CASE("hydro_run: the same dump at 1, 2 and 4 threads", "[app][integration]"
     deck["amr"] = json::parse(R"({"stride": 5, "regions": [
         {"min": [0.4, -1, -1], "max": [0.6, 1, 1], "level": 1, "until": 0.03}]})");
     check_same(run_threads("sod_amr", deck));
+  }
+  SECTION("Sod-AMR by the Ao2 criterion, order 2") {
+    // Task 38: the criterion (least-squares and Green gradients) and the
+    // initial adaptation.
+    json deck = read_deck_json("amr/sod_amr");
+    deck["time"]["t_end"] = 0.03;
+    check_same(run_threads("sod_ao2", deck));
   }
   SECTION("a failing run names the same cell") {
     // Sod at cfl 3 tangles in step 2: structured cell 50, and its copies 150,
@@ -2671,6 +2751,65 @@ TEST_CASE("hydro_run: Sod in Euler mode against the Lagrangian run (paper Fig. 1
   CHECK(l1_euler[1] < 0.5 * l1_euler[0]);
   CHECK(l1_euler[1] < 0.0076);
   CHECK(l1_euler[0] < 0.016);
+}
+
+TEST_CASE("hydro_run: Sod-AMR by Ao2 against the uniform finest mesh", "[app][integration]") {
+  // Task 38: the gate's Sod-AMR (decks/amr/sod_amr.json: Ao2 at T = 0.02,
+  // eps_T = 1/5, a 1-cell buffer, stride 10, lmax 2) at half its base, 25 x
+  // 1 x 1 cubic cells on [0, 1] x [0, 0.04]^2, against the uniform 100 x 4 x 4
+  // at order 2, with the gate's bounds: L1 at most 1.2x the uniform run's,
+  // at most 50% of its cells after every regrid, conservation to 1e-12.
+  // Measured: L1 7.13e-3 against 7.16e-3 (1.00x), at most 620 of 1600 cells.
+  json amr = read_deck_json("amr/sod_amr");
+  amr["mesh"]["cells"] = {25, 1, 1};
+  amr["mesh"]["max"] = {1.0, 0.04, 0.04};
+  for (json& r : amr["initial"]["regions"]) r["max"] = {0.5, 0.04, 0.04};
+  amr["output"] = {{"log_every", 0}};
+  json uniform = amr;
+  uniform.erase("amr");
+  uniform["mesh"]["cells"] = {100, 4, 4};
+  const json oracle = read_oracle("sod");
+  const auto rho_ex = oracle["density"].get<std::vector<double>>();
+  const auto l1 = [&](const HydroState& s) {
+    const Columns cols = slab_columns(s);
+    CHECK(cols.transverse < 1e-12);
+    CHECK(cols.spread < 1e-12);
+    const auto faces = hydro::lagrangian::cell_face_vectors(s.mesh);
+    const auto thermo = hydro::lagrangian::cell_thermo(s, faces, hydro::eos::IdealGasEOS(1.4));
+    const auto xc = hydro::lagrangian::cell_centers(s.mesh);
+    double e = 0.0;
+    for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+      e += std::abs(thermo.density[c] - exact_at(oracle, rho_ex, xc[c][0])) *
+           hydro::lagrangian::cell_volume(s.mesh, c, faces) / (0.04 * 0.04);
+    }
+    return e;
+  };
+  std::ostringstream log;
+  const auto r = hydro::app::run(parse_deck(amr.dump()), log);
+  const auto u = hydro::app::run(parse_deck(uniform.dump()), log);
+  const double l1_amr = l1(r.state), l1_uniform = l1(u.state);
+  INFO("L1 AMR " << l1_amr << ", uniform " << l1_uniform << "; at most " << r.amr_max_cells
+                 << " cells");
+  CHECK(r.regrids > 10);
+  CHECK(r.amr_refused == 0);
+  CHECK(r.amr_conservation < 1e-12);
+  CHECK(r.amr_volume_change < 1e-12);
+  CHECK(r.amr_max_cells <= 800);
+  CHECK(l1_amr <= 1.2 * l1_uniform);
+
+  // The initial adaptation: at t = 0 the cells at the contact reach level 2
+  // (1/4 of the base cell), those far from it stay at level 0 (volumes to
+  // 1e-3: one step of 1e-6 has moved the nodes).
+  amr["time"]["t_end"] = 1e-6;
+  const auto start = hydro::app::run(parse_deck(amr.dump()), log);
+  const auto faces = hydro::lagrangian::cell_face_vectors(start.state.mesh);
+  const auto xc = hydro::lagrangian::cell_centers(start.state.mesh);
+  for (Index c = 0; c < start.state.mesh.num_cells(); ++c) {
+    const double v = hydro::lagrangian::cell_volume(start.state.mesh, c, faces);
+    INFO("cell at x = " << xc[c][0]);
+    if (std::abs(xc[c][0] - 0.5) < 0.01) CHECK_THAT(v, WithinRel(std::pow(0.01, 3), 1e-3));
+    if (std::abs(xc[c][0] - 0.5) > 0.2) CHECK_THAT(v, WithinRel(std::pow(0.04, 3), 1e-3));
+  }
 }
 
 TEST_CASE("hydro_run: Sod with static AMR regions conserves and stays 1D", "[app][integration]") {

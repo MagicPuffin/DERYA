@@ -1,0 +1,24 @@
+{
+  "mesh": {
+    "producer": "forest",
+    "cells": [125, 1, 1],
+    "min": [0.0, 0.0, 0.0],
+    "max": [1.0, 0.008, 0.008]
+  },
+  "eos": {"type": "ideal_gas", "gamma": 1.4},
+  "boundaries": {
+    "x_min": "symmetry", "x_max": "symmetry",
+    "y_min": "symmetry", "y_max": "symmetry",
+    "z_min": "symmetry", "z_max": "symmetry"
+  },
+  "initial": {
+    "background": {"density": 1.0, "pressure": 0.01},
+    "regions": [
+      {"min": [0.0, 0.0, 0.0], "max": [0.1, 0.008, 0.008], "density": 1.0, "pressure": 1000.0},
+      {"min": [0.9, 0.0, 0.0], "max": [1.0, 0.008, 0.008], "density": 1.0, "pressure": 100.0}
+    ]
+  },
+  "time": {"t_end": 0.038},
+  "scheme": {"order": 2},
+  "output": {"path": "woodward_colella_125_final.json", "log_every": 500}
+}

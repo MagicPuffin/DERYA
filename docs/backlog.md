@@ -1611,7 +1611,7 @@ Tasks:
   (flags by region and time). Tests: mesh volume unchanged by a refine
   and by a coarsen, to round-off; refine then coarsen gives back a
   uniform state; conservation; a refused coarsening logged
-- **Task 38 — AMR criteria and Lagrange-AMR**: Ao2 and Adiff (Sec.
+- **Task 38 — AMR criteria and Lagrange-AMR** — ✅ DONE (below): Ao2 and Adiff (Sec.
   5.3), eps_T = 1/5, the 1-cell buffer, the stride; Sod-AMR,
   Woodward-Colella-AMR and Sedov-AMR in Lagrange mode against the gate;
   the stride-10 check against no striding
@@ -1926,3 +1926,42 @@ triangle and a pentagon.
       391 checks). With p4est's order on Sod, Noh and Kidder the dumps
       differ by at most 4e-13 relative, with the same step counts
       (`NOTES.md`)
+
+## Task 38 — AMR criteria and Lagrange-AMR — ✅ DONE
+Files: `src/amr/{criteria.hpp,criteria.cpp}` (new), `src/amr/{amr.hpp,amr.cpp,CMakeLists.txt}`,
+`src/remap/remap.{hpp,cpp}`, `src/io/deck.{hpp,cpp}`, `src/app/driver.{hpp,cpp}`,
+`decks/amr/` (new: `sod_amr`, `sod_200`, `woodward_colella_{amr,500,125}`,
+`sedov_amr`), `scripts/amr_gate.py` (new), `tests/unit/test_criteria.cpp`
+(new), `tests/unit/{test_amr,test_remap,test_driver}.cpp`,
+`tests/unit/CMakeLists.txt`, `docs/{decisions,deck_format,NOTES,vv_catalog,roadmap,backlog}.md`,
+`README.md`. Every reference dump unchanged (`benchmark.py`, both
+producers), the Euler and static-AMR Sod dumps identical to Task 37's build.
+- [x] Criteria (`amr::indicator`): Adiff (Eqs. 29-30) and Ao2 (Eqs. 31-32,
+      the remap's least-squares and the hydro's Green gradients, neither
+      limited), Eq. 31's sign read so that a linear field gives zero (the
+      printed one gives twice the difference: a typo); reference values
+      phi_c for density and pressure, the sound speed for the velocity
+- [x] Flags (`amr::flags`): T, eps_T, Eq. 27's motion condition, a buffer
+      of node neighborhoods, lmax; deck `amr.criterion` (in place of
+      `amr.regions`); an initial adaptation at t = 0 (the open item of
+      "v0.4 setups"): Sod-AMR's L1 2.6x the uniform run's without it
+- [x] Regrid fixes the criterion needed: simultaneous refinement of a cell
+      and its finer neighbor; unmoved faces sweep exactly zero; untouched
+      kept cells not checked, and a regrid held off cells the flow left
+      non-star (Sedov's center). Sedov's spike a line source along z
+- [x] Gate (`scripts/amr_gate.py`), items 1-4 in Lagrange mode, **all
+      pass**: conservation to 6.9e-15 across every regrid; Sod-AMR L1
+      1.035x the uniform 200 x 4 x 4 with at most 757 of 3200 cells;
+      Woodward-Colella's reference spike at 0.7640, AMR L1 0.116x the
+      uniform 125's with at most 1441 cells; Sedov-AMR shock 0.9992, L1
+      0.973x v0.3's uniform 120. The stride check: no striding 4.7% worse on
+      Sod (reported). Adiff at 0.05 reported on all three
+- [x] Tests: 10 new cases (ctest 189 green), the Ao2 deck in the
+      thread-count test
+- **Open, flagged for Task 41:** the AMR runs are not 1D to round-off (gate
+  item 6): |v_z| up to 3e-5, z layers up to 6e-6 apart. Created by a hydro
+  step on the criterion's meshes, not by the regrids (`NOTES.md`, "Task
+  38", with the trace so far)
+- **Not done:** Sedov-AMR's runtime against the uniform 120's 19.5 min
+  (reported in the gate) was not measured on a quiet machine
+

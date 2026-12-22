@@ -47,7 +47,8 @@ CellGeometry cell_geometry(const mesh::Mesh& m);
 // triangulations, the same from either side). Positive when the triangle
 // moves out of the face's owner, which then gains that volume. Over the
 // triangles of a cell's faces (with the neighbor's sign reversed), they sum
-// to the change of the cell's volume, to round-off.
+// to the change of the cell's volume, to round-off. A face none of whose
+// nodes move sweeps exactly zero.
 std::vector<double> swept_volumes(const mesh::Mesh& m, const Positions& to);
 
 // Least-squares gradient of a cell field (one value per cell, at its volume
@@ -64,6 +65,13 @@ std::vector<double> swept_volumes(const mesh::Mesh& m, const Positions& to);
 std::vector<Vec3> least_squares_gradients(const mesh::Mesh& m, const bc::BoundarySet& bcs,
                                           const std::vector<double>& value,
                                           const lagrangian::NodeNeighborhoods& neighborhoods);
+// The same for a vector field (a velocity), one fit per component on one
+// normal matrix: result[c][i][j] = dV_i/dx_j, as lagrangian::cell_gradients.
+// A ghost image's vector is reflected across its walls, as the momentum's in
+// reconstruct.
+std::vector<lagrangian::Mat3> least_squares_gradients(
+    const mesh::Mesh& m, const bc::BoundarySet& bcs, const std::vector<Vec3>& value,
+    const lagrangian::NodeNeighborhoods& neighborhoods);
 
 // The remapped quantities (Sec. 3.4), per cell: mass, momentum m V,
 // internal energy m eps and kinetic energy m |V|^2 / 2.

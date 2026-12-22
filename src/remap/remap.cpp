@@ -636,6 +636,12 @@ std::vector<double> swept_volumes(const mesh::Mesh& m, const Positions& to) {
 #pragma omp parallel for schedule(static)
   for (Index f = 0; f < m.num_faces(); ++f) {
     const mesh::IndexRange fn = m.face_nodes_of(f);
+    // A face none of whose nodes move sweeps nothing: exactly, not the
+    // round-off of the formula's cancellation, which its donor would have to
+    // fit (a cell the flow left non-star, untouched by a regrid).
+    if (std::all_of(fn.begin(), fn.end(), [&](Index p) { return node(m, p) == node(to, p); })) {
+      continue;
+    }
     const Vec3 c0 = face_center(m, m, f);
     const Vec3 c1 = face_center(m, to, f);
     for (Index k = 0; k < fn.size(); ++k) {
@@ -657,6 +663,13 @@ std::vector<Vec3> least_squares_gradients(const mesh::Mesh& m, const bc::Boundar
   std::vector<Vec3> result(g.size());
   for (std::size_t c = 0; c < g.size(); ++c) result[c] = g[c][0];
   return result;
+}
+
+std::vector<lagrangian::Mat3> least_squares_gradients(
+    const mesh::Mesh& m, const bc::BoundarySet& bcs, const std::vector<Vec3>& value,
+    const lagrangian::NodeNeighborhoods& neighborhoods) {
+  const Walls walls = find_walls(m, bcs);
+  return lsq_gradients(m, &walls, cell_geometry(m).centroid, value, 0, neighborhoods);
 }
 
 Reconstruction reconstruct(const lagrangian::HydroState& s, const bc::BoundarySet& bcs, int order,

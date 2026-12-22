@@ -157,6 +157,11 @@ paper's: it reports curves, not bounds.
    threads, from the build without OpenMP, and on 1, 2 and 4 MPI ranks
    (AMR runs included), against the forest reference hashes.
 
+*Progress (Task 38):* items 1-4 in Lagrange mode **pass**
+(`scripts/amr_gate.py`, `vv_catalog.md`, "Lagrange-AMR against the v0.4
+gate"). Item 6 does not hold yet on those runs (|v_z| up to 3e-5), open for
+Task 41 (`NOTES.md`, "Task 38"). Euler-AMR is Task 39, MPI Task 40.
+
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).
 Split in two so no work is thrown away when p4est replaces the

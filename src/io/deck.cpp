@@ -499,11 +499,47 @@ void parse_ale(const json& j, Deck& deck) {
   }
 }
 
-// amr: {"stride": n, "remap_order": 1 or 2, "regions": [{"min", "max",
-// "level", "from", "until"}, ...]}, forest and Lagrange mode only.
+// amr.criterion: {"type": "adiff" or "ao2", "threshold": T, "coarsen_ratio",
+// "max_level", "buffer"}.
+AmrCriterion parse_amr_criterion(const json& j) {
+  const std::string path = "amr.criterion";
+  object(j, path, {"type", "threshold", "coarsen_ratio", "max_level", "buffer"});
+  AmrCriterion c;
+  const std::string type = string(required(j, path, "type"), path + ".type");
+  if (type == "adiff") {
+    c.type = AmrCriterionType::Adiff;
+  } else if (type == "ao2") {
+    c.type = AmrCriterionType::Ao2;
+  } else {
+    fail(path + ".type", "expected \"adiff\" or \"ao2\"");
+  }
+  c.threshold = number(required(j, path, "threshold"), path + ".threshold");
+  if (!(c.threshold > 0.0)) fail(path + ".threshold", "must be > 0");
+  if (j.contains("coarsen_ratio")) {
+    c.coarsen_ratio = number(j.at("coarsen_ratio"), path + ".coarsen_ratio");
+    if (!(c.coarsen_ratio >= 0.0 && c.coarsen_ratio < 1.0)) {
+      fail(path + ".coarsen_ratio", "must be in [0, 1)");
+    }
+  }
+  const long level = integer(required(j, path, "max_level"), path + ".max_level");
+  if (level < 1 || level > kMaxRefineLevel) {
+    fail(path + ".max_level", "must be in [1, " + std::to_string(kMaxRefineLevel) + "]");
+  }
+  c.max_level = static_cast<int>(level);
+  if (j.contains("buffer")) {
+    const long buffer = integer(j.at("buffer"), path + ".buffer");
+    if (buffer < 0) fail(path + ".buffer", "must be >= 0");
+    c.buffer = static_cast<int>(buffer);
+  }
+  return c;
+}
+
+// amr: {"stride": n, "remap_order": 1 or 2, and either "regions": [{"min",
+// "max", "level", "from", "until"}, ...] or "criterion"}, forest and Lagrange
+// mode only.
 void parse_amr(const json& j, Deck& deck) {
   const std::string path = "amr";
-  object(j, path, {"stride", "remap_order", "regions"});
+  object(j, path, {"stride", "remap_order", "regions", "criterion"});
   if (deck.producer != MeshProducer::Forest) fail(path, "needs mesh.producer \"forest\"");
   if (deck.ale.mode != AleMode::Lagrange) {
     fail(path, "needs ale.mode \"lagrange\" (regridding in Euler mode is not done yet)");
@@ -518,7 +554,15 @@ void parse_amr(const json& j, Deck& deck) {
     if (order != 1 && order != 2) fail(path + ".remap_order", "must be 1 or 2");
     amr.remap_order = static_cast<int>(order);
   }
-  const json& regions = required(j, path, "regions");
+  if (j.contains("criterion") == j.contains("regions")) {
+    fail(path, "needs exactly one of \"regions\" and \"criterion\"");
+  }
+  if (j.contains("criterion")) {
+    amr.criterion = parse_amr_criterion(j.at("criterion"));
+    deck.amr = amr;
+    return;
+  }
+  const json& regions = j.at("regions");
   if (!regions.is_array() || regions.empty()) {
     fail(path + ".regions", "expected a non-empty array of boxes");
   }

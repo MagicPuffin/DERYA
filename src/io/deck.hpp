@@ -74,11 +74,13 @@ struct RadialProfile {
 // outside the table's [r.front(), r.back()].
 std::array<double, 3> radial_profile_at(const RadialProfile& profile, double r);
 
-// Point blast (Sedov): energy_per_length times the slab's z thickness
-// (mesh.max[2] - mesh.min[2]) goes, as internal energy, into the cells with a
-// node at `at` (to 1e-12 of the box size), split by mass (so they share one
-// eps), replacing their
-// background internal energy. The rest of the state is the background's and
+// Point blast (Sedov) in x-y, a line source along z: energy_per_length times
+// the slab's z thickness (mesh.max[2] - mesh.min[2]) goes, as internal energy,
+// into the cells with a node on the line through `at` parallel to z (in x-y
+// to 1e-12 of the box size; at[2] is not used), split by mass (so they share
+// one eps), replacing their background internal energy. On a slab one cell
+// thick these are the cells with a node at `at`; on a forest refined in z,
+// every layer's. The rest of the state is the background's and
 // the regions'.
 struct EnergySpike {
   Vec3 at = {0.0, 0.0, 0.0};
@@ -123,13 +125,24 @@ struct Ale {
 };
 
 // Regridding of a forest mesh in Lagrange mode (amr::regrid, paper Sec. 5):
-// every `stride` steps, after the step, each cell is flagged towards its
-// target level, one level per regrid (refined below it, coarsened above it
-// when its whole family is). Static criteria for now (Task 37): a cell's
-// target is the highest level of the regions active at the step's end time
-// t (from <= t < until) whose box [min, max) contains its centroid (the mean
-// of its nodes), else 0. The preprocessing and AMR remaps are of
-// remap_order.
+// every `stride` steps, after the step, each cell is flagged by one of:
+//   - static regions (Task 37): towards its target level, one level per
+//     regrid (refined below it, coarsened above it when its whole family
+//     is). A cell's target is the highest level of the regions active at
+//     the step's end time t (from <= t < until) whose box [min, max)
+//     contains its centroid (the mean of its nodes), else 0;
+//   - a criterion (paper Sec. 5.3, amr::indicator and amr::flags): Adiff or
+//     Ao2 at threshold T, coarsening below coarsen_ratio T, refinement up to
+//     max_level, a buffer of `buffer` cells around the cells asking for it.
+// The preprocessing and AMR remaps are of remap_order.
+enum class AmrCriterionType { Adiff, Ao2 };
+struct AmrCriterion {
+  AmrCriterionType type = AmrCriterionType::Ao2;
+  double threshold = 0.0;
+  double coarsen_ratio = 0.2;
+  int max_level = 0;
+  int buffer = 1;
+};
 struct AmrRegion {
   Vec3 min = {0.0, 0.0, 0.0};
   Vec3 max = {0.0, 0.0, 0.0};
@@ -140,7 +153,9 @@ struct AmrRegion {
 struct Amr {
   long stride = 10;
   int remap_order = 2;
+  // Exactly one of the two is given.
   std::vector<AmrRegion> regions;
+  std::optional<AmrCriterion> criterion;
 };
 
 // A dump at time t, written to path (relative to the current directory).

@@ -24,6 +24,10 @@ using forest::LatticePoint;
 // relative to the bound times the child's volume (as the remap's FCR).
 constexpr double kBoundRoundoff = 1e-12;
 
+// The most node neighborhoods around a non-star cell within which a regrid
+// drops its flags before giving up (regrid).
+constexpr int kMaxHoldRings = 8;
+
 struct LatticeHash {
   std::size_t operator()(const LatticePoint& p) const {
     std::uint64_t h = static_cast<std::uint64_t>(p[0]) * 0x9E3779B97F4A7C15ULL;
@@ -193,6 +197,12 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
     return it == old_node.end() ? Index{-1} : it->second;
   };
   const remap::Positions from = remap::positions(old);
+  // The old cells the flow left non-star, and the node neighborhoods around
+  // which a regrid is held off them (below).
+  std::vector<char> star(old_cells);
+  for (Index c = 0; c < old_cells; ++c) star[c] = cell_is_valid(old, from, c);
+  const lagrangian::NodeNeighborhoods old_neighborhoods = lagrangian::node_neighborhoods(old);
+  std::vector<int> hold_rings(old_cells, 0);
 
   RegridStats stats;
   for (;;) {
@@ -277,12 +287,19 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
       moved_count += moved[p];
     }
 
-    // Guard, on the old mesh: the cells whose nodes moved.
+    // Guard, on the old mesh: the cells whose nodes moved. One the flow left
+    // non-star cannot be swept from (the remap's surrogate prisms), so the
+    // regrid is held around it.
     std::vector<char> refuse(new_cells, 0);
+    std::vector<Index> held;
     Index tangled_by_item3 = -1;
     for (Index c = 0; c < old_cells; ++c) {
       const mesh::IndexRange nodes = old.cell_nodes_of(c);
       if (std::none_of(nodes.begin(), nodes.end(), [&](Index p) { return moved[p] != 0; })) continue;
+      if (!star[c]) {
+        held.push_back(c);
+        continue;
+      }
       if (cell_is_valid(old, to, c)) continue;
       bool blamed = false;
       for (const Index p : nodes) {
@@ -322,13 +339,16 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
       for (const Index p : nm.cell_nodes_of(d)) {
         if (placed[p]) continue;
         LatticeOffset o;
+        bool on_lattice = true;
         for (int k = 0; k < 3; ++k) {
           const std::int64_t delta = nfm.node_lattice[p][k] - origin[k];
-          if (delta % half != 0 || delta < 0 || delta > 2 * half) {
-            throw std::logic_error("regrid: a new node off its parent's lattice");
-          }
+          if (delta % half != 0 || delta < 0 || delta > 2 * half) on_lattice = false;
           o[k] = static_cast<int>(delta / half);
         }
+        // Off c's lattice: a hanging node of d, the corner of a finer new
+        // cell next to it, the child of an old neighbor one level finer than
+        // c refined in the same regrid; that parent's lattice places it.
+        if (!on_lattice) continue;
         set_node(xn, p, corner_mean(corner, o));
         if (has_velocity) vn[p] = corner_mean(corner_v, o);
         placed[p] = 1;
@@ -341,15 +361,57 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
     nm.node_y = xn.y;
     nm.node_z = xn.z;
 
-    // Guard, on the new mesh.
+    // Guard, on the new mesh. A kept cell with the same nodes at the same
+    // positions as before is skipped: the regrid neither sweeps nor remaps
+    // it, and the flow may have made it non-star (a Lagrangian cell near
+    // Sedov's center), which the step allows.
+    auto untouched = [&](Index d) {
+      if (ancestry[d].fate != Fate::Kept) return false;
+      const mesh::IndexRange a = nm.cell_nodes_of(d);
+      const mesh::IndexRange b = old.cell_nodes_of(ancestry[d].old[0]);
+      if (a.size() != b.size()) return false;
+      for (Index k = 0; k < a.size(); ++k) {
+        if (node(xn, a[k]) != node(from, b[k])) return false;
+      }
+      return true;
+    };
     Index tangled_new = -1;
     for (Index d = 0; d < new_cells; ++d) {
-      if (cell_is_valid(nm, xn, d)) continue;
+      if (untouched(d) || cell_is_valid(nm, xn, d)) continue;
       if (ancestry[d].fate == Fate::Coarsened) {
         refuse[d] = 1;
       } else if (tangled_new < 0) {
         tangled_new = d;
       }
+    }
+    if (!held.empty()) {
+      // No flag within 2 node neighborhoods of each such cell, one more
+      // each time it comes back (a balance refining from further out).
+      for (const Index c : held) {
+        const int rings = ++hold_rings[c] + 1;
+        if (rings > kMaxHoldRings) {
+          throw std::runtime_error("regrid: cannot keep the nodes of non-star cell " +
+                                   std::to_string(c) + " in place");
+        }
+        std::vector<Index> ring = {c};
+        std::vector<char> seen(old_cells, 0);
+        seen[c] = 1;
+        for (int r = 0; r <= rings; ++r) {
+          std::vector<Index> next;
+          for (const Index a : ring) {
+            flag[a] = 0;
+            for (const Index b : old_neighborhoods[a]) {
+              if (!seen[b]) {
+                seen[b] = 1;
+                next.push_back(b);
+              }
+            }
+          }
+          ring = std::move(next);
+        }
+      }
+      stats.held += static_cast<long>(held.size());
+      continue;
     }
     const long refused = std::count(refuse.begin(), refuse.end(), char{1});
     if (refused > 0) {
@@ -374,7 +436,7 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
     }
 
     // The preprocessing remap, on the old topology.
-    const lagrangian::NodeNeighborhoods neighborhoods = lagrangian::node_neighborhoods(old);
+    const lagrangian::NodeNeighborhoods& neighborhoods = old_neighborhoods;
     if (moved_count > 0) {
       const remap::RemapStats rs = remap::remap(s, to, bcs, order, neighborhoods);
       stats.ale_substeps += rs.substeps;

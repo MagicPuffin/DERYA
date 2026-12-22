@@ -216,6 +216,31 @@ TEST_CASE("remap: swept volumes sum to each cell's change of volume", "[remap]")
   }
 }
 
+TEST_CASE("remap: a face none of whose nodes move sweeps exactly zero", "[remap]") {
+  // Task 38: one node of the distorted three-level mesh moved. Every face
+  // without it sweeps 0.0, not the round-off of the formula (a regrid's
+  // preprocessing must not ask a cell it leaves alone to donate).
+  const Mesh from = distorted(three_level_mesh(), 1.0);
+  auto to = positions(from);
+  Index moved = -1;
+  for (Index p = 0; p < from.num_nodes() && moved < 0; ++p) {
+    if (!on_box_boundary(from.node_x[p], from.node_y[p], from.node_z[p])) moved = p;
+  }
+  REQUIRE(moved >= 0);
+  to.x[moved] += 0.01;
+  const auto swept = swept_volumes(from, to);
+  for (Index f = 0; f < from.num_faces(); ++f) {
+    const auto fn = from.face_nodes_of(f);
+    const bool touched = std::find(fn.begin(), fn.end(), moved) != fn.end();
+    double total = 0.0;
+    for (Index k = from.face_node_offset[f]; k < from.face_node_offset[f + 1]; ++k) {
+      if (!touched) CHECK(swept[k] == 0.0);
+      total += std::abs(swept[k]);
+    }
+    if (touched) CHECK(total > 0.0);
+  }
+}
+
 TEST_CASE("remap: cell geometry, the volume and the volume centroid", "[remap]") {
   SECTION("the three-level mesh: the Lagrangian volume, and the box's moments") {
     const Mesh m = distorted(three_level_mesh(), 1.0);

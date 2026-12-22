@@ -721,7 +721,7 @@ ctest: "hydro_run: Sod in Euler mode against the Lagrangian run".
 ## Sod with static AMR regions (Task 37)
 
 A check of the regridding machinery (`src/amr/`), not a gate problem:
-the criteria come with Task 38, Sod-AMR against the gate with them.
+Sod-AMR against the gate, by the criteria, is in the next section.
 `decks/sod.json` (100 x 2 x 2) at order 2 with walls at both ends (so
 mass and energy are conserved), regridded every 10 steps towards static
 regions: [0.3, 0.8) to level 1 until t = 0.15, [0.45, 0.6) to level 2
@@ -737,6 +737,70 @@ below 2e-16, each column's cells within 1e-12), the mesh back on 100 columns at
 t = 0.2. The L1 drops because the shock and contact cross finer cells
 for most of the run. ctest: "hydro_run: Sod with static AMR regions
 conserves and stays 1D".
+
+## Lagrange-AMR against the v0.4 gate (Task 38)
+
+The gate's Lagrange-AMR items (`roadmap.md`, "v0.4 gate", items 1-4), by
+`python3 scripts/amr_gate.py` on `decks/amr/`: Ao2 at T = 0.02, eps_T = 1/5,
+a 1-cell buffer, regridding every 10 steps, lmax 2, order-2 hydro (SP-V)
+and remap, the mesh first adapted to the initial state (`decisions.md`,
+"AMR criteria"). Bounds fixed in Task 31; **all gated items pass.** Run at
+one thread per job, 4 jobs at once, on a loaded machine: the times are not
+measurements.
+
+| Problem | Run | L1 density | against | cells after a regrid, at most | steps | regrids |
+|---|---|---|---|---|---|---|
+| Sod (base 50 x 1 x 1) | uniform 200 x 4 x 4 | 3.528e-3 | | 3200 | 427 | |
+| | **Ao2** | 3.650e-3 | **1.035x** (≤ 1.2) | **757** (≤ 1600) | 427 | 42 |
+| | Ao2, no striding | 3.821e-3 | 1.083x | 743 | 427 | 389 |
+| | Adiff, T = 0.05 | 3.502e-3 | 0.993x | 834 | 427 | 39 |
+| Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1 | 7.848e-2 | | 125 | 1829 | |
+| | **Ao2** | 9.109e-3 | **0.116x** (≤ 0.5) | **1441** (≤ 4000) | 7317 | 598 |
+| | Adiff, T = 0.05 | 5.366e-3 | 0.068x | 1742 | 7322 | 588 |
+| Sedov (base 30 x 30 x 1) | v0.3 uniform 120 | 1.896e-2 | | 14400 | 5233 | |
+| | **Ao2** | 1.844e-2 | **0.973x** (≤ 1.2) | 23853 | 5233 | 485 |
+| | Adiff, T = 0.05 | 1.896e-2 | 1.000x | 34969 | 5233 | 445 |
+
+- *Conservation* (item 1): across every regrid of every run, mass,
+  momentum and total energy change by at most 6.9e-15 relative, the mesh
+  volume by 4.6e-15. No coarsening refused, no regrid held.
+- *Woodward-Colella's reference* (500 x 4 x 4, uniform Lagrangian): its
+  density spike at x = 0.7640, the paper's 0.764. L1 against it, excluding
+  [0.7635, 0.7645], its columns' densities linear between centroids.
+- *Sedov*: shock radius (densest cell) 0.9992 for both criteria (≤ 0.05
+  from 1). Diagonal symmetry: mirror cells across x = y equal to 6.8e-13
+  (v0.3's uniform: 1.5e-12); radial-bin spread 0.74 (v0.3: 0.73). The
+  mesh grows with the blast: 1467 cells at t = 0.01, 8369 at 0.19, 14613 at
+  0.42, 23853 at t = 1. Its refined cells are 4 deep in z (`decisions.md`,
+  "Thin slab on the forest"), so 23853 cells cover less of the plane than
+  the uniform 120's 14400. Same steps as the uniform 120: dt is set by the
+  finest cells in both. Runtime against the uniform 120's 19.5 min: not
+  measured on a quiet machine (4430 s at one thread among 7 jobs).
+- *The stride* (paper: "the results are the same as without striding"):
+  no striding gives 4.7% more L1 on Sod, with 9x the regrids. Each regrid
+  refines and coarsens a few cells back and forth (2291 refinements
+  against 409), and each preprocessing remap diffuses a little.
+- *The paper's RMS metric* (Fig. 20, on the oracle's grid every 0.005, in
+  % of the left density): 1.30% for Sod-AMR, 1.28% for the uniform run,
+  against the paper's ~3.9% plateau. Our reading of its definition is
+  uncertain (it does not give the normalization), so this is a parity
+  pointer, not a comparison.
+- *Without the initial adaptation*, Sod-AMR's L1 is 9.21e-3 (2.6x the
+  uniform run's): the first 10 steps on the base mesh cover t = 0.04, and
+  the Lagrangian cells keep that start.
+- **Thin slab (item 6, gated in Task 41): not at round-off.** The largest
+  |v_z| is 8.7e-9 on Sod-AMR, 3.0e-5 on Woodward-Colella, 1.5e-5 on Sedov
+  (1.0e-4 on Sod with Adiff), and the z layers of a column differ by up to
+  6e-6 in density. The regrids add none (the transverse velocity is the
+  same before and after each); a hydro step creates it. On Sod with Adiff
+  it jumps from 1e-14 to 1e-6 in one step at the rarefaction's head (a
+  level-2 cell nearly at rest, v_x 2.6e-4), and the nodes drift 1e-7 off
+  their y and z lattice positions. Without the limiter it appears too, at
+  the shock. The mesh stays symmetric (every regrid's flags agree across
+  each x-slab), and Task 37's static-AMR Sod (base 2 x 2 in y-z) stays 1D to
+  1e-12, so the trigger depends on the criterion's level patterns (here one
+  tree per cross-section, levels 0, 1 and 2 side by side). Open for Task
+  41 (`NOTES.md`, "Task 38").
 
 ## Methodology (run alongside every test, not a test itself)
 - **Grid Convergence Index / Richardson extrapolation** (Roache) — run every

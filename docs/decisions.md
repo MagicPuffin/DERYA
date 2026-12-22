@@ -868,9 +868,10 @@ stop and report rather than deciding to override it.
     below). How the timestep's previous-step V_p (Task 23d)
     and `node_velocity` carry across a regrid: **decided in Task 37**, a
     new node takes the mean of its parent's corners' V_p, the same mean as
-    its position; every other node keeps its own ("AMR" below). Still
-    open: the refinement criterion on the first steps, before any V_p
-    exists (Task 38).
+    its position; every other node keeps its own ("AMR" below). The
+    refinement criterion on the first steps, before any V_p exists:
+    **decided in Task 38**, an initial adaptation at t = 0 ("AMR criteria"
+    below).
 
 - **Remap** (Task 36): the single-material swept-face remap of paper Sec.
   3.2 and 3.4-3.7, module `src/remap/` (links `mesh`, `bc`, `hydro`), and
@@ -1036,7 +1037,33 @@ stop and report rather than deciding to override it.
     then redone without its flags until none is refused. Each refusal is
     counted in the run's summary and logged with the step and time.
     Refinement is not guarded. A tangled child or kept cell, or an old
-    cell tangled by item 3 alone, fails the run.
+    cell tangled by item 3 alone, fails the run. *Changed in Task 38:* a
+    kept cell that the regrid leaves with the same nodes at the same
+    positions is not checked. Lagrangian Sedov leaves darts near its center
+    (positive volumes, not star-shaped), which the step allows, and the
+    regrid neither sweeps nor remaps such a cell.
+  - *Held regrid (Task 38, our choice).* The preprocessing remap sweeps from
+    an old cell only if one of its nodes moves, and a cell the flow left
+    non-star (not valid at its old positions) cannot donate (its surrogate
+    prisms do not exist). So if the preprocessing would move a node of such
+    a cell, every flag within 2 node neighborhoods of it is dropped and the
+    adaptation redone (3 rings if it comes back, a balance refining from
+    further out; the run fails beyond 8). The regrid holds there until the
+    flow moves on. Counted in the run's summary ("held off non-star cells").
+    It is guarded coarsening's principle carried over to refinement: the
+    paper iterates a disentangler instead (Fig. 16), Part II, which we
+    don't have. Found on Sedov-AMR, whose first regrid at level 2 met a dart
+    next to the center.
+  - *Faces that do not move sweep nothing* (Task 38): `remap::swept_volumes`
+    returns exactly 0 for a face none of whose nodes move. The formula's
+    cancellation otherwise left ~1e-33, which the donor had to fit: a
+    non-star cell the regrid left alone failed the ALE CFL at every
+    substep.
+  - *Simultaneous refinement of neighbors* (Task 38): a cell refined in the
+    same regrid as a neighbor one level finer gets, from the neighbor's
+    children, hanging nodes at quarter points of its side, off its own
+    3 x 3 x 3 lattice. Alg. 1 places them from the neighbor's corners. The
+    static regions of Task 37 never refined two adjacent levels at once.
   - *The AMR remap* (Sec. 5.2), on the remap's quantities (m, m V, m eps,
     m |V|^2 / 2) of the preprocessed state. A kept cell keeps them. A
     coarse cell takes its children's sums (Eq. 25). A refined parent's
@@ -1074,6 +1101,76 @@ stop and report rather than deciding to override it.
     then loses what it sweeps. No v0.4 AMR deck has one (Sod,
     Woodward-Colella, Sedov's quarter plane are all planar). Revisit if
     one does.
+
+- **AMR criteria** (Task 38): paper Sec. 5.3 with one material,
+  `src/amr/criteria.{hpp,cpp}` (`amr::indicator`, `amr::flags`), driven by
+  the deck's `amr.criterion` (in place of `amr.regions`). The gate's
+  parameters are the paper's (`roadmap.md`, "v0.4 gate"): Ao2 at T = 0.02,
+  eps_T = 1/5, a 1-cell buffer, stride 10, lmax 2. From the paper unless
+  marked "our choice".
+  - *Metrics* (Eqs. 29-32). Per quantity, the RMS over C(P(c)) (c
+    included, as the set's definition has it; its term is zero) of the
+    differences (Adiff) or of the reconstruction residuals (Ao2), over a
+    scale. Adiff's mu = sqrt(A_P^2 + A_rho^2 + A_V^2) (the volume fraction
+    is 1); Ao2's mu = sqrt(A_rho(amr)^2 + max(A_P(amr)^2 + A_V(amr)^2,
+    A_P(hyd)^2 + A_V(hyd)^2)). Velocity residuals are projected on V_c /
+    |V_c|, as the paper's.
+  - *Eq. 31's sign (found by the test).* As printed, the residual is
+    phi_c' + (r_c' - r_c) . grad phi_c - phi_c, which on a linear field is
+    twice the difference, not zero, against Sec. 5.3.3's "the error in the
+    linear profile is zero by definition". We take phi_c' - phi_c - (r_c' -
+    r_c) . grad phi_c, c's reconstruction at c' against phi_c' (a typo, as
+    Eq. 8's max for min). Caught by the quadratic-profile test, which checks
+    the exact value sqrt(2/3) a h^2 / rho_c. With the printed sign Ao2 acts
+    as a doubled Adiff: Sod-AMR refined more (at most 967 cells after a
+    regrid, against 757) for an L1 of 3.53e-3 (3.65e-3 with the sign as
+    read).
+  - *Gradients (our choices where the paper is brief).* "amr": the remap's
+    least-squares gradients (`remap::least_squares_gradients`, ghost images
+    at walls, a velocity's images reflected) about the volume centroids.
+    "hyd": the hydro's Green gradients from a first-order nodal solve at the
+    regrid's state, as the second-order step builds them, about the node
+    averages x_c, recomputed at the regrid (all values and gradients of one
+    state). Neither is limited: the criterion measures the distance from a
+    linear field, as Sec. 5.3.3's scaling argument (Ao2 / 4 per refinement
+    of a quadratic profile) assumes. A limited gradient would make every
+    smooth extremum look like a first-order error.
+  - *Reference values (our choice).* The paper divides by max(phi_ref,
+    phi_c) and gives no phi_ref. Density and pressure: phi_ref = 0, so the
+    measure is relative to the cell's own value (both positive; a cold gas
+    at P = 0 next to a pressure jump gives infinity, which refines, and a
+    zero residual gives 0 whatever the scale). Velocity: phi_ref = a_c, the
+    cell's sound speed, so a gas at rest is measured against its signal
+    speed and no deck parameter is needed. A V_c near rest (at most 1e-2 of
+    the largest |V_c'| over C(P(c)), the SP-V limiter's rule) has no
+    direction, so the residual's norm replaces its projection there.
+  - *Flags* (Eqs. 27-28, Sec. 6.1). A cell asks for refinement when mu > T
+    and the flow moves around it (Eq. 27: max over C(P(c)) of |V| / a >
+    1e-6). It and its node neighbors (the buffer) are refined if below
+    lmax. A cell asking at lmax still buffers its neighbors (our reading: the
+    buffer keeps a front inside the finest region). Any other cell with mu <
+    eps_T T is coarsened if above level 0 (whole families only). One level
+    per regrid.
+  - *Initial adaptation (our choice, the open item of "v0.4 setups").* At t
+    = 0 everything is at rest, so Eq. 27 refines nothing. The first regrid
+    then comes after `stride` steps on the base mesh, and those steps are
+    long (dt from the coarse cells): Sod-AMR's first 10 cover t = 0.04 of
+    0.2, and Lagrangian cells keep the start-up error. So a criterion deck
+    adapts at t = 0: the criterion on the initial state, every cell
+    counted as moving, refinements only, the deck's initial state sampled
+    exactly on each new mesh (nothing to remap yet), at most lmax times.
+    The discontinuities and Sedov's spike start at the finest level. Found
+    on the first Sod-AMR run: L1 9.21e-3 without it (2.6x the uniform
+    run's), 3.65e-3 with it (1.03x). The paper does not say how its
+    runs start. Its Sedov is refined to level 3 everywhere at t = 0.
+  - *Sedov's spike* is now a line source along z (`deck_format.md`): the
+    cells with a node on the line through `at`, at every z. On a one-layer
+    slab these are the same cells, so the v0.3 decks are unchanged. On a
+    forest refined in z at t = 0, every layer gets its share.
+  - *The gate's instrumentation:* the driver sums mass, momentum, total
+    energy and volume before and after every regrid that changes the mesh,
+    and reports the largest relative changes and the most cells after a
+    regrid in the summary line (`scripts/amr_gate.py` reads them).
 
 ## Testing
 - **Tier 1 — unit tests (Catch2):** one function/equation at a time, test

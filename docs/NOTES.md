@@ -831,3 +831,76 @@ and 2) dumps identical to Task 36's build: `reconstruct`'s refactor changed
 no arithmetic. The AMR Sod dump is the same from the build without OpenMP
 and at 1, 2 and 4 threads; ctest's thread test holds an AMR Sod identical at
 1, 2 and 4 threads. ctest 179 green.
+
+## Task 38 — AMR criteria and Lagrange-AMR (2026-12-22)
+
+`src/amr/criteria.{hpp,cpp}`: the paper's Adiff and Ao2 (Sec. 5.3) and the
+flags with the buffer, driven by the deck's `amr.criterion`. The gate's
+Lagrange-AMR items pass (`vv_catalog.md`, "Lagrange-AMR against the v0.4
+gate"; `scripts/amr_gate.py`). Choices in `decisions.md`, "AMR criteria"
+and "AMR". Found on the way:
+
+**Eq. 31 is printed with the wrong sign.** phi_c' + (r_c' - r_c) . grad
+phi_c - phi_c is twice the difference on a linear field, while Sec. 5.3.3
+says Ao2 is zero there "by definition". The unit test on a quadratic
+profile (exact value sqrt(2/3) a h^2 / rho_c) caught it after the first
+Sod-AMR runs, which had used the printed form and looked fine (L1 1.00x
+the uniform run's, but with 967 cells against 757). Every number recorded
+here is with the sign as read.
+
+**The first steps decide the Lagrangian error.** With Eq. 27's motion
+condition nothing refines at rest, so the first regrid came after 10 steps
+on the base mesh, which cover t = 0.04 of Sod's 0.2 (dt from the coarse
+cells). The Lagrangian cells keep the start-up error: L1 9.21e-3, 2.6x the
+uniform run's, and no striding only halved it. Adapting the mesh to the
+initial state at t = 0 (the open item of "v0.4 setups") brings it to
+3.65e-3 (1.035x). It also puts Sedov's spike into a level-2 cell, as in
+the uniform 120, which needed the spike to become a line source along z
+(every refined layer takes its share).
+
+**Three regrid defects that static regions never reached:**
+- A cell refined in the same regrid as a neighbor one level finer: the
+  neighbor's children put nodes at quarter points of its side, and Alg. 1's
+  placement threw ("a new node off its parent's lattice"). Those nodes
+  belong to the neighbor's lattice; skipped there, placed by it.
+- `swept_volumes` left ~1e-33 on faces whose nodes did not move. A cell the
+  regrid left alone then had to donate it, and when that cell was a
+  Lagrangian dart (Sedov's center, non-star with positive volumes) the
+  ALE CFL failed at every substep. Unmoved faces now sweep exactly 0. The
+  Euler and static-AMR Sod dumps are unchanged by it, bit for bit.
+- The guard checked every kept cell, so the same dart failed the run as "a
+  kept cell is tangled". A kept cell that the regrid leaves as it was is
+  no longer checked; one whose nodes the preprocessing would move is held
+  off instead (flags dropped within 2 node neighborhoods). No gate run
+  needed a hold in the end; the unit test makes one.
+
+**The stride is not neutral for us.** No striding gives Sod 4.7% more L1
+than every 10 steps (the paper found them the same): 389 regrids instead
+of 42, refining and coarsening a few cells back and forth, each
+preprocessing remap diffusing a little.
+
+**Open: the AMR runs do not stay 1D to round-off** (item 6 of the gate,
+gated in Task 41). |v_z| up to 3e-5 (Woodward-Colella), 1.5e-5 (Sedov),
+8.7e-9 (Sod); 1e-4 on Sod with Adiff. Traced as far as this:
+- the regrids add none (max |v_y|, |v_z| equal before and after each);
+- the flags agree across every x-slab at every regrid, so the mesh
+  topology stays symmetric;
+- on Sod with Adiff a single step (191) takes it from 1e-14 to 1e-6, at
+  the rarefaction's head, in a level-2 cell nearly at rest (v_x 2.6e-4);
+  the nodes there drift 1e-7 off their y and z lattice positions;
+- without the limiter it appears too, earlier, at the shock;
+- Task 37's static-AMR Sod (base 100 x 2 x 2) stays 1D to 1e-12, as does
+  ctest's half-size Sod-AMR (base 25 x 1 x 1, 1e-12).
+So some discrete switch of the step on these meshes amplifies round-off,
+as in Task 34's Noh precursor. Next: `--probe` cannot follow an AMR run
+(ids change), so run the step at the dumped state of step 190 on a fixed
+mesh and probe the cell and its nodes.
+
+**Numbers:** ctest 189 green, 10 new cases: 5 in `test_criteria.cpp`, the
+criterion's deck parsing, Sod-AMR by Ao2 against the uniform mesh at half
+the gate's size (L1 7.13e-3 against 7.16e-3, at most 620 of 1600 cells),
+2 regrid cases in `test_amr.cpp` and the unmoved faces in
+`test_remap.cpp`. Extended: the Ao2 deck in the thread-count test, the
+energy spike on a refined slab. `benchmark.py`: every reference dump identical, both
+producers (8 structured, 7 forest), so the line-source spike changed no
+one-layer deck.

@@ -31,6 +31,10 @@ struct RegridStats {
   // Refined cells whose children took the first-order values: at second
   // order a child's density or internal energy left the bounds (regrid).
   long first_order = 0;
+  // Old cells the flow had left non-star whose nodes the preprocessing would
+  // have moved: the flags around each were dropped (regrid), counted once
+  // per time the adaptation was redone for it.
+  long held = 0;
   long moved_nodes = 0;   // nodes the preprocessing moved
   int ale_substeps = 0;   // remaps of the preprocessing (0 if no node moved)
 };
@@ -71,7 +75,12 @@ bool cell_is_valid(const mesh::Mesh& m, const remap::Positions& x, Index c);
 // Guarded coarsening (our choice of test): a family is refused if its
 // coarse cell, or an old cell whose nodes its Alg. 2 moved, is not
 // cell_is_valid; the adaptation is then redone without it, until none is
-// refused. Refinement is not guarded.
+// refused. Refinement is not guarded. Held regrid (our choice): an old cell
+// that the flow has left non-star (not cell_is_valid at its old positions)
+// cannot be swept from, so if the preprocessing would move one of its nodes,
+// every flag within 2 node neighborhoods of it is dropped (3, 4, ... if it
+// comes back, at most 8) and the adaptation redone. A kept cell that the
+// regrid leaves as it was is not checked.
 //
 // Sec. 5.2, the AMR remap, on the remap's quantities (m, m V, m eps,
 // m |V|^2 / 2; remap::reconstruct of the preprocessed state):
@@ -93,8 +102,9 @@ bool cell_is_valid(const mesh::Mesh& m, const remap::Positions& x, Index c);
 //
 // On return, forest, fm (its mesh left empty), s and node_velocity are the
 // new ones. If the adaptation changes nothing, nothing is touched. Throws
-// std::runtime_error if a refined or kept cell of the new mesh, or an old
-// cell whose nodes only item 3 moved, is not valid (the preprocessing
+// std::runtime_error if a refined or changed kept cell of the new mesh, or an
+// old cell whose nodes only item 3 moved, is not valid, or if a regrid
+// cannot be held off a non-star cell (the preprocessing
 // remap's own errors pass through), and std::invalid_argument on bad flags
 // (Forest::adapt) or sizes, or an order other than 1 or 2.
 RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
