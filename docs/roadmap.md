@@ -241,7 +241,8 @@ hand-rolled mesh (`decisions.md`, "Parallelism"):
   safety net since Task 39b's entropy limiter. Still open: EOS
   out-of-domain and NaN propagation in general; a second-order step whose
   own result is bad, caught by the next step's timestep controller outside
-  the retry (found in Task 39b); and failures outside the step (remap,
+  the retry (found in Task 39b; Luca, 2026-12-23: closed in Task 39c,
+  before MPI); and failures outside the step (remap,
   regrid). These still stop the run.
 - **p4est Part II gap (rezoning/disentangling)** — NOT blocking v1.0 (Tier B
   is out of scope). Revisit only if/when a Tier B decision is made later.

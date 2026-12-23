@@ -1283,7 +1283,7 @@ stop and report rather than deciding to override it.
     candidate failed that way (Sod at CFL 1.93-2.55, LeBlanc at CFL 1.5,
     LeBlanc and Noh unlimited). Checking each step's result inside the
     retry would close that, for one more `cell_thermo` per step. Not done:
-    beyond Task 39b.
+    beyond Task 39b. Luca (2026-12-23): close it before MPI, Task 39c.
   - The roadmap had listed this policy as an open gap, to be decided "when
     it's first hit". This covers the step only. Negative states from a
     remap or a regrid still fail the run (the remap's FCR and the AMR

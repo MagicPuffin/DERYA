@@ -1621,6 +1621,11 @@ Tasks:
   (Luca, 2026-12-23; below): the root cause of Woodward-Colella's Euler
   failure, fixed instead of only retried. Every reference dump unchanged,
   so Task 40's rank tests start from the same hashes
+- **Task 39c — The retry checks the step's own result** (Luca,
+  2026-12-23; below): a second-order step whose result has a tangled
+  cell or a negative internal energy is redone at first order, like one
+  that fails inside it, instead of failing the run at the next step.
+  Before Task 40, so the retry is complete when MPI makes it collective
 - **Task 40 — MPI**: libsc with MPI (`ENABLE_MPI=ON`, the system MPI
   flagged as the one system package), the ghost layer of Sec. 4.2.2,
   node ownership, `sync_ghosts` and `global_reduce` the only MPI-aware
@@ -2134,4 +2139,56 @@ helper, `cell_energy_rate`), `src/app/driver.{hpp,cpp}`,
   other failure-policy candidate failed (Sod at CFL 1.93-2.55, LeBlanc at
   CFL 1.5, LeBlanc and Noh unlimited). Checking each step's result inside
   the retry (one more `cell_thermo` per step) would close it
-  (`decisions.md`, "Numerical failure policy")
+  (`decisions.md`, "Numerical failure policy"). Luca (2026-12-23): close
+  it before Task 40, Task 39c below
+
+## Task 39c — The retry checks the step's own result
+Decided by Luca (2026-12-23): close the gap Task 39b found now, before
+Task 40, so the retry is complete when MPI makes it collective. The retry
+catches a failure only inside the step (the predictor's state, checked by
+the corrector's `cell_thermo`, or Newton). A second-order step whose own
+result has a tangled cell or a negative internal energy is caught by the
+next step's timestep controller (`stable_dt`'s `cell_thermo`), outside the
+retry, and the run fails: Sod at order 2 and CFL 1.93-2.55, LeBlanc at CFL
+1.5, Noh and LeBlanc unlimited (`NOTES.md`, "Task 39b"). In Euler mode the
+remap runs in between: it throws on a tangled cell (outside the retry
+too) but checks no internal energy, so a negative one can be remapped
+away unseen.
+
+Files: `src/app/driver.{hpp,cpp}`, `tests/unit/test_driver.cpp`,
+`docs/{decisions,NOTES,roadmap,backlog}.md`, `README.md` (its
+failure-policy bullet); `docs/vv_catalog.md` only if a reported number
+changes; `tests/reference_dumps/` only as Luca decides.
+- [ ] The check: the second-order step's result goes through
+      `cell_thermo` inside the retry's `try`, so a `NumericalFailure` there
+      redoes the step at first order, logged and counted as now (the
+      first-order redo's result is already checked). The check only reads
+      the state, so a run where it never fails is unchanged, bit for bit.
+      Order 1 unchanged: no retry to fall back to
+- [ ] `driver.hpp`'s comment on `run`; `decisions.md`, "Numerical failure
+      policy" (the gap closed; what stays outside the retry: the remap and
+      the regrid); `roadmap.md`'s open entry
+- [ ] Tests (`test_driver.cpp`): a deck whose second-order step fails on
+      its own result and passes at first order, from the candidates above,
+      a run of seconds: it now reaches t_end with that step redone, the
+      log line and the count, conserving to round-off. The failure-policy
+      test (Woodward-Colella 125 unlimited at CFL 1.5) keeps its 2 steps
+      redone, or the change is reported
+- [ ] Bit-identity: `benchmark.py`, both producers, every dump identical
+      (Lagrange without AMR: each step's result was already checked by
+      the next step's controller or the final dump)
+- [ ] Re-validation: `amr_gate.py`, both modes, and `convergence.py`,
+      every family at both orders; every run where the check fires
+      reported (Euler and AMR runs above all: a remap or a regrid sits
+      between the step and the next check)
+- [ ] Cost: one thread, quiet machine, alternating with the Task 39b
+      build: one more `cell_thermo` (and face vectors) per second-order
+      step, reported, not traded against the check. Handing that thermo to
+      the next step's controller (Lagrange mode, no regrid in between) is
+      allowed if bit-identical, not required
+- Out of scope: failures in the remap or the regrid, EOS out-of-domain
+  and NaNs in general (`roadmap.md`); the retry across ranks (Task 40)
+- **Stop condition:** if the check fires on a run that passed before and
+  changes a gated v0.2/v0.3/v0.4 number beyond its printed digits, or no
+  deck is found whose step fails on its own result and passes at first
+  order after 2-3 genuine attempts, stop and report.
