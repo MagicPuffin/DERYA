@@ -303,6 +303,9 @@ stop and report rather than deciding to override it.
       digits, except Woodward-Colella Euler-AMR's ratio (0.395x to
       0.396x), the run it is for. Cost where it does not fire: 1.3-1.8% of
       CPU at order 2.
+    - *Accepted by Luca (2026-12-23)* with the task as delivered:
+      Woodward-Colella's L1 up to 0.2% larger, for a scheme that no longer
+      needs the retry there.
   - *Time integration: predictor-corrector* (thesis Sec. 2.6.1, Eqs.
     2.42-2.49, alpha = 1): an Euler predictor to state (1), then the
     corrector averages the predictor's and its own fluxes and nodal

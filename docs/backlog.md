@@ -2117,11 +2117,13 @@ helper, `cell_energy_rate`), `src/app/driver.{hpp,cpp}`,
 - [x] Cleanup: the driver's `StepStart` removed; `MovingParts`,
       `moving_parts` and `restore` are public in `scheme.hpp`, used by the
       corrector and by the driver's retry
-- **Stop condition: not met, by our reading; Luca to confirm.** The one
-  gated number that moved beyond its printed digits is Woodward-Colella
-  Euler-AMR's ratio, 0.395x to 0.396x: the run the limiter is for, at the
-  value the experiment behind this task predicted (`NOTES.md`, "After Task
-  39"). Woodward-Colella's Euler runs need no retry. Everywhere else it
+- **Stop condition: not met; Luca agreed (2026-12-23) and accepted the
+  task:** Woodward-Colella's L1 up to 0.2% larger, the scheme more robust.
+  The one gated number that moved beyond its printed digits is
+  Woodward-Colella Euler-AMR's ratio, 0.395x to 0.396x (the gate allows
+  0.5x): the run the limiter is for, at the value the experiment behind
+  this task predicted (`NOTES.md`, "After Task 39"). Woodward-Colella's
+  Euler runs need no retry. Everywhere else it
   fires the gated numbers held to their printed digits: Woodward-Colella
   Lagrange-AMR's 0.116x (its L1, not itself gated, 9.109e-3 to 9.120e-3),
   Sedov-AMR, Saltzman, Guderley, Sedov
