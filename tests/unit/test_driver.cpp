@@ -24,6 +24,7 @@
 #include "gradients.hpp"
 #include "hydro.hpp"
 #include "mesh.hpp"
+#include "scheme.hpp"
 
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::WithinAbs;
@@ -1468,6 +1469,50 @@ TEST_CASE("run: a second-order step that fails is redone at first order", "[app]
   CHECK_THROWS_WITH(hydro::app::run(parse_deck(sod.dump()), log),
                     ContainsSubstring("step 1 from t = 0 failed: cell ") &&
                         ContainsSubstring("(redone at first order; at second order: cell "));
+}
+
+TEST_CASE("run: a second-order step whose result fails is redone at first order", "[app]") {
+  // Task 39c (decisions.md, "Numerical failure policy"): Sod (100 x 2 x 2) at
+  // order 2 and CFL 2. The first second-order step goes through, but its
+  // result has a tangled cell (201), which until Task 39c only the next
+  // step's timestep controller saw, outside the retry, and the run failed
+  // there. The step's result is now checked inside the retry: step 1 is
+  // redone at first order, logged and counted, and the run reaches t_end,
+  // conserving mass and total energy (no wave reaches the outflow ends).
+  json j = read_deck_json("sod");
+  j["scheme"] = {{"order", 2}};
+  j["time"]["cfl"] = 2.0;
+  j["output"] = {{"log_every", 0}};
+  const Deck d = parse_deck(j.dump());
+
+  // The failure is in the step's result, not inside the step.
+  const hydro::eos::IdealGasEOS eos(d.gamma);
+  HydroState s = hydro::app::initial_state(d);
+  const double dt = hydro::timestep::stable_dt(s, eos, {}, d.dt_initial, d.timestep);
+  CHECK_NOTHROW(hydro::lagrangian::scheme_step(s, d.boundaries, eos, 0.0, dt, d.scheme));
+  const auto faces = hydro::lagrangian::cell_face_vectors(s.mesh);
+  CHECK_THROWS_AS(hydro::lagrangian::cell_thermo(s, faces, eos),
+                  hydro::lagrangian::NumericalFailure);
+  CHECK_THROWS_WITH(hydro::lagrangian::cell_thermo(s, faces, eos),
+                    ContainsSubstring("cell 201 has non-positive volume"));
+
+  std::ostringstream log;
+  const auto r = hydro::app::run(d, log);
+  CHECK(r.t == 0.2);
+  CHECK(r.first_order_steps == 1);
+  CHECK_THAT(log.str(), ContainsSubstring("step 1 from t = 0 redone at first order: "
+                                          "cell 201 has non-positive volume"));
+  CHECK_THAT(log.str(), ContainsSubstring(", 1 step redone at first order\n"));
+  const HydroState start = hydro::app::initial_state(d);
+  double m0 = 0.0, m1 = 0.0, e0 = 0.0, e1 = 0.0;
+  for (Index c = 0; c < start.mesh.num_cells(); ++c) {
+    m0 += start.mass[c];
+    e0 += start.mass[c] * start.total_energy[c];
+    m1 += r.state.mass[c];
+    e1 += r.state.mass[c] * r.state.total_energy[c];
+  }
+  CHECK_THAT(m1, WithinRel(m0, 1e-13));
+  CHECK_THAT(e1, WithinRel(e0, 1e-13));
 }
 
 TEST_CASE("run: probes trace cells and nodes, and change nothing", "[app]") {

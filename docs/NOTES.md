@@ -1164,3 +1164,65 @@ a quiet machine, structured mesh, order 2: +1.3% on Sod 200, +1.5% on Noh
 200, +1.8% on Kidder 20, where it does not fire (one pass over the face
 corners per stage; dumps identical); +4.4% on Saltzman 100 (186
 cell-stages, best of 2; a nodal solve per pass).
+
+## Task 39c — the retry checks the step's own result (2026-12-23)
+
+The second-order step now runs into locals (its V_p and its entropy-limited
+count), its result goes through `cell_face_vectors` and `cell_thermo`
+inside the retry's `try`, and the locals are kept only then. A
+`NumericalFailure` from the check restores the step's start and redoes it
+at first order, logged and counted like a failure inside the step.
+`cell_thermo` reads a const state (reductions only), so on any run the
+check either fires, which the log shows ("redone at first order";
+`amr_gate.py` reports such a run as a FAIL), or the run is the old one,
+operation for operation. In Lagrange mode without AMR it cannot fire on a
+run that passed: the next step's `stable_dt`, or the final `write_dump`,
+ran the same `cell_thermo` on the same state, and would have failed the
+run.
+
+**The trigger: the first candidate.** Sod 100 x 2 x 2 at order 2 and CFL
+1.93-2.55, the first of Task 39b's list. On the Task 39b build every one
+fails at step 2's controller (cell 201 tangled at 1.93 and 2.0; cell 200
+at an internal energy of -1.4 to -16.6 at 2.2-2.55). On this one step 1 is
+redone at first order and every one reaches t = 0.2 (192, 198, 231, 339,
+782 steps). ctest takes CFL 2 (198 steps, 1.7 s). The test also checks
+directly that step 1's `scheme_step` returns and `cell_thermo` on its
+result throws, so it keeps testing a failure in the result, not one
+inside the step. The Woodward-Colella failure-policy test (unlimited, CFL
+1.5) still redoes exactly its 2 steps: the check fires on none of its
+later steps.
+
+**Bit-identity.** `benchmark.py`, both producers, one repeat at one
+thread: every dump has its reference hash (Guderley 50's intermediate
+dumps included). The cost runs' dumps (Sod 200, Noh 200, Kidder 20) are
+identical between the two builds too.
+
+**Re-validation.** The frozen binary, one thread per job, 6 jobs on 4
+logical CPUs (`amr_gate.py --jobs 3` beside `convergence.py --jobs 3`,
+the latter's logs kept through a wrapper): ~3.3 h of wall time, Sedov
+Euler-AMR the longest (11338 s). **The check fires in no run.** No log of
+the 18 gate runs or the 48 convergence runs (every family, both orders)
+has a step redone. Both gates pass, every gated and reported number equal
+to `vv_catalog.md`'s to its printed digits (the AMR tables of Tasks 38
+and 39 as updated by Task 39b, all 52 L1 values of the convergence
+tables), and the entropy limiter's cell-stages are Task 39b's (8, 32, 192,
+192, 96, 48, 12, 1). As a direct check on the runs with a remap or a
+regrid between the step and the next check, 14 gate runs (all but Sedov's
+three and the 500 x 4 x 4 reference: Sod and Woodward-Colella, uniform and
+AMR, both modes, Adiff and stride 1 included) were run again on the Task
+39b binary: every dump byte-identical.
+
+**Cost.** One thread, best of 3, alternating with the Task 39b build,
+structured mesh, order 2, the machine idle but for the desktop (~10% of
+4 logical CPUs):
+
+| deck | steps | Task 39b | Task 39c | |
+|---|---|---|---|---|
+| Sod 200 | 427 | 7.16 s | 7.23 s | +0.9% |
+| Noh 200 | 1836 | 10.31 s | 10.59 s | +2.7% |
+| Kidder 20 | 456 | 14.36 s | 14.60 s | +1.7% |
+
+Noh pays most, with its many cheap steps; its +2.7% held in each of the
+three pairs. Handing the thermo to the next step's controller would save
+it in Lagrange mode without AMR; not done (`stable_dt` would need to take
+it, in `timestep`, outside this task's files).

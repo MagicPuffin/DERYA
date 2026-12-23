@@ -182,8 +182,9 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   most 27% of its cells, and Woodward-Colella Euler-AMR at 0.4x the uniform
   125 Euler run's
 - Numerical failure policy (Task 39): a second-order step that fails
-  (tangled cell, negative internal energy, Newton failure) is redone at
-  first order with the same dt, logged and counted. A safety net since
+  (tangled cell, negative internal energy, Newton failure), inside it or
+  in its own result (Task 39c), is redone at first order with the same
+  dt, logged and counted. A safety net since
   Task 39b: the entropy limiter removed the cause of Woodward-Colella's
   failure in Euler mode, and no gate run needs it
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed

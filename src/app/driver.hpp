@@ -120,8 +120,9 @@ struct Probes {
 // log. The growth limit on dt applies to the stable dt, so a cut step does
 // not slow the next. A second-order step that throws
 // lagrangian::NumericalFailure (tangled mesh, negative internal energy,
-// Newton failure) is redone at first order from the same state with the same
-// dt, with a line to log
+// Newton failure), or whose result has a tangled cell or a negative internal
+// energy (lagrangian::cell_thermo, before any remap or regrid), is redone at
+// first order from the same state with the same dt, with a line to log
 // (RunResult::first_order_steps; decisions.md, "Numerical failure policy").
 // Writes a progress line every deck.log_every steps and a summary at the end
 // to log, with the entropy limiter's cell-stages (RunResult::entropy_limited)

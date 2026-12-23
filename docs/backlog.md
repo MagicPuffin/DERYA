@@ -1621,11 +1621,12 @@ Tasks:
   (Luca, 2026-12-23; below): the root cause of Woodward-Colella's Euler
   failure, fixed instead of only retried. Every reference dump unchanged,
   so Task 40's rank tests start from the same hashes
-- **Task 39c — The retry checks the step's own result** (Luca,
-  2026-12-23; below): a second-order step whose result has a tangled
+- **Task 39c — The retry checks the step's own result** — ✅ DONE
+  (below): a second-order step whose result has a tangled
   cell or a negative internal energy is redone at first order, like one
   that fails inside it, instead of failing the run at the next step.
-  Before Task 40, so the retry is complete when MPI makes it collective
+  Before Task 40, so the retry is complete when MPI makes it collective.
+  It fires in no gated run: every reference dump and gate number unchanged
 - **Task 40 — MPI**: libsc with MPI (`ENABLE_MPI=ON`, the system MPI
   flagged as the one system package), the ghost layer of Sec. 4.2.2,
   node ownership, `sync_ghosts` and `global_reduce` the only MPI-aware
@@ -2142,7 +2143,7 @@ helper, `cell_energy_rate`), `src/app/driver.{hpp,cpp}`,
   (`decisions.md`, "Numerical failure policy"). Luca (2026-12-23): close
   it before Task 40, Task 39c below
 
-## Task 39c — The retry checks the step's own result
+## Task 39c — The retry checks the step's own result — ✅ DONE
 Decided by Luca (2026-12-23): close the gap Task 39b found now, before
 Task 40, so the retry is complete when MPI makes it collective. The retry
 catches a failure only inside the step (the predictor's state, checked by
@@ -2159,36 +2160,55 @@ Files: `src/app/driver.{hpp,cpp}`, `tests/unit/test_driver.cpp`,
 `docs/{decisions,NOTES,roadmap,backlog}.md`, `README.md` (its
 failure-policy bullet); `docs/vv_catalog.md` only if a reported number
 changes; `tests/reference_dumps/` only as Luca decides.
-- [ ] The check: the second-order step's result goes through
+- [x] The check: the second-order step's result goes through
       `cell_thermo` inside the retry's `try`, so a `NumericalFailure` there
       redoes the step at first order, logged and counted as now (the
       first-order redo's result is already checked). The check only reads
       the state, so a run where it never fails is unchanged, bit for bit.
-      Order 1 unchanged: no retry to fall back to
-- [ ] `driver.hpp`'s comment on `run`; `decisions.md`, "Numerical failure
-      policy" (the gap closed; what stays outside the retry: the remap and
-      the regrid); `roadmap.md`'s open entry
-- [ ] Tests (`test_driver.cpp`): a deck whose second-order step fails on
-      its own result and passes at first order, from the candidates above,
-      a run of seconds: it now reaches t_end with that step redone, the
-      log line and the count, conserving to round-off. The failure-policy
-      test (Woodward-Colella 125 unlimited at CFL 1.5) keeps its 2 steps
-      redone, or the change is reported
-- [ ] Bit-identity: `benchmark.py`, both producers, every dump identical
-      (Lagrange without AMR: each step's result was already checked by
-      the next step's controller or the final dump)
-- [ ] Re-validation: `amr_gate.py`, both modes, and `convergence.py`,
-      every family at both orders; every run where the check fires
-      reported (Euler and AMR runs above all: a remap or a regrid sits
-      between the step and the next check)
-- [ ] Cost: one thread, quiet machine, alternating with the Task 39b
-      build: one more `cell_thermo` (and face vectors) per second-order
-      step, reported, not traded against the check. Handing that thermo to
-      the next step's controller (Lagrange mode, no regrid in between) is
-      allowed if bit-identical, not required
+      Order 1 unchanged: no retry to fall back to. The step's V_p and its
+      entropy-limited cell-stages go into locals, kept only once its result
+      passes: a step redone adds no cell-stages, as before, and the redo
+      gets the previous step's V_p (unused at first order)
+- [x] `driver.hpp`'s comment on `run`; `decisions.md`, "Numerical failure
+      policy" (the gap closed; what stays outside the retry: the remap, the
+      regrid, and a first-order run's step); `roadmap.md`'s open entry;
+      `README.md`'s bullet
+- [x] Tests (ctest 194 green). `test_driver.cpp`: Sod (100 x 2 x 2) at
+      order 2 and CFL 2, the first candidate tried: step 1 goes through
+      (`scheme_step` returns) but its result has cell 201 tangled
+      (`cell_thermo` throws `NumericalFailure`), checked directly in the
+      test; the run now reaches t = 0.2 (198 steps, 1.7 s) with step 1
+      redone, the log line ("step 1 from t = 0 redone at first order: cell
+      201 has non-positive volume") and the count, conserving mass and
+      total energy to 1e-13. Red on the Task 39b driver ("step 2 from t =
+      0.0169031 failed: cell 201 ..."). All of Sod's candidate CFLs pass
+      now with step 1 redone: 1.93, 2.0, 2.2, 2.4, 2.55 (192-782 steps). The
+      failure-policy test (Woodward-Colella 125 unlimited at CFL 1.5) keeps
+      its 2 steps redone, unchanged
+- [x] Bit-identity: `benchmark.py`, both producers, **every dump
+      identical** (Guderley 50's intermediate dumps included). Nothing to
+      re-baseline
+- [x] Re-validation: `amr_gate.py`, both modes, and `convergence.py`,
+      every family at both orders: **both gates pass, and the check fires
+      in no run** (no step redone in any of the 18 gate runs or the 48
+      convergence runs), so every dump is the Task 39b build's, bit for
+      bit: every gated and reported number equals `vv_catalog.md`'s to its
+      printed digits, and the limiter's cell-stages are Task 39b's.
+      Checked directly on 14 gate runs (Sod and Woodward-Colella, uniform
+      and AMR, both modes): run again on the Task 39b binary, every dump
+      byte-identical (`NOTES.md`, "Task 39c")
+- [x] Cost: one thread, quiet machine, alternating with the Task 39b
+      build, best of 3, structured mesh, order 2: **+0.9% on Sod 200, +2.7%
+      on Noh 200, +1.7% on Kidder 20**, the dumps of both builds identical
+      (`NOTES.md`, "Task 39c"). Not traded against the check. Handing the
+      thermo to the next step's controller: not done (it needs a
+      `stable_dt` taking the thermo, in `timestep`, outside this task's
+      files, for 1-3% in Lagrange mode only)
 - Out of scope: failures in the remap or the regrid, EOS out-of-domain
   and NaNs in general (`roadmap.md`); the retry across ranks (Task 40)
 - **Stop condition:** if the check fires on a run that passed before and
   changes a gated v0.2/v0.3/v0.4 number beyond its printed digits, or no
   deck is found whose step fails on its own result and passes at first
-  order after 2-3 genuine attempts, stop and report.
+  order after 2-3 genuine attempts, stop and report. **Not met:** the
+  check fires on no run that passed before, and the first candidate (Sod
+  at CFL 2) was the trigger

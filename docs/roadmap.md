@@ -236,14 +236,12 @@ hand-rolled mesh (`decisions.md`, "Parallelism"):
 - **Units/normalization convention** — not yet decided against CINDER's;
   needs resolving before the v1.0 science demo, not before.
 - **Numerical failure policy** — first hit in Task 39 (Woodward-Colella
-  in Euler mode). Decided for the step: a second-order step that fails is
-  redone at first order (`decisions.md`, "Numerical failure policy"), a
-  safety net since Task 39b's entropy limiter. Still open: EOS
-  out-of-domain and NaN propagation in general; a second-order step whose
-  own result is bad, caught by the next step's timestep controller outside
-  the retry (found in Task 39b; Luca, 2026-12-23: closed in Task 39c,
-  before MPI); and failures outside the step (remap,
-  regrid). These still stop the run.
+  in Euler mode). Decided for the step: a second-order step that fails,
+  inside it or (since Task 39c) in its own result, is redone at first
+  order (`decisions.md`, "Numerical failure policy"), a safety net since
+  Task 39b's entropy limiter. Still open: EOS out-of-domain and NaN
+  propagation in general, and failures outside the step (remap, regrid).
+  These still stop the run.
 - **p4est Part II gap (rezoning/disentangling)** — NOT blocking v1.0 (Tier B
   is out of scope). Revisit only if/when a Tier B decision is made later.
   Lagrange-AMR's coarsening uses the disentangler in the paper (Sec.

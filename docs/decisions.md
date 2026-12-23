@@ -1235,7 +1235,8 @@ stop and report rather than deciding to override it.
   recommended option): **a second-order step that fails is redone at
   first order** from the same state with the same dt. "Fails" means the
   step's numbers fail: a tangled cell, a negative internal energy, or a
-  Newton failure, thrown as `lagrangian::NumericalFailure`. Other errors in
+  Newton failure, thrown as `lagrangian::NumericalFailure`, inside the step
+  or, since Task 39c, in its result (below). Other errors in
   a step are not retried. A boundary law outside its domain (Kidder's
   pressure past t_focus) is a deck error, and a first-order step, which
   evaluates the law only at t^n, would hide it (caught by ctest's
@@ -1245,8 +1246,8 @@ stop and report rather than deciding to override it.
   with both errors. Each retry is logged with its step, time and the
   second-order error, and counted in the summary line ("N steps redone at
   first order", printed only when N > 0). Nothing else changes: a run that
-  never fails is bit-identical, and a failure outside the step (the
-  timestep controller, a remap, a regrid) fails the run as before.
+  never fails is bit-identical, and a failure outside the step (a remap, a
+  regrid, or the timestep controller after them) fails the run as before.
   - *Why it was needed:* Woodward-Colella in indirect Euler mode at the
     gate's settings (order-2 hydro, order-2 remap) died at the collision of
     the two blast waves (t = 0.026-0.027 of 0.038), on the uniform 125
@@ -1284,10 +1285,30 @@ stop and report rather than deciding to override it.
     LeBlanc and Noh unlimited). Checking each step's result inside the
     retry would close that, for one more `cell_thermo` per step. Not done:
     beyond Task 39b. Luca (2026-12-23): close it before MPI, Task 39c.
+  - *The step's own result, since Task 39c:* the second-order step's
+    result goes through `cell_thermo` inside the retry, before any remap
+    or regrid, and a failure there redoes the step at first order like
+    one inside it (the same log line and count). The step's V_p and its
+    entropy-limited cell-stages are kept only once its result passes.
+    The check only reads the state, so a run where it never fires is
+    bit-identical. In Lagrange mode without AMR the next step's timestep
+    controller (or the final dump) ran the same check on the same state,
+    so there it can only turn a failed run into a finished one: Sod at
+    order 2 and CFL 1.93-2.55 now reaches t_end with step 1 redone (CFL 2
+    is ctest's trigger). In Euler mode and with AMR a remap or a regrid
+    came first: the remap throws on a tangled cell but checks no internal
+    energy, so a negative one could have been remapped away unseen. It
+    fires in no gated run: every `amr_gate.py` and `convergence.py` run
+    is unchanged, bit for bit (`NOTES.md`, "Task 39c"). Cost: one more
+    `cell_face_vectors` and `cell_thermo` per second-order step, +0.9% to
+    +2.7% at one thread. Handing that thermo to the next step's
+    controller (Lagrange mode only) would save it; not done.
   - The roadmap had listed this policy as an open gap, to be decided "when
     it's first hit". This covers the step only. Negative states from a
     remap or a regrid still fail the run (the remap's FCR and the AMR
-    remap's positivity fallback guard those).
+    remap's positivity fallback guard those), and so does a first-order
+    run's bad step, which has no retry to fall back to (the next step's
+    timestep controller sees it).
 
 ## Testing
 - **Tier 1 — unit tests (Catch2):** one function/equation at a time, test

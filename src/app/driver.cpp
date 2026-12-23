@@ -441,14 +441,21 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
         node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
                                                  deck.scheme, source, node_velocity, &topology);
       } else {
-        // A second-order step whose numbers fail is redone at first order,
-        // from the same state with the same dt (decisions.md, "Numerical
-        // failure policy").
+        // A second-order step whose numbers fail, inside it or in its result,
+        // is redone at first order, from the same state with the same dt
+        // (decisions.md, "Numerical failure policy").
         lagrangian::MovingParts start = lagrangian::moving_parts(r.state);
         try {
-          node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
-                                                   deck.scheme, source, node_velocity,
-                                                   &topology, &r.entropy_limited);
+          long limited = 0;
+          std::vector<Vec3> v = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
+                                                        deck.scheme, source, node_velocity,
+                                                        &topology, &limited);
+          // Its result checked here, not first by what follows (a remap, a
+          // regrid, the next step's timestep controller); kept only if it
+          // passes.
+          lagrangian::cell_thermo(r.state, lagrangian::cell_face_vectors(r.state.mesh), eos);
+          node_velocity = std::move(v);
+          r.entropy_limited += limited;
         } catch (const lagrangian::NumericalFailure& second) {
           lagrangian::restore(r.state, std::move(start));
           lagrangian::Scheme first = deck.scheme;
@@ -456,8 +463,8 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
           try {
             node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
                                                      first, source, node_velocity, &topology);
-            // Its result checked now (a step's is otherwise checked by the
-            // next one), so that the run fails here, with both errors.
+            // Its result checked now too, so that the run fails here, with
+            // both errors.
             lagrangian::cell_thermo(r.state, lagrangian::cell_face_vectors(r.state.mesh), eos);
           } catch (const std::runtime_error& e) {
             throw std::runtime_error(std::string(e.what()) + " (redone at first order; at " +
