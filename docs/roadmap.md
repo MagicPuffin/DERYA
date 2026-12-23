@@ -164,7 +164,9 @@ Task 41 (`NOTES.md`, "Task 38"). *Task 39:* items 1-3 in Euler mode **pass**
 (`vv_catalog.md`, "Euler-AMR against the v0.4 gate"). Woodward-Colella needs
 the new numerical failure policy (one step per run redone at first order,
 `decisions.md`). Item 6 is further off in Euler mode (z layers up to 3e-4
-apart), still open for Task 41. MPI is Task 40.
+apart), still open for Task 41. *After Task 39:* the cause of that failure
+is traced, and Task 39b fixes it at the root (an entropy limiter in the
+second-order stage) before MPI, Task 40.
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).

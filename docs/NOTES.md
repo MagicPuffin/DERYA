@@ -968,3 +968,97 @@ the neighbors' largest |V|) in the newly refined cells of mirror pairs.
 the failure policy) and an Euler-AMR deck in the thread-count test.
 Gate runs at one thread, 3-4 jobs, loaded machine: Sedov Euler-AMR 3880 s,
 Woodward-Colella Euler-AMR 112 s, Sod Euler-AMR 22 s.
+
+## After Task 39: why Woodward-Colella fails in Euler mode (2026-12-23)
+
+Luca asked whether the failure could be solved rather than worked around
+(the first-order retry). Traced and fixed in an experiment, recorded here for
+Task 39b, which adopts the fix (`backlog.md`). All runs at one thread on the
+loaded machine; the experiment's code was not committed.
+
+**Mechanism.** A temporary trace of the failing cell (uniform 125 x 1 x 1,
+Euler, order-2 hydro and remap, cell 85 at x = 0.684) through each
+second-order stage: the corner values, the second-order nodal velocities and
+the cell's internal-energy rate split into its pdV part W_c = -sum_e
+P~_g (V_p - V_c) . S_e n_e and its impedance part D_c = -sum_e Z_e
+((V~_g - V_p) . n_e) ((V_p - V_c) . S_e n_e), the stage's entropy
+production (left corner shown; the right one mirrors it):
+
+| stage | eps | chi_V | V1 (first-order solve) | V_p | V~ | P_cfp | W_c | D_c |
+|---|---|---|---|---|---|---|---|---|
+| 405 predictor | 0.025 | 0.15 | 0.21 | 0.022 | 0.083 | -0.0016 | 2.0e-8 | -2.6e-8 |
+| 406 corrector | 0.0248 | 0.62 | 0.91 | 0.17 | 0.64 | -0.31 | 2.1e-7 | -6.9e-6 |
+| 407 predictor | 0.0244 | 0.79 | 1.46 | 0.30 | 1.11 | -0.88 | 3.8e-7 | -3.4e-5 |
+| 408 corrector | 0.0054 | 0.70 | 2.99 | 0.36 | 1.63 | -2.06 | 1.3e-7 | -1.0e-4 |
+| 409 predictor | < 0 | | | | | | | |
+
+The cell is the last cold one (P = 0.01) between the two smeared fronts,
+whose neighbors move at +3.7 and -1.8. Its pressure is a local minimum, so
+chi_P = 0, but the velocity limiter's controls span the neighbors' whole
+range and leave most of the gradient (chi_V up to 0.85). The gradient comes
+from the first-order solve's V_p (V1, about +-1.4), while the second-order
+solve moves the same nodes at +-0.3: its neighbors' reconstructions at the
+shared nodes are limited toward the cold cell's values. So the cell's
+reconstructed corner velocity overshoots its nodes, the corner pressures go
+negative (tension while compressed), and D_c drains the cell about 100x
+faster than W_c heats it. Negative D_c by itself is normal at second order
+(below); dominating W_c is not.
+
+**Options tried** (each a temporary switch):
+
+| change | WC Euler 125 | WC Euler-AMR (Ao2, Adiff) | WC Euler 500 x 4 x 4 | other problems |
+|---|---|---|---|---|
+| none (two-shock Z, jump from V~) | fails (retry: 1 step) | fails (retry: 1 step each) | fails at t = 0.0274 | |
+| acoustic Z = rho a in the second-order solve (the paper's) | passes | passes | passes | Noh collapses at t = 0.02 (Z = 0 in gas at P = 0), Saltzman hangs |
+| two-shock Z, jump from V_c | passes | fails (retry: 1 step each) | stopped | breaks the convexity of each node's equation |
+| **entropy limiter** (below) | passes | passes | passes | bit-identical where it does not fire |
+
+The two-shock impedance (Task 4b) is what makes the term large here: its
+jump is the overshoot itself, so Z = 1.09 against rho a = 0.118. The paper's
+acoustic Z drains about 10x less, which probably explains why its runs do
+not fail; we cannot use it, because of the cold-gas problems.
+
+**How often the second-order stage destroys entropy** (order 2, the screened
+decks; cell-stages counted over the run):
+
+| run | D_c < 0 | D_c < -\|W_c\| |
+|---|---|---|
+| Sod 200 | 8.3% | 0 |
+| Sod 200 x 4 x 4, Euler | 5.8% | 0 |
+| Noh 50 | 2.2% | 0 |
+| Saltzman 50 | 0.16% | 0 |
+| Sedov 30 | 5.6% | 0 |
+| Kidder 10 | 67% | 0 |
+| LeBlanc layer 225 | 22% | 0 |
+| Guderley 50 (to t = 0.9) | 4.1% | 49 of 11.8 M |
+| Woodward-Colella 125, Lagrange | 29% | 1 |
+| Woodward-Colella 125, Euler | 19% | 10 |
+
+So a "D_c >= 0" limiter would act everywhere; "D_c < -|W_c|" picks out the
+pathology.
+
+**The entropy limiter** (experiment): after the second-order nodal solve of
+a stage, every cell with D_c < -|W_c| gets chi_V = 0 (its corner velocities
+become V_c), and the nodal solve and impedances are redone; repeated until no
+cell is added. A cell with chi_V = 0 has D_c = sum_e Z_e S_e ((V_p - V_c) .
+n_e)^2 >= 0, as at first order, whatever its nodes do. Results:
+- Woodward-Colella Euler: uniform 125, uniform 500 x 4 x 4 and Euler-AMR with
+  either criterion reach t_end with no step redone. The limiter fires in 12
+  stages per run (1 cell each on the uniform 125, 16 on the AMR and 500
+  meshes: a column of 4 x 4). L1 within 0.2% of the retry's (uniform 125
+  2.517e-1, Euler-AMR Ao2 9.958e-2, Adiff 9.220e-2).
+- Cell 85 no longer cools: eps stays 0.025 until the shock arrives (step
+  409), then rises (0.026, 0.031, 0.094, 0.177, 0.236 over steps 409-411).
+- Never fires on Sod 200, Sod Euler 200, Noh 50, Saltzman 50, Sedov 30,
+  Kidder 10, LeBlanc layer 225: their dumps are bit-identical.
+- Fires in 12 stages of Guderley 50 (32 cells; largest density change
+  5.7e-3 on a peak of 73.6) and 1 stage of Woodward-Colella 125 in Lagrange
+  mode (L1 7.8481e-2 against 7.8479e-2).
+- Cost: one extra nodal solve per stage where it fires, and one pass over
+  the corners per stage (not measured).
+
+Two smaller findings: the paper's Sod metric reads as an RMS of the
+*relative* error. Read that way, ours gives 3.2-3.8% (Lagrange) and 3.4-4.5%
+(Euler) against its plateaus of ~3.9% and ~4.9%. The "1.1-1.3%" in
+`vv_catalog.md` divides by the left density. And the driver's `StepStart`
+(Task 39) duplicates `MovingParts` in `scheme.cpp`.

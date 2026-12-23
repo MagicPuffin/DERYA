@@ -1222,6 +1222,12 @@ stop and report rather than deciding to override it.
     gate's wording (fixed before any run). A per-cell fallback (not
     tried) would need the nodal solve redone around the cell, since the
     nodal velocities couple neighbors.
+  - *Root cause, found after Task 39* (`NOTES.md`, "After Task 39: why
+    Woodward-Colella fails in Euler mode"): the cold cell's velocity
+    reconstruction overshoots its nodes, its corner pressures go negative,
+    and the stage's entropy production drains it about 100x faster than
+    the pdV work heats it. Luca (2026-12-23): fix it at the root, Task 39b
+    (an entropy limiter); the retry stays as a safety net.
   - The roadmap had listed this policy as an open gap, to be decided "when
     it's first hit". This covers the step only. Negative states from a
     remap or a regrid still fail the run (the remap's FCR and the AMR

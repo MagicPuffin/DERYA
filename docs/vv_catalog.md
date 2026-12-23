@@ -835,7 +835,10 @@ machine: the times are not measurements.
   at the blast waves' collision one second-order step in each run (uniform
   125 at t = 0.0258, Euler-AMR at 0.0274) is redone at first order. Without
   it all three runs stop there, and so does the uniform 500 x 4 x 4 in
-  Euler mode. Euler-AMR's L1 is 10.9x Lagrange-AMR's (9.109e-3), the
+  Euler mode. The cause is traced, and Task 39b fixes it with an entropy
+  limiter that, in an experiment, gets every one of these runs through with
+  no step redone and L1 within 0.2% (`NOTES.md`, "After Task 39").
+  Euler-AMR's L1 is 10.9x Lagrange-AMR's (9.109e-3), the
   paper's "much higher". Euler-AMR takes 2268 steps against Lagrange-AMR's
   7317: the Euler cells do not shrink in the shocked shells.
 - *Sedov Euler-AMR* (reported, not gated): shock radius (densest cell)
