@@ -58,6 +58,10 @@ struct RunResult {
   long steps = 0;
   // Second-order steps that failed and were redone at first order (run).
   long first_order_steps = 0;
+  // Cells whose velocity reconstruction the entropy limiter set to first
+  // order (lagrangian::limit_entropy), summed over every stage of the steps
+  // kept (cell-stages; a step redone at first order adds none).
+  long entropy_limited = 0;
   // Euler mode, summed over the run (remap::RemapStats): remaps done,
   // substeps included; faces whose second-order correction the FCR cut; and
   // cells left without their upper internal-energy bound.
@@ -120,9 +124,11 @@ struct Probes {
 // dt, with a line to log
 // (RunResult::first_order_steps; decisions.md, "Numerical failure policy").
 // Writes a progress line every deck.log_every steps and a summary at the end
-// to log. Throws std::runtime_error, with the step and time, if a step fails
-// (at first order, or redone at first order) or max_steps is reached before
-// t_end. Throws std::invalid_argument,
+// to log, with the entropy limiter's cell-stages (RunResult::entropy_limited)
+// and the steps redone at first order where there are any. Throws
+// std::runtime_error, with the step and time, if a step fails (at first
+// order, or redone at first order) or max_steps is reached before t_end.
+// Throws std::invalid_argument,
 // before the first step, if a probed id is not a cell (node) of the mesh, or
 // if an AMR deck is probed (its ids change at each regrid).
 RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes = {});

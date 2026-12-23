@@ -31,7 +31,10 @@ Reported, not gated: the stride-10 run against no striding (Sod), Adiff at
 T = 0.05 on each problem, the paper's RMS metric on Sod (its Fig. 20: ~3.9%),
 Sedov's symmetry and cell count over time, the runtimes, and the thin slab
 (the largest |v_z|, and the largest relative density spread among the cells
-of one x-y column, the z layers; item 6, gated in Task 41).
+of one x-y column, the z layers; item 6, gated in Task 41). And each run's
+cell-stages limited by the entropy limiter, and its steps redone at first
+order (the safety net: a run that needs it is reported as FAIL, not gated;
+Task 39b).
 
 L1 as in convergence.py: sum_c |rho_c - rho(x_c)| V_c / A against the exact
 solution (Sod), per unit length of slab against the radial oracle (Sedov).
@@ -122,6 +125,8 @@ SUMMARY = re.compile(
     r"(?P<conservation>\S+) in mass, momentum and energy, (?P<volume>\S+) in volume\)")
 PROGRESS = re.compile(r"step (\d+)  t = (\S+)  dt = \S+  cells = (\d+)")
 REDONE = re.compile(r"(\d+) steps? redone at first order\n")
+LIMITED = re.compile(r"(\d+) cell-stages? with the velocity reconstruction set to first order "
+                     r"by the entropy limiter")
 
 
 def run_one(hydro_run, name, work, threads, reuse):
@@ -147,6 +152,8 @@ def run_one(hydro_run, name, work, threads, reuse):
     result["time"] = float(elapsed.group(1)) if elapsed else None
     redone = REDONE.search(log)
     result["redone"] = int(redone.group(1)) if redone else 0
+    limited = LIMITED.search(log)
+    result["limited"] = int(limited.group(1)) if limited else 0
     match = SUMMARY.search(log)
     if match:
         result["amr"] = {k: float(v) if k in ("conservation", "volume") else int(v)
@@ -400,12 +407,20 @@ def main():
         print("4. Sedov Euler-AMR (reported, not gated)")
         sedov([("sedov_amr_euler", False)])
 
+    limited = [n for n in names if n not in failed and r[n]["limited"]]
+    print("Entropy limiter: cell-stages with the velocity reconstruction set to first order "
+          "(decisions.md, \"Second-order extension\")")
+    for n in limited:
+        check(f"{n}: {r[n]['limited']}", True, gated=False)
+    if not limited:
+        check("none in any run", True, gated=False)
     redone = [n for n in names if n not in failed and r[n]["redone"]]
-    if redone:
-        print("Second-order steps redone at first order (decisions.md, \"Numerical failure "
-              "policy\")")
-        for n in redone:
-            check(f"{n}: {r[n]['redone']}", True, gated=False)
+    print("Second-order steps redone at first order (decisions.md, \"Numerical failure "
+          "policy\": a safety net, no run should need it)")
+    for n in redone:
+        check(f"{n}: {r[n]['redone']}", False, gated=False)
+    if not redone:
+        check("none in any run", True, gated=False)
     print("Thin slab (reported; gated in Task 41)")
     for n in names:
         if n in failed or "amr" not in r[n]:

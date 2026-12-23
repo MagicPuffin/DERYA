@@ -1062,3 +1062,105 @@ Two smaller findings: the paper's Sod metric reads as an RMS of the
 (Euler) against its plateaus of ~3.9% and ~4.9%. The "1.1-1.3%" in
 `vv_catalog.md` divides by the left density. And the driver's `StepStart`
 (Task 39) duplicates `MovingParts` in `scheme.cpp`.
+
+## Task 39b — the entropy limiter (2026-12-23)
+
+The limiter as specified (`decisions.md`, "Second-order extension",
+*Entropy limiter*): after a stage's second-order nodal solve, every cell
+with D_c < -|W_c| gets chi_V = 0 and the solve is redone, until no cell is
+added. `cell_energy_rate` (hydro) gives W_c and D_c, `limit_entropy`
+(scheme) runs the loop, `second_order_fluxes` calls it with SP-V, and the
+count goes up through `StageFluxes`, `predictor_corrector_step` and
+`scheme_step` (an optional counter, added to only when the step succeeds) to
+`RunResult::entropy_limited` and the summary line. A cell's corners are
+overwritten with V_c rather than rebuilt with chi_V = 0, which gives the
+same values without keeping the gradients. Where no cell is flagged the
+stage is the old one, operation for operation, so every such dump is
+bit-identical by construction: the benchmark's (both producers) and every
+gate run where it does not fire are identical to the previous builds'.
+Some runs where it fires are identical too (Guderley 50, Sedov 60): it
+acted only on round-off there.
+
+**Not with `"limiter": "none"`.** A first build applied it at every order-2
+stage and Taylor-Green (unlimited, the v0.2 smooth test) changed: 5316
+cell-stages at 40 x 40 (none at 10 or 20), 107916 at 80, the 40's L1
+8.083e-3 to 7.911e-3 and Linf 2.141e-2 to 2.290e-2. The vortex is nearly
+divergence-free, so |W_c| is near 0 and the test reduces to D_c < 0, which a
+smooth second-order flow has everywhere. The limiter now acts with SP-V only
+(None means unlimited). With SP-V Taylor-Green fires it too, 3908 times at
+40, and gets slightly better (L1 9.935e-3 to 9.901e-3, Linf 7.55e-2 to
+7.32e-2); not a gated run.
+
+**It fires on Saltzman.** The screen had Saltzman 50 only, where it never
+fires; Saltzman 100 at order 2 fires it in 186 cell-stages, in the cold gas
+the shock runs into: there every corner pressure is 0, W_c = 0, and the test
+is D_c < 0, which is right for a cell with no internal energy to lose. L1
+3.104438e-2 to 3.104376e-2, the gated 3.104e-2 unchanged; the largest cell
+change is 6.1e-4 in density, mid-shock. The producers still match to 1e-10
+at order 2 (ctest), so both meshes limit the same cells.
+
+**The failure-policy test needed a new trigger, and the hunt found a gap in
+the retry.** It only catches a failure inside the step: the predictor's
+state (checked by the corrector's `cell_thermo`) or Newton. A second-order
+step whose own result is bad is caught at the next step's timestep
+controller, outside the retry, and the run fails. Nearly every candidate
+failed that way: Sod at order 2 and CFL 1.93-2.55 (step 2's controller), at
+2.6-3.0 both orders tangle the same cell in step 1; LeBlanc at CFL 1.5;
+unlimited Noh (step 2) and LeBlanc (step 1809); the 1-2-3 problem never
+failed, even at u = 4 (vacuum). A scan of ten decks x CFL 0.5-1.5 x
+{sp-v, none} x {Lagrange, Euler} found Woodward-Colella 125 unlimited at
+CFL 1.5: the predictor tangles cell 13 in step 1 and leaves cell 14
+negative in step 2, both redone at first order, and the run to t = 0.001
+takes 0.35 s. Closing the gap (`cell_thermo` on each second-order result,
+inside the retry) is noted in `decisions.md` and left for Luca.
+
+**The test's stage, idealized.** Cells 80-90 of Woodward-Colella 125 before
+step 408, cut out with outflow ends, reproduce the failing stage to all
+printed digits (D_c -8.8e-5 against W_c 5.5e-7), and so do 5 round-number
+cells (rho, u, P) = (3.6, 10, 120), (1.4, 2.3, 10), (1, 0, 0.01),
+(1.7, -1.5, 3.3), (4.2, -4.8, 25): the middle cell's stage depends on two
+neighbours on each side only. On unit cells with walls, D_c = -1.25 against
+W_c = 7.9e-3 before the limiter; after it, W_c = 4.4e-4 and D_c = 3.3e-4.
+
+**A threshold on a sum can flip on round-off.** The 1-2-3 problem (u =
++-3.5) on 100 x 2 x 2 limited one cell-stage, one cell of a column of four
+that should all be alike; on 100 x 1 x 1 none. The dump was bit-identical
+to the build without the limiter, so that cell's reconstruction was V_c to
+round-off anyway. Where the limiter acts for real (Woodward-Colella) whole
+columns go together (48 cell-stages on 125 x 2 x 2, 12 x 4).
+
+**Re-validation.** The AMR gate in both modes and `convergence.py` (every
+family, both orders) on the final binary, one thread per job, 4 jobs on the
+loaded machine. Every gated item passes, no run redoes a step, and every
+gated number holds to its printed digits except Woodward-Colella
+Euler-AMR's ratio, 0.395x to 0.396x. Where the limiter fires (order 2;
+"before" is the pre-limiter build, or Task 38's and 39's gate dumps):
+
+| run | cell-stages | effect |
+|---|---|---|
+| WC 125, Euler | 12 | no step redone (was 1); L1 2.516e-1 to 2.517e-1 |
+| WC Euler-AMR, Ao2 / Adiff | 192 / 192 | no step redone (was 1 each); L1 9.939e-2 to 9.958e-2 / 9.215e-2 to 9.219e-2 |
+| WC 125, Lagrange | 1 | L1 7.848e-2 held; density changed by up to 1.0e-3 (spike 8.36) |
+| WC 500 x 4 x 4, the reference | 32 | spike still at x = 0.7640; density up to 2.3e-3 (peak 8.22) |
+| WC Lagrange-AMR, Ao2 / Adiff | 96 / 48 | L1 9.109e-3 to 9.120e-3 / 5.366e-3 to 5.368e-3; ratio 0.116x held |
+| Sedov-AMR, Ao2 | 8 | density up to 3.3e-5 (peak 6.18); L1 1.844e-2, shock, cell counts held |
+| Saltzman 100 / 200 | 186 / 2466 | L1 3.104438e-2 to 3.104376e-2 / 1.5572760e-2 to 1.5572426e-2; at 200 density up to 1.2e-3 (plateau 4.0), one step fewer |
+| Guderley 100, to 0.9 | 94 | from t ~ 0.15, at the shock; L1 at 0.6 4.96785e-2 to 4.96798e-2, at 0.9 6.15471e-2 to 6.15465e-2; shock 0.2584 held; density up to 3.0e-3 at 0.9 (peak 75.5) |
+| Guderley 50 to 0.9 / 200 to 0.6 | 17 / 6 | dumps identical (at 200 velocities of ~1e-63 in the cold gas differ) |
+| Sedov 60 / 120 | 3 / 5 | 60: dump identical; 120: L1 and peak equal to 12 digits |
+
+It never fires on Sod, Noh, Kidder, LeBlanc (uniform or layered),
+Saltzman 50 or Sedov 30, at either order, nor on the gate's Sod runs, Sedov
+with Adiff or Sedov Euler-AMR. Against the experiment of "After Task 39":
+Woodward-Colella matches it (12 cell-stages on the uniform 125 and 192 =
+12 x 16 on each Euler-AMR run, its 12 stages of 1 and 16 cells; the same
+L1s to 1 in the fourth digit), but the experiment had Guderley 50 change
+by 5.7e-3 at t = 0.9 (32 cells in 12 stages), where this build limits 17
+cell-stages and leaves every dump identical. Not traced: the experiment's
+code was not kept.
+
+**Cost.** One thread, best of 3, alternating with the pre-limiter build on
+a quiet machine, structured mesh, order 2: +1.3% on Sod 200, +1.5% on Noh
+200, +1.8% on Kidder 20, where it does not fire (one pass over the face
+corners per stage; dumps identical); +4.4% on Saltzman 100 (186
+cell-stages, best of 2; a nodal solve per pass).

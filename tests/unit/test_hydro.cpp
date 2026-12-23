@@ -32,13 +32,16 @@ using hydro::lagrangian::FaceVectors;
 using hydro::lagrangian::CellGradients;
 using hydro::lagrangian::CellThermo;
 using hydro::lagrangian::CornerState;
+using hydro::lagrangian::EnergyRate;
 using hydro::lagrangian::EnergySource;
 using hydro::lagrangian::HydroState;
 using hydro::lagrangian::Limiter;
+using hydro::lagrangian::NodalBoundary;
 using hydro::lagrangian::Scheme;
 using hydro::lagrangian::StageFluxes;
 using hydro::lagrangian::Vec3;
 using hydro::lagrangian::assemble_nodal_system;
+using hydro::lagrangian::cell_energy_rate;
 using hydro::lagrangian::cell_face_vectors;
 using hydro::lagrangian::cell_gradients;
 using hydro::lagrangian::cell_thermo;
@@ -48,8 +51,10 @@ using hydro::lagrangian::corner_impedances;
 using hydro::lagrangian::corner_vectors;
 using hydro::lagrangian::first_order_corners;
 using hydro::lagrangian::lagrangian_step;
+using hydro::lagrangian::limit_entropy;
 using hydro::lagrangian::make_state;
 using hydro::lagrangian::move_nodes;
+using hydro::lagrangian::nodal_boundary;
 using hydro::lagrangian::nodal_pressures;
 using hydro::lagrangian::nodal_velocities;
 using hydro::lagrangian::predictor_corrector_step;
@@ -912,6 +917,106 @@ TEST_CASE("second-order solve: closed box conserves mass, volume and energy",
     for (Index c = 0; c < nc; ++c) moved = std::max(moved, std::abs(s.vel_x[c] - vx0[c]));
     CHECK(moved > 1e-3);
   }
+}
+
+TEST_CASE("limit_entropy: a cold cell between converging flows gets D_c >= 0", "[hydro]") {
+  // Task 39b (decisions.md, "Second-order extension"): Woodward-Colella's
+  // failing cell in Euler mode, idealized from the run (cells 83-87 before
+  // step 408), on 5 x 1 x 1 unit cells in a closed box (the middle cell's
+  // stage depends on two neighbours on each side only). A cold cell at rest
+  // between two smeared fronts closing in on it: its pressure is a local
+  // minimum (chi_P = 0), but SP-V leaves most of its velocity gradient, which
+  // comes from the first-order solve's V_p (+2.6 and -1.6 at its nodes),
+  // while the second-order solve moves those nodes at +0.35 and -0.45. Its
+  // corner velocities overshoot its nodes, and the stage's entropy production
+  // drains it ~160x faster than the pdV work heats it. The limiter sets its
+  // chi_V to 0; then D_c >= 0, every cell has D_c >= -|W_c|, and the forces
+  // still balance at every node.
+  const IdealGasEOS eos(1.4);
+  StructuredMeshSpec spec;
+  spec.nx = 5;
+  spec.x_max = 5.0;
+  const std::vector<double> rho = {3.6, 1.4, 1.0, 1.7, 4.2};
+  const std::vector<double> u = {10.0, 2.3, 0.0, -1.5, -4.8};
+  const std::vector<double> P = {120.0, 10.0, 0.01, 3.3, 25.0};
+  std::vector<double> eps(5);
+  for (int c = 0; c < 5; ++c) eps[c] = P[c] / (0.4 * rho[c]);
+  const std::vector<double> zero(5, 0.0);
+  const HydroState s = make_state(generate_structured_mesh(spec), rho, u, zero, zero, eps);
+  const auto faces = cell_face_vectors(s.mesh);
+  const CellThermo t = cell_thermo(s, faces, eos);
+  const NodalBoundary boundary = nodal_boundary(s.mesh, kClosedBox, t);
+  const Index cold = 2;
+
+  // The stage as second_order_fluxes builds it, up to the limiter.
+  const CornerState reconstructed = limited_corners(s, faces, t, kClosedBox);
+  CornerState corners = reconstructed;
+  auto V = nodal_velocities(s, faces, t, corners, boundary);
+  auto Z = corner_impedances(s, faces, t, corners, V);
+  const EnergyRate before = cell_energy_rate(s, cold, faces, corners, Z, V);
+  INFO("before the limiter: W_c " << before.work << ", D_c " << before.production);
+  CHECK(before.work > 0.0);
+  CHECK(before.production < -100.0 * before.work);
+  for (const Index c : {0, 1, 3, 4}) {
+    const EnergyRate r = cell_energy_rate(s, c, faces, corners, Z, V);
+    CHECK(r.production >= -std::abs(r.work));
+  }
+
+  CHECK(limit_entropy(s, faces, t, boundary, corners, V, Z) == 1);
+  // chi_V = 0 in the cold cell only, and every corner pressure kept.
+  CHECK(corners.pressure == reconstructed.pressure);
+  for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+    for (const Index g : s.mesh.corners(c)) {
+      INFO("cell " << c << ", corner " << g);
+      CHECK(corners.velocity[g] ==
+            (c == cold ? Vec3{u[c], 0.0, 0.0} : reconstructed.velocity[g]));
+    }
+  }
+  // The guarantee, at the redone solve: the cold cell is heated as it is
+  // compressed.
+  for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+    const EnergyRate r = cell_energy_rate(s, c, faces, corners, Z, V);
+    INFO("cell " << c << ": W_c " << r.work << ", D_c " << r.production);
+    CHECK(r.production >= -std::abs(r.work));
+    if (c == cold) {
+      CHECK(r.production >= 0.0);
+      CHECK(r.work + r.production > 0.0);
+    }
+  }
+  // Nodal balance: the corner forces at a node sum to zero, or to a
+  // wall-normal reaction on a wall, so momentum and energy are conserved.
+  const auto F = corner_forces(s, faces, corners, Z, V);
+  const auto walls = hydro::bc::wall_normals(s.mesh, kClosedBox);
+  std::vector<Vec3> sum(s.mesh.num_nodes(), Vec3{});
+  double scale = 0.0;
+  for (Index g = 0; g < s.mesh.num_corners(); ++g) {
+    for (int d = 0; d < 3; ++d) {
+      sum[s.mesh.cell_nodes[g]][d] += F[g][d];
+      scale = std::max(scale, std::abs(F[g][d]));
+    }
+  }
+  for (Index p = 0; p < s.mesh.num_nodes(); ++p) {
+    Vec3 r_p = sum[p];
+    for (const Vec3& w : walls[p]) {
+      const double rn = r_p[0] * w[0] + r_p[1] * w[1] + r_p[2] * w[2];
+      for (int d = 0; d < 3; ++d) r_p[d] -= rn * w[d];
+    }
+    INFO("node " << p);
+    check_vec(r_p, {0.0, 0.0, 0.0}, 1e-13 * scale);
+  }
+
+  // second_order_fluxes does the same, and a whole step counts the limited
+  // cells and conserves the total energy.
+  const StageFluxes f = second_order_fluxes(s, kClosedBox, eos, Limiter::SpV);
+  CHECK(f.entropy_limited == 1);
+  CHECK(f.node_velocity == V);
+  CHECK(f.forces == F);
+  HydroState stepped = s;
+  long limited = 0;
+  scheme_step(stepped, kClosedBox, eos, 0.0, 0.005, Scheme{2, Limiter::SpV}, {}, {}, nullptr,
+              &limited);
+  CHECK(limited == 2);
+  CHECK_THAT(total_energy(stepped), WithinRel(total_energy(s), 1e-14));
 }
 
 TEST_CASE("scheme_step: order 1 is lagrangian_step, bit for bit", "[hydro]") {

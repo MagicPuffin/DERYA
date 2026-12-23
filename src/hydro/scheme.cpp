@@ -1,5 +1,6 @@
 #include "scheme.hpp"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -9,14 +10,14 @@
 
 namespace hydro::lagrangian {
 
-namespace {
-
-// What a step changes in a HydroState: the node positions and the cells'
-// velocities and total energies (not the masses, nor the connectivity).
-struct MovingParts {
-  std::vector<double> node_x, node_y, node_z;
-  std::vector<double> vel_x, vel_y, vel_z, total_energy;
-};
+StepTopology step_topology(const mesh::Mesh& m, const Scheme& scheme) {
+  StepTopology topology;
+  topology.corners = mesh::node_corners(m);
+  if (scheme.order == 2 && scheme.limiter == Limiter::SpV) {
+    topology.neighborhoods = node_neighborhoods(m);
+  }
+  return topology;
+}
 
 MovingParts moving_parts(const HydroState& s) {
   return {s.mesh.node_x, s.mesh.node_y, s.mesh.node_z,
@@ -31,17 +32,6 @@ void restore(HydroState& s, MovingParts&& p) {
   s.vel_y = std::move(p.vel_y);
   s.vel_z = std::move(p.vel_z);
   s.total_energy = std::move(p.total_energy);
-}
-
-}  // namespace
-
-StepTopology step_topology(const mesh::Mesh& m, const Scheme& scheme) {
-  StepTopology topology;
-  topology.corners = mesh::node_corners(m);
-  if (scheme.order == 2 && scheme.limiter == Limiter::SpV) {
-    topology.neighborhoods = node_neighborhoods(m);
-  }
-  return topology;
 }
 
 std::vector<double> source_power(const HydroState& s,
@@ -61,6 +51,32 @@ void apply_source(HydroState& s, const std::vector<double>& power, double dt) {
 #pragma omp parallel for schedule(static)
   for (std::size_t c = 0; c < power.size(); ++c) {
     s.total_energy[c] += dt * power[c] / s.mass[c];
+  }
+}
+
+long limit_entropy(const HydroState& s, const FaceVectors& faces, const CellThermo& thermo,
+                   const NodalBoundary& boundary, CornerState& corners,
+                   std::vector<Vec3>& node_velocity, FaceCornerValues& impedance,
+                   const StepTopology* topology) {
+  const mesh::Mesh& m = s.mesh;
+  long limited = 0;
+  for (;;) {
+    // A cell reads and writes only its own corners, so the cells are
+    // independent; a cell already at chi_c(V) = 0 has D_c >= 0 and is not
+    // added again.
+    long added = 0;
+#pragma omp parallel for schedule(static) reduction(+ : added)
+    for (mesh::Index c = 0; c < m.num_cells(); ++c) {
+      const EnergyRate rate = cell_energy_rate(s, c, faces, corners, impedance, node_velocity);
+      if (!(rate.production < -std::abs(rate.work))) continue;
+      const Vec3 v = {s.vel_x[c], s.vel_y[c], s.vel_z[c]};
+      for (const mesh::Index g : m.corners(c)) corners.velocity[g] = v;
+      ++added;
+    }
+    if (added == 0) return limited;
+    limited += added;
+    node_velocity = nodal_velocities(s, faces, thermo, corners, boundary, topology);
+    impedance = corner_impedances(s, faces, thermo, corners, node_velocity);
   }
 }
 
@@ -103,7 +119,11 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
 
   StageFluxes result;
   result.node_velocity = nodal_velocities(s, faces, thermo, corners, boundary, topology);
-  const auto Z = corner_impedances(s, faces, thermo, corners, result.node_velocity);
+  auto Z = corner_impedances(s, faces, thermo, corners, result.node_velocity);
+  if (limiter == Limiter::SpV) {
+    result.entropy_limited =
+        limit_entropy(s, faces, thermo, boundary, corners, result.node_velocity, Z, topology);
+  }
   result.forces = corner_forces(s, faces, corners, Z, result.node_velocity);
   if (source) result.source_power = source_power(s, faces, source);
   return result;
@@ -114,7 +134,8 @@ std::vector<Vec3> predictor_corrector_step(HydroState& s, const bc::BoundarySet&
                                            Limiter limiter,
                                            const EnergySource& source,
                                            const std::vector<Vec3>& previous_velocity,
-                                           const StepTopology* topology) {
+                                           const StepTopology* topology,
+                                           long* entropy_limited) {
   StepTopology own;
   if (!topology) {
     own = step_topology(s.mesh, Scheme{2, limiter});
@@ -152,6 +173,7 @@ std::vector<Vec3> predictor_corrector_step(HydroState& s, const bc::BoundarySet&
       mean[p][d] = 0.5 * (stage0.node_velocity[p][d] + stage1.node_velocity[p][d]);
     }
   }
+  if (entropy_limited) *entropy_limited += stage0.entropy_limited + stage1.entropy_limited;
   return mean;
 }
 
@@ -159,7 +181,7 @@ std::vector<Vec3> scheme_step(HydroState& s, const bc::BoundarySet& bcs,
                               const eos::EOS& eos, double t, double dt,
                               const Scheme& scheme, const EnergySource& source,
                               const std::vector<Vec3>& previous_velocity,
-                              const StepTopology* topology) {
+                              const StepTopology* topology, long* entropy_limited) {
   switch (scheme.order) {
     case 1: {
       const bc::BoundarySet now = bc::at_time(bcs, t);
@@ -171,7 +193,7 @@ std::vector<Vec3> scheme_step(HydroState& s, const bc::BoundarySet& bcs,
     }
     case 2:
       return predictor_corrector_step(s, bcs, eos, t, dt, scheme.limiter, source,
-                                      previous_velocity, topology);
+                                      previous_velocity, topology, entropy_limited);
     default:
       throw std::invalid_argument("scheme_step: order must be 1 or 2, not " +
                                   std::to_string(scheme.order));

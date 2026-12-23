@@ -84,7 +84,10 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   the SP-V limiter (or none) and a predictor-corrector step, ~4.5x the cost
   of first order. Sod on the same slab: L1 density error 0.0072 (first
   order: 0.0195), flow still exactly 1D. Noh and Saltzman run at second
-  order too, with smaller errors than first order
+  order too, with smaller errors than first order. With SP-V, an entropy
+  limiter (Task 39b) gives a cell a first-order velocity reconstruction
+  where a stage's entropy production would be negative and outweigh its
+  pdV work
 - `scripts/convergence.py`: runs Sod, Noh and Saltzman at 50/100/200 cells,
   LeBlanc at 225/450/900, Sedov at 30/60/120, Kidder at 10/20/40 and
   Guderley at 50/100 (and 200 to t = 0.6) (`decks/convergence/`) at both
@@ -180,8 +183,9 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   125 Euler run's
 - Numerical failure policy (Task 39): a second-order step that fails
   (tangled cell, negative internal energy, Newton failure) is redone at
-  first order with the same dt, logged and counted. Woodward-Colella in
-  Euler mode needs it once per run, at the blast waves' collision
+  first order with the same dt, logged and counted. A safety net since
+  Task 39b: the entropy limiter removed the cause of Woodward-Colella's
+  failure in Euler mode, and no gate run needs it
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

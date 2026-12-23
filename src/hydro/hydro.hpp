@@ -245,6 +245,23 @@ CornerVectors corner_forces(const HydroState& s, const FaceVectors& faces,
                             const CornerState& corners, const FaceCornerValues& impedance,
                             const std::vector<Vec3>& node_velocity);
 
+// The two parts of cell c's internal-energy rate under the corner forces of
+// these corner values, impedances and nodal velocities (corner_forces):
+// m_c d(eps_c)/dt = -sum_p F_cp . (V_p - V_c) = W_c + D_c, summed over the
+// cell's face corners e (corner g, node p), with
+//   W_c = -sum_e P~_g (V_p - V_c) . S_e n_e, the pdV power, and
+//   D_c = -sum_e Z_e ((V~_g - V_p) . n_e) ((V_p - V_c) . S_e n_e),
+// the entropy production (P~_g, V~_g the corner values). Where every corner
+// velocity of c is V_c (first order, or chi_c(V) = 0), D_c = sum_e Z_e S_e
+// ((V_p - V_c) . n_e)^2 >= 0, also in floating point.
+struct EnergyRate {
+  double work = 0.0;
+  double production = 0.0;
+};
+EnergyRate cell_energy_rate(const HydroState& s, mesh::Index c, const FaceVectors& faces,
+                            const CornerState& corners, const FaceCornerValues& impedance,
+                            const std::vector<Vec3>& node_velocity);
+
 // Eq. 1, forward Euler: m_c dV_c = -dt sum_p F_cp and
 // m_c dE_c = -dt sum_p F_cp . V_p.
 void update_cells(HydroState& s,

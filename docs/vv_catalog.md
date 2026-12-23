@@ -34,6 +34,11 @@ uses the SP-V limiter. The v0.2 gate (order 2 below order 1 at every
 resolution) passes on all three. Saltzman's order-2 errors are Task 22b's
 (the SP-V near-rest rule; `decisions.md`, "Limiter: SP-V"), up to 0.16%
 from Task 15's 7.030e-02, 3.102e-02, 1.559e-02; Sod and Noh unchanged.
+Re-run in Task 39b: every number unchanged, though the entropy limiter
+(`decisions.md`, "Second-order extension") acts on Saltzman 100 and 200 at
+order 2 (L1 2e-5 lower, relative; density by up to 1.2e-3 at 200, too
+little to show in the figures, which were not redrawn; `NOTES.md`, "Task
+39b").
 
 | Problem | Cells | Order 1 L1 | rate | Order 2 L1 | rate |
 |---|---|---|---|---|---|
@@ -123,7 +128,11 @@ being ~2 h and ~1.5 h of CPU each; 1 h 16 min since, Task 30). n is each family'
 equals the one its task recorded (sections below), so nothing has moved
 since Tasks 19c-24b. Re-run fresh on the v0.3.5 build (Task 30): every
 deck and dump identical to these runs' (SHA-256, 146 files), so these
-tables and the figures are unchanged by the speedups.
+tables and the figures are unchanged by the speedups. Re-run in Task 39b:
+every number unchanged. The entropy limiter acts at order 2 on Guderley
+and Sedov, but only Guderley 100's dumps change (L1 at 0.6 3e-5 higher,
+relative; density by up to 3e-3 at t = 0.9, too little to show in the
+figures, which were not redrawn; `NOTES.md`, "Task 39b").
 
 | Problem | n | Order 1 L1 | rate | Order 2 L1 | rate |
 |---|---|---|---|---|---|
@@ -755,8 +764,8 @@ measurements.
 | | Ao2, no striding | 3.821e-3 | 1.083x | 743 | 427 | 389 |
 | | Adiff, T = 0.05 | 3.502e-3 | 0.993x | 834 | 427 | 39 |
 | Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1 | 7.848e-2 | | 125 | 1829 | |
-| | **Ao2** | 9.109e-3 | **0.116x** (≤ 0.5) | **1441** (≤ 4000) | 7317 | 598 |
-| | Adiff, T = 0.05 | 5.366e-3 | 0.068x | 1742 | 7322 | 588 |
+| | **Ao2** | 9.120e-3 | **0.116x** (≤ 0.5) | **1441** (≤ 4000) | 7318 | 595 |
+| | Adiff, T = 0.05 | 5.368e-3 | 0.068x | 1742 | 7322 | 587 |
 | Sedov (base 30 x 30 x 1) | v0.3 uniform 120 | 1.896e-2 | | 14400 | 5233 | |
 | | **Ao2** | 1.844e-2 | **0.973x** (≤ 1.2) | 23853 | 5233 | 485 |
 | | Adiff, T = 0.05 | 1.896e-2 | 1.000x | 34969 | 5233 | 445 |
@@ -764,11 +773,21 @@ measurements.
 - *Conservation* (item 1): across every regrid of every run, mass,
   momentum and total energy change by at most 6.9e-15 relative, the mesh
   volume by 4.6e-15. No coarsening refused, no regrid held.
+- *The entropy limiter* (Task 39b, `decisions.md`, "Second-order
+  extension"): the table is Task 39b's re-run. The limiter fires on
+  Woodward-Colella (32 cell-stages on the 500 x 4 x 4 reference, 1 on the
+  uniform 125, 96 on Ao2, 48 on Adiff) and on Sedov Ao2 (8); every other
+  dump is bit-identical to Task 38's. Every gated number is unchanged to
+  its printed digits. Woodward-Colella's L1s moved by at most 0.12% (Ao2
+  9.109e-3, Adiff 5.366e-3 in Task 38; the uniform 125's 7.848e-2 held),
+  with 3 fewer regrids and one more step on Ao2. On Sedov Ao2, the
+  density moved by at most 3.3e-5 (peak 6.18), and its L1, shock radius
+  and cell counts held.
 - *Woodward-Colella's reference* (500 x 4 x 4, uniform Lagrangian): its
   density spike at x = 0.7640, the paper's 0.764. L1 against it, excluding
   [0.7635, 0.7645], its columns' densities linear between centroids.
 - *Sedov*: shock radius (densest cell) 0.9992 for both criteria (≤ 0.05
-  from 1). Diagonal symmetry: mirror cells across x = y equal to 6.8e-13
+  from 1). Diagonal symmetry: mirror cells across x = y equal to 6.7e-13
   (v0.3's uniform: 1.5e-12); radial-bin spread 0.74 (v0.3: 0.73). The
   mesh grows with the blast: 1467 cells at t = 0.01, 8369 at 0.19, 14613 at
   0.42, 23853 at t = 1. Its refined cells are 4 deep in z (`decisions.md`,
@@ -819,9 +838,9 @@ machine: the times are not measurements.
 | | **Euler-AMR, Ao2** | 4.086e-3 | **1.101x** uniform Euler (≤ 1.2) | **855** (≤ 1600) | 212 | 21 |
 | | Euler-AMR, Ao2, no striding | 3.890e-3 | 1.048x | 848 | 214 | 125 |
 | | Euler-AMR, Adiff, T = 0.05 | 3.630e-3 | 0.978x | 1093 | 210 | 20 |
-| Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1, Euler | 2.516e-1 | | 125 | 576 | |
-| | **Euler-AMR, Ao2** | 9.939e-2 | **0.395x** (< 1) | 1441 | 2268 | 221 |
-| | Euler-AMR, Adiff, T = 0.05 | 9.215e-2 | 0.366x | 2407 | 2281 | 226 |
+| Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1, Euler | 2.517e-1 | | 125 | 576 | |
+| | **Euler-AMR, Ao2** | 9.958e-2 | **0.396x** (< 1) | 1441 | 2268 | 221 |
+| | Euler-AMR, Adiff, T = 0.05 | 9.219e-2 | 0.366x | 2407 | 2281 | 225 |
 | Sedov (base 30 x 30 x 1), reported | v0.3 uniform 120, Lagrange | 1.896e-2 | | 14400 | 5233 | |
 | | Euler-AMR, Ao2 | 1.086e-1 | 5.73x | 32575 | 4868 | 447 |
 
@@ -831,16 +850,21 @@ machine: the times are not measurements.
   is regular, so the guard never acts. The preprocessing moves nodes only
   by an ulp (Alg. 2's corner means against the forest's lattice formula;
   3 preprocessing remaps on Sod-AMR, 6 on Sedov).
-- *Woodward-Colella* needs the numerical failure policy (`decisions.md`):
-  at the blast waves' collision one second-order step in each run (uniform
-  125 at t = 0.0258, Euler-AMR at 0.0274) is redone at first order. Without
-  it all three runs stop there, and so does the uniform 500 x 4 x 4 in
-  Euler mode. The cause is traced, and Task 39b fixes it with an entropy
-  limiter that, in an experiment, gets every one of these runs through with
-  no step redone and L1 within 0.2% (`NOTES.md`, "After Task 39").
-  Euler-AMR's L1 is 10.9x Lagrange-AMR's (9.109e-3), the
+- *Woodward-Colella* needed the numerical failure policy in Task 39
+  (`decisions.md`): at the blast waves' collision one second-order step in
+  each run (uniform 125 at t = 0.0258, Euler-AMR at 0.0274) was redone at
+  first order. Without it all three runs stopped there, and so did the
+  uniform 500 x 4 x 4 in Euler mode. The cause was traced (`NOTES.md`,
+  "After Task 39"), and since Task 39b the entropy limiter (`decisions.md`,
+  "Second-order extension") gets every run through with no step redone:
+  it fires in 12 cell-stages on the uniform 125 and 192 on each Euler-AMR
+  run. The table is Task 39b's re-run. The L1s moved by at most 0.2%, as
+  in the experiment: in Task 39, with the retry, they were 2.516e-1
+  (uniform 125), 9.939e-2 (Ao2, 0.395x) and 9.215e-2 (Adiff). Every other
+  Euler dump is bit-identical to Task 39's.
+  Euler-AMR's L1 is 10.9x Lagrange-AMR's (9.120e-3), the
   paper's "much higher". Euler-AMR takes 2268 steps against Lagrange-AMR's
-  7317: the Euler cells do not shrink in the shocked shells.
+  7318: the Euler cells do not shrink in the shocked shells.
 - *Sedov Euler-AMR* (reported, not gated): shock radius (densest cell)
   0.9906, L1 5.7x the uniform Lagrangian 120's. The Euler mesh smears the
   thin shell, as the paper's lmax = 2 Euler-AMR does (Fig. 29). Diagonal

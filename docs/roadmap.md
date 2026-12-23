@@ -165,8 +165,9 @@ Task 41 (`NOTES.md`, "Task 38"). *Task 39:* items 1-3 in Euler mode **pass**
 the new numerical failure policy (one step per run redone at first order,
 `decisions.md`). Item 6 is further off in Euler mode (z layers up to 3e-4
 apart), still open for Task 41. *After Task 39:* the cause of that failure
-is traced, and Task 39b fixes it at the root (an entropy limiter in the
-second-order stage) before MPI, Task 40.
+is traced. *Task 39b:* fixed at the root by an entropy limiter in the
+second-order stage (`decisions.md`, "Second-order extension"): items 1-4
+still pass in both modes, and no run redoes a step any more.
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).
@@ -236,9 +237,12 @@ hand-rolled mesh (`decisions.md`, "Parallelism"):
   needs resolving before the v1.0 science demo, not before.
 - **Numerical failure policy** — first hit in Task 39 (Woodward-Colella
   in Euler mode). Decided for the step: a second-order step that fails is
-  redone at first order (`decisions.md`, "Numerical failure policy").
-  Still open: EOS out-of-domain and NaN propagation in general, and
-  failures outside the step (remap, regrid), which still stop the run.
+  redone at first order (`decisions.md`, "Numerical failure policy"), a
+  safety net since Task 39b's entropy limiter. Still open: EOS
+  out-of-domain and NaN propagation in general; a second-order step whose
+  own result is bad, caught by the next step's timestep controller outside
+  the retry (found in Task 39b); and failures outside the step (remap,
+  regrid). These still stop the run.
 - **p4est Part II gap (rezoning/disentangling)** — NOT blocking v1.0 (Tier B
   is out of scope). Revisit only if/when a Tier B decision is made later.
   Lagrange-AMR's coarsening uses the disentangler in the paper (Sec.

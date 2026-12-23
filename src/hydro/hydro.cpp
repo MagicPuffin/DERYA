@@ -522,6 +522,30 @@ CornerVectors corner_forces(const HydroState& s, const FaceVectors& faces,
   return F;
 }
 
+EnergyRate cell_energy_rate(const HydroState& s, Index c, const FaceVectors& faces,
+                            const CornerState& corners, const FaceCornerValues& impedance,
+                            const std::vector<Vec3>& node_velocity) {
+  const mesh::Mesh& m = s.mesh;
+  const Vec3 vc = cell_velocity(s, c);
+  EnergyRate rate;
+  for (const Index e : m.face_corners(c)) {
+    const Index g = m.cell_face_corners[e];
+    const Vec3& Vp = node_velocity[m.cell_nodes[g]];
+    const Vec3& Sn = faces[e];
+    // (V_p - V_c) . S_e n_e; with V~_g = V_c the jump below is exactly its
+    // negative, so each term of D_c is a square.
+    const Vec3 dv = {Vp[0] - vc[0], Vp[1] - vc[1], Vp[2] - vc[2]};
+    const double flux = dot(dv, Sn);
+    rate.work -= corners.pressure[g] * flux;
+    const double S = std::sqrt(dot(Sn, Sn));
+    if (S == 0.0) continue;
+    const Vec3& v = corners.velocity[g];
+    const Vec3 jump = {v[0] - Vp[0], v[1] - Vp[1], v[2] - Vp[2]};
+    rate.production -= impedance[e] * dot(jump, Sn) / S * flux;
+  }
+  return rate;
+}
+
 void update_cells(HydroState& s,
                   const CornerVectors& forces,
                   const std::vector<Vec3>& node_velocity, double dt) {

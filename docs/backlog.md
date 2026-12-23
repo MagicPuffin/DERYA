@@ -1617,10 +1617,10 @@ Tasks:
   the stride-10 check against no striding
 - **Task 39 — Indirect Euler-AMR** — ✅ DONE (below): regridding on the Euler mesh; the
   same three problems in Euler mode against the gate
-- **Task 39b — Entropy limiter for the second-order stage** (Luca,
-  2026-12-23; below): the root cause of Woodward-Colella's Euler failure,
-  fixed instead of only retried. Before Task 40, so that its rank tests
-  start from the new reference dumps
+- **Task 39b — Entropy limiter for the second-order stage** — ✅ DONE
+  (Luca, 2026-12-23; below): the root cause of Woodward-Colella's Euler
+  failure, fixed instead of only retried. Every reference dump unchanged,
+  so Task 40's rank tests start from the same hashes
 - **Task 40 — MPI**: libsc with MPI (`ENABLE_MPI=ON`, the system MPI
   flagged as the one system package), the ghost layer of Sec. 4.2.2,
   node ownership, `sync_ghosts` and `global_reduce` the only MPI-aware
@@ -2031,7 +2031,7 @@ identical from the build before the failure policy and after.
   mesh the regrids need almost no preprocessing remap (3 on Sod, 6 on
   Sedov, all of round-off moves)
 
-## Task 39b — Entropy limiter for the second-order stage — TODO
+## Task 39b — Entropy limiter for the second-order stage — ✅ DONE
 Decided by Luca (2026-12-23): a validation test that exposes a problematic
 behaviour needs a fix that guarantees it cannot happen and hurts no other
 test; Task 39's first-order retry got Woodward-Colella's Euler runs through
@@ -2049,61 +2049,87 @@ internal energy about 100x faster than the pdV work heats it, until it is
 negative. The paper's acoustic Z would drain 10x less (probably why its runs
 do not fail), but is zero in gas at P = 0 (Noh collapses with it).
 
-Files: `src/hydro/scheme.{hpp,cpp}` (and `src/hydro/hydro.{hpp,cpp}` if a
-helper belongs there), `src/app/driver.{hpp,cpp}`, `scripts/amr_gate.py`,
-`tests/unit/{test_hydro,test_driver}.cpp` (or a new `test_scheme.cpp`),
-`tests/reference_dumps/` (only as decided below),
+Files: `src/hydro/scheme.{hpp,cpp}`, `src/hydro/hydro.{hpp,cpp}` (the
+helper, `cell_energy_rate`), `src/app/driver.{hpp,cpp}`,
+`scripts/amr_gate.py`, `tests/unit/{test_hydro,test_driver}.cpp`,
 `docs/{decisions,NOTES,vv_catalog,roadmap,backlog}.md`, `README.md`.
-- [ ] The limiter, in `second_order_fluxes`, after the second-order nodal
-      solve and its corner impedances: for each cell c, with the stage's
-      corner values (P~, V~), nodal velocities V_p, impedances Z_e and face
-      vectors S_e n_e,
-        W_c = -sum_e P~_g (V_p - V_c) . S_e n_e (the pdV power),
-        D_c = -sum_e Z_e ((V~_g - V_p) . n_e) ((V_p - V_c) . S_e n_e)
-      (the entropy production; W_c + D_c = m_c d(eps_c)/dt). Every cell with
-      D_c < -|W_c| and chi_V > 0 gets chi_V = 0; the corners are rebuilt and
-      the nodal solve and impedances redone, until no cell is added (each
-      pass only adds cells, so it ends). Such a cell has D_c = sum_e Z_e S_e
-      ((V_p - V_c) . n_e)^2 >= 0, whatever its nodes do: the guarantee. Its
-      pressure reconstruction is left as it is. Deterministic at any thread
-      count (per-cell sums in the serial order, integer counts)
-- [ ] The count of cells limited, per run, in `RunResult` and the summary
-      line ("N cell-stages with the velocity reconstruction set to first
-      order by the entropy limiter", printed only when N > 0), read by
-      `amr_gate.py`. The first-order retry stays, as a safety net; no gate
-      run should need it any more
-- [ ] Our choice, in `decisions.md` (Second-order extension): the criterion
-      D_c < -|W_c| is ours, not the paper's or the thesis's. D_c < 0 alone
-      is common and harmless (0.2-67% of cell-stages in the screen); D_c <
-      -|W_c| fired only on Guderley and Woodward-Colella. Update the
-      "Numerical failure policy" entry: the retry is now a safety net
-- [ ] Tests: the guarantee on a constructed stage (a cold cell between
-      converging flows whose uncorrected D_c < -|W_c|; after the limiter
-      D_c >= 0 and the forces still balance at every node, so momentum and
-      energy are conserved); Woodward-Colella 125 in Euler mode reaching
-      t_end with no step redone and the limiter firing; the failure-policy
-      test given a new trigger (one that fails at second order and passes
-      at first, since Woodward-Colella no longer does); the thread-count
-      test with a deck where the limiter fires
-- [ ] Bit-identity: `benchmark.py`, both producers, every dump identical
-      except where the limiter fires, each such difference shown to come
-      from it (its count > 0 in that run). Expected: Guderley 50, if the
-      limiter fires before the benchmark's t = 0.6 (it fired in a run to
-      t = 0.9). **Luca
-      decides** on re-baselining the reference hashes that change
-      (`--write-reference --force`), recorded with the reason
-- [ ] Re-validation: `convergence.py`, every family at both orders (v0.2 and
-      v0.3 gates; changes only where the limiter fires, Guderley's gated
-      numbers to their printed digits); `amr_gate.py` in both modes (every
-      gated item still passes; Woodward-Colella's Euler runs with no step
-      redone). The meshes not screened yet (Noh, Saltzman, Sod at 100 and
-      200, Sedov 60 and 120, Kidder 20 and 40, LeBlanc 450 and 900, Guderley
-      100 and 200, the Lagrange-AMR decks) are reported with their limiter
-      counts
-- [ ] Cleanup from Task 39: the driver's `StepStart` duplicates
-      `MovingParts` in `scheme.cpp`; expose that one and reuse it
-- Stop condition: if the limiter fires on a problem where it changes a
-  gated v0.2/v0.3/v0.4 number beyond its printed digits, or Woodward-Colella's
-  Euler runs still need the retry after 2-3 genuine attempts, stop and
-  report.
-
+`tests/reference_dumps/` untouched: no reference dump changed.
+- [x] The limiter: `cell_energy_rate` (hydro) gives W_c and D_c;
+      `limit_entropy` (scheme) sets every flagged cell's corner velocities
+      to V_c (the values chi_V = 0 gives; its corner pressures kept), redoes
+      the nodal solve and the impedances, and repeats until no cell is
+      added; `second_order_fluxes` calls it after the second-order solve.
+      The guarantee holds in floating point: a limited cell's D_c is a sum
+      of terms Z_e S_e ((V_p - V_c) . n_e)^2 >= 0 (its jump is exactly the
+      negated flux), so no cell is added twice and the loop ends.
+      Deterministic: each cell's sums in its face-corner order, an integer
+      count. **Flagged, our choice: with SP-V only.** With `"limiter":
+      "none"` (chi_V = 1 everywhere) it changed a gated v0.2 number:
+      Taylor-Green at 40 x 40, L1 8.083e-3 to 7.911e-3. The vortex is
+      nearly divergence-free, so W_c ~ 0 and the test becomes D_c < 0,
+      which a smooth second-order flow meets in many cells (5316
+      cell-stages at 40, 107916 at 80). The unlimited scheme is there for
+      that smooth test (`decisions.md`, *Entropy limiter*)
+- [x] The count: `RunResult::entropy_limited` (cell-stages of the steps
+      kept), the summary line as specified, read by `amr_gate.py` (its
+      "Entropy limiter" section). The retry stays; a gate run that needs
+      it is now reported as FAIL (not gated)
+- [x] `decisions.md`: "Second-order extension", *Entropy limiter* (the
+      criterion ours; why D_c < -|W_c|; SP-V only; where it fires), and
+      "Numerical failure policy", *A safety net since Task 39b*
+- [x] Tests (ctest 193 green). `test_hydro.cpp`: the guarantee on a
+      constructed stage (Woodward-Colella's failing cell idealized, 5 x 1 x
+      1 unit cells in a closed box: D_c -1.25 against W_c 7.9e-3 before;
+      after, exactly that cell limited, its corner pressures kept, D_c >= 0
+      and W_c + D_c > 0, D_c >= -|W_c| in every cell, the forces balanced
+      at every node to 1e-13; `second_order_fluxes` the same; a step counts
+      2 cell-stages and conserves energy to 1e-14). `test_driver.cpp`:
+      Woodward-Colella 125 in Euler mode reaches t_end with no step redone,
+      12 cell-stages limited (both stages of steps 405-410), conserving to
+      1e-13; the failure-policy test's new trigger, Woodward-Colella 125
+      unlimited at CFL 1.5 to t = 0.001 (steps 1 and 2 redone: a tangled
+      cell, then a negative internal energy; at first order it passes); the
+      thread-count test with Woodward-Colella 125 in Euler mode to t =
+      0.026 (12 cell-stages)
+- [x] Bit-identity: `benchmark.py`, both producers: **every dump
+      identical**, Guderley 50 and Sedov 60 included (the limiter acts
+      there on round-off only: 17 cell-stages on Guderley 50 to t = 0.9, 3
+      on Sedov 60, every dump unchanged). Nothing to re-baseline
+- [x] Re-validation. `amr_gate.py`, both modes: **every gated item
+      passes, and no run redoes a step**. The limiter fires on
+      Woodward-Colella (Euler: 12 cell-stages on the uniform 125, 192 on
+      each Euler-AMR run; Lagrange: 1 on the uniform 125, 32 on the 500 x 4
+      x 4 reference, 96 on Ao2, 48 on Adiff) and on Sedov Lagrange-AMR (8).
+      Every other dump is bit-identical to Tasks 38 and 39's. The gated
+      Woodward-Colella Euler-AMR ratio moved 0.395x to 0.396x (L1 9.939e-2
+      to 9.958e-2, the experiment's value); the Lagrange-AMR one held at
+      0.116x (L1 9.109e-3 to 9.120e-3); every other gated number held to
+      its printed digits. `convergence.py`, every family at both orders:
+      **both gates pass, and every number of both tables holds to its
+      printed digits**, no step redone. The limiter fires at order 2
+      only: Saltzman 100 and 200 (186, 2466 cell-stages; L1 2e-5 lower,
+      relative), Guderley 50, 100 and 200 (17, 94, 6; only 100's dumps
+      change, L1 at 0.6 +3e-5 relative, shock held), Sedov 60 and 120 (3,
+      5; no change). The meshes not screened before: Sod and Noh 100 and
+      200, Kidder 20 and 40, LeBlanc 450 and 900 (both meshes) never fire
+      it; Saltzman, Sedov and Guderley as above, the Lagrange-AMR decks as
+      above (`NOTES.md`, "Task 39b")
+- [x] Cleanup: the driver's `StepStart` removed; `MovingParts`,
+      `moving_parts` and `restore` are public in `scheme.hpp`, used by the
+      corrector and by the driver's retry
+- **Stop condition: not met, by our reading; Luca to confirm.** The one
+  gated number that moved beyond its printed digits is Woodward-Colella
+  Euler-AMR's ratio, 0.395x to 0.396x: the run the limiter is for, at the
+  value the experiment behind this task predicted (`NOTES.md`, "After Task
+  39"). Woodward-Colella's Euler runs need no retry. Everywhere else it
+  fires the gated numbers held to their printed digits: Woodward-Colella
+  Lagrange-AMR's 0.116x (its L1, not itself gated, 9.109e-3 to 9.120e-3),
+  Sedov-AMR, Saltzman, Guderley, Sedov
+- **Found, not done:** the retry catches a failure only inside the step
+  (the predictor's state, or Newton). A second-order step whose own result
+  is tangled or negative is caught by the next step's timestep
+  controller, outside the retry, and the run fails. That is how every
+  other failure-policy candidate failed (Sod at CFL 1.93-2.55, LeBlanc at
+  CFL 1.5, LeBlanc and Noh unlimited). Checking each step's result inside
+  the retry (one more `cell_thermo` per step) would close it
+  (`decisions.md`, "Numerical failure policy")

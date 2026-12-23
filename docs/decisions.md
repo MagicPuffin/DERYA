@@ -263,6 +263,46 @@ stop and report rather than deciding to override it.
     --limiter mm`; every SP-V, unlimited and order-1 dump byte-identical).
     This entry and `vv_catalog.md` keep what it measured; the code is at
     commit d02a4ab (Task 23c).
+  - *Entropy limiter* (Task 39b, adopted by Luca on 2026-12-23 after the
+    trace in `NOTES.md`, "After Task 39"; **the criterion is ours**, not the
+    paper's or the thesis's). After a stage's second-order nodal solve, each
+    cell's internal-energy rate splits into a pdV power and an entropy
+    production (`cell_energy_rate`): m_c d(eps_c)/dt = W_c + D_c, with
+    W_c = -sum_e P~_g (V_p - V_c) . S_e n_e and
+    D_c = -sum_e Z_e ((V~_g - V_p) . n_e) ((V_p - V_c) . S_e n_e). Every
+    cell with D_c < -|W_c| gets chi_c(V) = 0 (its corner velocities become
+    V_c; its pressure reconstruction is kept), and the nodal solve and the
+    impedances are redone, until no cell is added (`limit_entropy`). A cell
+    so limited has D_c = sum_e Z_e S_e ((V_p - V_c) . n_e)^2 >= 0 whatever
+    its nodes do, as at first order: that is the guarantee. Every other
+    cell ends with D_c >= -|W_c|. Cost: one pass over the face corners per
+    stage, plus a nodal solve per pass where it fires. Where it does not
+    fire nothing changes, bit for bit.
+    - *Why D_c < -|W_c|:* D_c < 0 alone is common and harmless at second
+      order (0.2-67% of cell-stages in the screen of `NOTES.md`). D_c <
+      -|W_c| picks out the pathology: a cell that loses internal energy
+      while compressed (W_c > 0), or cools at more than twice its pdV rate
+      while expanding (W_c < 0). In cold gas the corner pressures are 0, so
+      W_c = 0 and the test is D_c < 0: a cell with no internal energy may
+      lose none.
+    - *SP-V only (our choice):* with `"limiter": "none"` it does not act.
+      That is the unlimited scheme of the smooth convergence test, and
+      there the criterion would act: Taylor-Green is nearly
+      divergence-free, W_c ~ 0, so the test becomes D_c < 0. Measured with
+      it on: 5316 cell-stages at 40 x 40 (none at 10 and 20), 107916 at 80;
+      the 40's gated numbers change (L1 8.083e-3 to 7.911e-3, Linf 2.141e-2
+      to 2.290e-2). On Taylor-Green with SP-V (not gated) it fires 3908
+      times at 40, L1 9.935e-3 to 9.901e-3.
+    - *Where it fires* (Task 39b's re-validation, `NOTES.md`):
+      Woodward-Colella, the case it is for, at the blast waves' collision
+      (12 cell-stages on the uniform 125 in Euler mode, 192 on each
+      Euler-AMR run, 1-96 in Lagrange mode); at order 2 on Saltzman 100
+      and 200 (186, 2466, in the cold gas the shock runs into), Guderley
+      (6-94) and Sedov (3-8). Never on Sod, Noh, Kidder or LeBlanc. No run
+      redoes a step any more. Every gated number holds to its printed
+      digits, except Woodward-Colella Euler-AMR's ratio (0.395x to
+      0.396x), the run it is for. Cost where it does not fire: 1.3-1.8% of
+      CPU at order 2.
   - *Time integration: predictor-corrector* (thesis Sec. 2.6.1, Eqs.
     2.42-2.49, alpha = 1): an Euler predictor to state (1), then the
     corrector averages the predictor's and its own fluxes and nodal
@@ -1228,6 +1268,19 @@ stop and report rather than deciding to override it.
     and the stage's entropy production drains it about 100x faster than
     the pdV work heats it. Luca (2026-12-23): fix it at the root, Task 39b
     (an entropy limiter); the retry stays as a safety net.
+  - *A safety net since Task 39b:* the entropy limiter removes that cause,
+    and no gated run needs the retry any more (`amr_gate.py` reports a run
+    that does as a FAIL, not gated). Its test needed a new trigger:
+    Woodward-Colella 125 unlimited at CFL 1.5, whose first two
+    second-order steps fail in the predictor's state. Found while looking
+    for one: the retry catches only a failure inside the step (the
+    predictor's state, or Newton). A second-order step whose own result is
+    tangled or has a negative internal energy is caught by the next step's
+    timestep controller, outside the retry, and the run fails: every other
+    candidate failed that way (Sod at CFL 1.93-2.55, LeBlanc at CFL 1.5,
+    LeBlanc and Noh unlimited). Checking each step's result inside the
+    retry would close that, for one more `cell_thermo` per step. Not done:
+    beyond Task 39b.
   - The roadmap had listed this policy as an open gap, to be decided "when
     it's first hit". This covers the step only. Negative states from a
     remap or a regrid still fail the run (the remap's FCR and the AMR

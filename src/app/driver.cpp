@@ -284,26 +284,6 @@ std::pair<double, double> relative_changes(const Totals& a, const Totals& b) {
   return {q, std::abs(b.volume - a.volume) / a.volume};
 }
 
-// What a step changes: the node positions and the cells' velocities and total
-// energies (the masses are fixed). Saved before a second-order step, so that
-// one that fails can be redone at first order from the same state.
-struct StepStart {
-  std::vector<double> x, y, z, vel_x, vel_y, vel_z, total_energy;
-};
-StepStart step_start(const HydroState& s) {
-  return {s.mesh.node_x, s.mesh.node_y, s.mesh.node_z, s.vel_x, s.vel_y, s.vel_z,
-          s.total_energy};
-}
-void restore(HydroState& s, StepStart&& start) {
-  s.mesh.node_x = std::move(start.x);
-  s.mesh.node_y = std::move(start.y);
-  s.mesh.node_z = std::move(start.z);
-  s.vel_x = std::move(start.vel_x);
-  s.vel_y = std::move(start.vel_y);
-  s.vel_z = std::move(start.vel_z);
-  s.total_energy = std::move(start.total_energy);
-}
-
 }  // namespace
 
 namespace {
@@ -464,13 +444,13 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
         // A second-order step whose numbers fail is redone at first order,
         // from the same state with the same dt (decisions.md, "Numerical
         // failure policy").
-        StepStart start = step_start(r.state);
+        lagrangian::MovingParts start = lagrangian::moving_parts(r.state);
         try {
           node_velocity = lagrangian::scheme_step(r.state, deck.boundaries, eos, r.t, dt,
                                                    deck.scheme, source, node_velocity,
-                                                   &topology);
+                                                   &topology, &r.entropy_limited);
         } catch (const lagrangian::NumericalFailure& second) {
-          restore(r.state, std::move(start));
+          lagrangian::restore(r.state, std::move(start));
           lagrangian::Scheme first = deck.scheme;
           first.order = 1;
           try {
@@ -558,6 +538,10 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
         << " cells after a regrid; relative changes across a regrid at most "
         << r.amr_conservation << " in mass, momentum and energy, " << r.amr_volume_change
         << " in volume), " << r.state.mesh.num_cells() << " cells";
+  }
+  if (r.entropy_limited > 0) {
+    log << ", " << r.entropy_limited << " cell-stage" << (r.entropy_limited > 1 ? "s" : "")
+        << " with the velocity reconstruction set to first order by the entropy limiter";
   }
   if (r.first_order_steps > 0) {
     log << ", " << r.first_order_steps << " step" << (r.first_order_steps > 1 ? "s" : "")

@@ -1389,15 +1389,15 @@ TEST_CASE("run: a failing step reports where it failed", "[app]") {
                     ContainsSubstring("step 1 from t = 0"));
 }
 
-TEST_CASE("run: a second-order step that fails is redone at first order", "[app]") {
-  // Task 39 (decisions.md, "Numerical failure policy"). Woodward-Colella on
+TEST_CASE("run: the entropy limiter gets Woodward-Colella through in Euler mode", "[app]") {
+  // Task 39b (decisions.md, "Second-order extension"). Woodward-Colella on
   // 125 x 1 x 1 in Euler mode, order-2 hydro and remap: at the collision of
-  // the two blast waves (step 409, t = 0.0258) the second-order step leaves
-  // the last cold cell between them with a negative internal energy. That step
-  // is redone at first order, logged and counted, and the run reaches t_end,
-  // conserving mass and total energy (walls at both ends). Only numerical
-  // failures are retried: a boundary law outside its domain still fails the
-  // step ("run: the steps see the time, through a pressure law").
+  // the two blast waves the second-order stage drained the last cold cell
+  // between them (cell 85) to a negative internal energy at step 409, and
+  // Task 39 redid that step at first order. The entropy limiter sets that
+  // cell's velocity reconstruction to first order in both stages of steps
+  // 405-410 (12 cell-stages), and the run reaches t_end with no step redone,
+  // conserving mass and total energy (walls at both ends).
   json j = read_deck_json("amr/woodward_colella_125");
   j["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
   j["output"] = {{"log_every", 0}};
@@ -1405,10 +1405,49 @@ TEST_CASE("run: a second-order step that fails is redone at first order", "[app]
   std::ostringstream log;
   const auto r = hydro::app::run(d, log);
   CHECK(r.t == 0.038);
-  CHECK(r.first_order_steps == 1);
-  CHECK_THAT(log.str(), ContainsSubstring("step 409 from t = 0.0257916 redone at first order: "
-                                          "cell 85 has negative internal energy"));
-  CHECK_THAT(log.str(), ContainsSubstring(", 1 step redone at first order\n"));
+  CHECK(r.first_order_steps == 0);
+  CHECK(r.entropy_limited == 12);
+  CHECK_THAT(log.str(), ContainsSubstring(", 12 cell-stages with the velocity reconstruction set "
+                                          "to first order by the entropy limiter\n"));
+  CHECK_THAT(log.str(), !ContainsSubstring("redone at first order"));
+  const HydroState start = hydro::app::initial_state(d);
+  double m0 = 0.0, m1 = 0.0, e0 = 0.0, e1 = 0.0;
+  for (Index c = 0; c < start.mesh.num_cells(); ++c) {
+    m0 += start.mass[c];
+    e0 += start.mass[c] * start.total_energy[c];
+    m1 += r.state.mass[c];
+    e1 += r.state.mass[c] * r.state.total_energy[c];
+  }
+  CHECK_THAT(m1, WithinRel(m0, 1e-13));
+  CHECK_THAT(e1, WithinRel(e0, 1e-13));
+}
+
+TEST_CASE("run: a second-order step that fails is redone at first order", "[app]") {
+  // Task 39 (decisions.md, "Numerical failure policy"), with a new trigger
+  // since the entropy limiter got Woodward-Colella's Euler runs through (Task
+  // 39b): Woodward-Colella on 125 x 1 x 1 at order 2 unlimited (no SP-V, so
+  // no entropy limiter either) and CFL 1.5, to t = 0.001. At the edge of the
+  // left blast the first two second-order steps fail (the predictor tangles
+  // cell 13, then leaves cell 14 with a negative internal energy); each is
+  // redone at first order, logged and counted, and the run reaches t_end,
+  // conserving mass and total energy (walls at both ends). Only numerical
+  // failures are retried: a boundary law outside its domain still fails the
+  // step ("run: the steps see the time, through a pressure law").
+  json j = read_deck_json("amr/woodward_colella_125");
+  j["scheme"] = {{"order", 2}, {"limiter", "none"}};
+  j["time"]["cfl"] = 1.5;
+  j["time"]["t_end"] = 0.001;
+  j["output"] = {{"log_every", 0}};
+  const Deck d = parse_deck(j.dump());
+  std::ostringstream log;
+  const auto r = hydro::app::run(d, log);
+  CHECK(r.t == 0.001);
+  CHECK(r.first_order_steps == 2);
+  CHECK_THAT(log.str(), ContainsSubstring("step 1 from t = 0 redone at first order: "
+                                          "cell 13 has non-positive volume"));
+  CHECK_THAT(log.str(), ContainsSubstring("step 2 from t = 0.000320713 redone at first order: "
+                                          "cell 14 has negative internal energy"));
+  CHECK_THAT(log.str(), ContainsSubstring(", 2 steps redone at first order\n"));
   const HydroState start = hydro::app::initial_state(d);
   double m0 = 0.0, m1 = 0.0, e0 = 0.0, e1 = 0.0;
   for (Index c = 0; c < start.mesh.num_cells(); ++c) {
@@ -1557,7 +1596,8 @@ TEST_CASE("hydro_run: the same dump at 1, 2 and 4 threads", "[app][integration]"
   // lowest, as serially) at every thread count. A build without OpenMP runs
   // each serially, and the test still holds. Since Task 34 the decks are on
   // the forest, Guderley's on the structured mesh: both producers. Since
-  // Task 36, Sod in Euler mode (the remap).
+  // Task 36, Sod in Euler mode (the remap). Since Task 39b, a run where the
+  // entropy limiter fires.
   const auto dir = std::filesystem::temp_directory_path();
   const auto slurp = [](const std::string& path) {
     std::ifstream in(path, std::ios::binary);
@@ -1658,6 +1698,18 @@ TEST_CASE("hydro_run: the same dump at 1, 2 and 4 threads", "[app][integration]"
     deck["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
     deck["time"]["t_end"] = 0.03;
     check_same(run_threads("sod_ao2_euler", deck));
+  }
+  SECTION("Woodward-Colella in Euler mode, the entropy limiter firing") {
+    // Task 39b: the limiter's per-cell rates and flags, its count (an
+    // integer reduction) and the solves it redoes, in all 12 of its stages
+    // by t = 0.026.
+    json deck = read_deck_json("amr/woodward_colella_125");
+    deck["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
+    deck["time"]["t_end"] = 0.026;
+    deck["output"] = {{"log_every", 0}};
+    std::ostringstream log;
+    CHECK(hydro::app::run(parse_deck(deck.dump()), log).entropy_limited == 12);
+    check_same(run_threads("wc_euler", deck));
   }
   SECTION("a failing run names the same cell") {
     // Sod at cfl 3 tangles in step 2: structured cell 50, and its copies 150,
