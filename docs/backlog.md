@@ -1639,11 +1639,19 @@ Tasks:
   fixed, `decisions.md`, "Remap"); item 6 is gated and holds on Sod-AMR.
   On Woodward-Colella and Sedov it fails for reasons that are not AMR's
   (SP-V's velocity factor, the remap's FCR, Woodward-Colella's own
-  round-off at its spike), whose fixes change other runs
+  round-off at its spike), whose fixes change other runs. Sedov's goes to
+  Task 40c (Luca, 2026-12-24); Woodward-Colella's are still Luca's
+- **Task 40c — SP-V's velocity factor at a speed maximum (item 6 on
+  Sedov)** — planned (Luca, 2026-12-24; below): where a cell is the
+  fastest of its stencil, Barth-Jespersen sets the factor from its layers'
+  round-off, and Eq. 7 scales the whole velocity gradient by it; try one
+  factor per part of the gradient (along u and across it), each scaling
+  only what its own controls bound, against item 6 and every gated number
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
   check (v_z and the z layers at round-off) on the AMR runs (gated since
-  Task 40b; on Woodward-Colella and Sedov after Luca's decisions there);
-  the report (`make_report.py`) extended with the v0.4 tables and figures
+  Task 40b; on Sedov after Task 40c, on Woodward-Colella after Luca's
+  decisions in Task 40b); the report (`make_report.py`) extended with the
+  v0.4 tables and figures
 - **Task 36b — exact swept-region centroids (optional, not scheduled;
   Luca, 2026-12-21)**: only if Task 39's Euler-AMR comes out clearly more
   diffusive than the paper's (its Fig. 20 plateau ~4.9%), or a regrid's
@@ -2330,7 +2338,7 @@ for the forest in the MPI build); the order of AMR item 3 (below).
   could not keep one rank's bits, stop and report; the rule is not
   loosened. **Not met:** every operation keeps them
 
-## Task 40b — The thin slab on the AMR runs (gate item 6) — fix in; stop condition reached on Woodward-Colella (Luca to decide)
+## Task 40b — The thin slab on the AMR runs (gate item 6) — fix in; stop condition reached (Sedov to Task 40c; Woodward-Colella: Luca to decide)
 Decided by Luca (2026-12-24): solve item 6 of the v0.4 gate as its own
 task, before the acceptance task, as Tasks 39b and 39c were split off
 before Task 40.
@@ -2429,7 +2437,8 @@ line: each rank's levels, ghosts included, are the whole mesh's.
      where it binds on a small projected jump (an experiment counting a
      range within 1e-12 as none keeps the slab at 1e-14, but is a
      threshold), with the reference hashes rewritten on Luca's decision;
-     (b) item 6 on Sedov reported, not gated.
+     (b) item 6 on Sedov reported, not gated. **Decided by Luca
+     (2026-12-24): (a), as Task 40c** (below), before the acceptance.
   2. *Woodward-Colella, Euler mode: the remap's FCR* (a uniform 250 x 2 x 2
      Euler run does it). A fix changes our FCR coefficients (Eqs. 15-18),
      so every Euler run, the gate's uniform comparators included. Options:
@@ -2441,3 +2450,120 @@ line: each rank's levels, ghosts included, are the whole mesh's.
      bound was sized for Sedov's 5233). Options: (a) a bound relative to
      the uniform reference's own spread; (b) 1e-11 kept, failing until
      something lowers it (SP-V's experiment gives 1.0e-11).
+
+## Task 40c — SP-V's velocity factor at a speed maximum (item 6 on Sedov) — planned
+Decided by Luca (2026-12-24): option (a) of Task 40b's first decision, as
+its own task before the acceptance, as Tasks 39b, 39c and 40b were split
+off before theirs.
+
+**The problem.** SP-V's velocity factor (paper Eq. 7) amplifies the z
+layers' round-off on Sedov, AMR or not, so item 6 fails on Sedov-AMR in
+both modes (Task 40b): |v_z| 3.9e-5 of max |V| and the z layers 1.8e-6
+apart in Lagrange mode; 1.2e-7 and 3.2e-5 in Euler mode, where the remap's
+FCR may add its share (Task 40b, decision 2). A uniform 60 x 60 x 4 slab
+without AMR (cubic cells, the finest of a half-size Sedov-AMR) does the
+same, in bursts: 5e-14 to 3e-11 over steps 35-37, 4e-9 to 6e-8 at steps
+53-54, 2.5e-6 by step 76, each time the shock enters a new ring of cells
+near the axis. At first order, and at second order without limiter, it
+stays at 1e-14 over the same 120 steps.
+
+**What is known** (`NOTES.md`, "Task 40b"):
+- the cell: the diagonal cell next to the axis (r = 0.07), the fastest of
+  its stencil; its four layers took chi_V = 0, 1.7e-12, 3.8e-12 and 0 at
+  step 35, and 0, 2.4e-10, 1.2e-9 and 0 at step 36;
+- the mechanism: Barth-Jespersen gives it (hi - ref) / (projected jump),
+  hi being the fastest of its own column, so the factor is the layers'
+  round-off over the jump; and Eq. 7 scales the whole velocity gradient
+  by it, its part across u = V_c / |V_c| included, which the projected
+  controls do not bound. Each stage hands the column's round-off back
+  multiplied by |G h| over the projected jump;
+- a threshold is no fix: counting a range within 1e-12 of the reference
+  as none keeps the uniform slab at 1.3e-14, but chi_V still moves by
+  d(hi) / jump wherever it binds on a small projected jump. The same move
+  on the FCR (a margin within the band counted as the band) made
+  Woodward-Colella Euler-AMR worse, 8.2e-6 to 4.6e-4;
+- at any cell that is the fastest of its stencil the factor is 0 or
+  round-off over the jump, which drops nearly the whole velocity gradient
+  there, its part across u included: an accuracy question as well as a
+  symmetry one;
+- the factor is part of Woodward-Colella Lagrange-AMR's 1.7e-11 at its
+  spike too (item 6's bound is 1e-11): the threshold experiment took it
+  to 1.0e-11.
+
+**The candidate** (to try first; another may replace it if it meets the
+same terms): one factor per part of the velocity gradient, each scaling
+only what its own controls bound.
+- The part along u, u u^T (grad V), by chi_V as now (Eq. 7, with its
+  near-rest direction and its pressure-boundary controls).
+- The part across u, (I - u u^T)(grad V), by its own factor: the largest
+  in [0, 1] keeping |(I - u u^T)(grad V)(x_p - x_c)| at c's nodes within
+  the largest |V_c' - (V_c' . u) u| over C(P(c)), the neighbours'
+  velocity across u.
+A limited corner value then moves by round-off when its inputs do
+(Barth-Jespersen's own bound), with no threshold and no new parameter,
+and stays rotation-invariant as SP-V is. A 1D flow keeps SP-V's limited
+gradient to round-off (its part across u is round-off). The entropy
+limiter (Task 39b) sets both factors to 0 where it sets chi_V to 0 now.
+Open, for the task: the controls of the part across u at Pressure
+boundaries (Tasks 23b, 23d). It departs from the paper, whose Eq. 7
+scales the whole gradient by one factor: "our choice" in `decisions.md`,
+with the reason.
+
+**Plan.**
+- The split as a third `scheme.limiter` value, so that `"sp-v"` stays the
+  default and every reference dump stays as it is while the split is
+  measured (`decisions.md`, "Ordering", rule 4: the reference hashes are
+  never rewritten).
+- The uniform 60 x 60 x 4 slab first (minutes): item 6's two quantities at
+  step 120, and the factors of the diagonal cell's four layers (equal to
+  round-off across them).
+- Then the gated numbers with the split in place of SP-V: `convergence.py`
+  (v0.2, v0.3) and `amr_gate.py` (v0.4, both modes), against the terms
+  below.
+- If they are met, adoption is Luca's decision, on those numbers: whether
+  the split becomes the default, and how the reference decks then keep
+  their hashes (by naming `"sp-v"`, for instance).
+
+**Go/no-go** (fixed now, before any run; not changed after seeing
+results):
+- the uniform 60 x 60 x 4 slab within item 6's bounds at step 120
+  (|v_z| <= 1e-11 x max |V|, the z layers of every column within 1e-11 in
+  density, relative);
+- every gated v0.2/v0.3/v0.4 number within its printed digits or better
+  (a smaller error), every bound met, items 1-4 of the v0.4 gate passing
+  in both modes with no step redone;
+- no threshold and no new parameter.
+Reported, and traced if still above the bound: item 6 on Sedov-AMR in
+both modes (Euler mode may keep the FCR's share) and on Woodward-Colella
+Lagrange-AMR.
+
+Files (expected; any other is flagged):
+`src/hydro/{limiter,gradients,scheme}.{hpp,cpp}` (the factors, and the
+reconstruction that applies them), `src/io/deck.cpp` and
+`docs/deck_format.md` (the limiter's name),
+`tests/unit/{test_limiter,test_driver}.cpp`,
+`docs/{decisions,NOTES,vv_catalog,roadmap,backlog}.md`; `README.md` if a
+reported number changes.
+
+Tests:
+- `test_limiter.cpp`: a cell that is the fastest of its stencil, its
+  column mates' velocities off by round-off: the split's limited corner
+  velocities differ by round-off only (red with `"sp-v"`); a 1D velocity
+  field: the split's limited gradient is SP-V's to round-off; the SP-V
+  cases unchanged;
+- `test_driver.cpp`: the smallest uniform Sedov slab that is red today,
+  green with the split (item 6's bounds), in Lagrange mode;
+- ctest green in `build/` and `build-mpi/` (the ranks' bit-identity);
+  `benchmark.py`, both producers: every reference dump unchanged;
+- the re-validation with the split in place of SP-V: `convergence.py` and
+  `amr_gate.py` (~3.3 h), every printed number held or the change
+  explained.
+
+**Stop condition:** if 2-3 genuine attempts (the candidate, or another
+that meets its terms) do not keep the uniform slab within 1e-11, or the
+split moves a gated v0.2/v0.3/v0.4 number for the worse beyond its
+printed digits, stop and report: Eq. 7 stays, and item 6 on Sedov is
+reported, not gated (Task 40b, decision 1(b)).
+
+Not in this task: the remap's FCR and Woodward-Colella Lagrange's bound
+(Task 40b, decisions 2 and 3), still Luca's.
