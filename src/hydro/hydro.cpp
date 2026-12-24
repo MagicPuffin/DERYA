@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
+
+#include "sync.hpp"
 
 namespace hydro::lagrangian {
 
@@ -50,18 +53,15 @@ constexpr double kNewtonRegularization = 1e-8;
 constexpr double kMinJacobianTrace =
     std::numeric_limits<double>::min() / kNewtonRegularization;
 
-// The error cell_thermo throws for cell c, which failed one of its checks.
-NumericalFailure thermo_failure(const HydroState& s,
-                                const FaceVectors& faces, Index c) {
+// The error cell_thermo throws for cell c, which failed one of its checks,
+// named by its global index.
+std::string thermo_failure(const HydroState& s, const FaceVectors& faces, Index c) {
+  const std::string cell = "cell " + std::to_string(s.mesh.global_cell(c));
   const double volume = cell_volume(s.mesh, c, faces);
-  if (!(volume > 0.0)) {
-    return NumericalFailure("cell " + std::to_string(c) + " has non-positive volume " +
-                            std::to_string(volume));
-  }
+  if (!(volume > 0.0)) return cell + " has non-positive volume " + std::to_string(volume);
   const Vec3 v = cell_velocity(s, c);
   const double eps = s.total_energy[c] - 0.5 * dot(v, v);
-  return NumericalFailure("cell " + std::to_string(c) + " has negative internal energy " +
-                          std::to_string(eps));
+  return cell + " has negative internal energy " + std::to_string(eps);
 }
 
 // Component of x tangent to the (orthonormal) wall normals of the basis.
@@ -134,6 +134,23 @@ double cell_volume(const mesh::Mesh& m, Index c, const FaceVectors& faces) {
   return volume / 3.0;
 }
 
+void sync_ghost_state(HydroState& s) {
+  if (!s.mesh.partition) return;
+  const Index n = s.mesh.num_cells();
+  std::vector<std::array<double, 5>> state(n);
+  for (Index c = 0; c < n; ++c) {
+    state[c] = {s.mass[c], s.vel_x[c], s.vel_y[c], s.vel_z[c], s.total_energy[c]};
+  }
+  mesh::sync_ghost_cells(s.mesh, state);
+  for (Index c = 0; c < n; ++c) {
+    s.mass[c] = state[c][0];
+    s.vel_x[c] = state[c][1];
+    s.vel_y[c] = state[c][2];
+    s.vel_z[c] = state[c][3];
+    s.total_energy[c] = state[c][4];
+  }
+}
+
 HydroState make_state(mesh::Mesh m, const std::vector<double>& density,
                       const std::vector<double>& vel_x,
                       const std::vector<double>& vel_y,
@@ -165,20 +182,26 @@ CellThermo cell_thermo(const HydroState& s,
   t.pressure.resize(num_cells);
   t.sound_speed.resize(num_cells);
   t.shock_coefficient.resize(num_cells);
-  // The flow's energy scale: the largest specific total energy.
+  // The flow's energy scale: the largest specific total energy, over all
+  // ranks (a ghost's is its owner's).
   double energy_scale = 0.0;
 #pragma omp parallel for schedule(static) reduction(max : energy_scale)
   for (Index c = 0; c < num_cells; ++c) {
     energy_scale = std::max(energy_scale, std::abs(s.total_energy[c]));
   }
+  energy_scale = mesh::global_reduce(s.mesh, energy_scale, sync::ReduceOp::Max);
   // No exception may leave a parallel loop: a failing cell is recorded, and
   // the lowest one, where a serial loop would have stopped, thrown after it.
+  // Only this rank's cells are judged (a ghost fails on its owner too), and
+  // every rank throws, for the lowest cell over all ranks.
+  const mesh::Interval owned = s.mesh.owned_cells();
   Index failed = num_cells;
 #pragma omp parallel for schedule(static) reduction(min : failed)
   for (Index c = 0; c < num_cells; ++c) {
+    const bool judged = c >= owned.first && c < owned.last;
     const double volume = cell_volume(s.mesh, c, faces);
     if (!(volume > 0.0)) {
-      failed = std::min(failed, c);
+      if (judged) failed = std::min(failed, c);
       continue;
     }
     const Vec3 v = cell_velocity(s, c);
@@ -191,7 +214,7 @@ CellThermo cell_thermo(const HydroState& s,
     // round-off of that size. Both are clamped, more is an error.
     if (eps < 0.0) {
       if (eps < -kEnergyRoundoff * std::max(kinetic, energy_scale)) {
-        failed = std::min(failed, c);
+        if (judged) failed = std::min(failed, c);
         continue;
       }
       eps = 0.0;
@@ -201,7 +224,10 @@ CellThermo cell_thermo(const HydroState& s,
     t.sound_speed[c] = eos.sound_speed(rho, eps);
     t.shock_coefficient[c] = eos.shock_coefficient(rho, eps);
   }
-  if (failed < num_cells) throw thermo_failure(s, faces, failed);
+  const std::optional<std::string> failure = mesh::first_failure(
+      s.mesh, failed < num_cells ? s.mesh.global_cell(failed) : sync::kNoFailure,
+      failed < num_cells ? thermo_failure(s, faces, failed) : std::string());
+  if (failure) throw NumericalFailure(*failure);
   return t;
 }
 
@@ -338,17 +364,21 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
   // The sums per node are gathers over its corners, in the order of a loop
   // over the cells (mesh::node_corners), so each node adds its terms as that
   // loop would and the nodes are independent; they run in nc.order, for
-  // locality.
+  // locality. With ghosts (mesh::Partition), only the internal nodes, whose
+  // gathers are complete, are solved, and the Newton iteration stops on the
+  // largest residual and step over all ranks, so every rank iterates as one
+  // would; the external nodes then take their owners' V_p.
   mesh::NodeCorners own;
   if (!topology) own = mesh::node_corners(m);
   const mesh::NodeCorners& nc = topology ? topology->corners : own;
+  const auto solved = static_cast<Index>(nc.order.size());
 
   // Initial guess: the mean corner velocity of the cells at each node, moved
   // onto its walls (normal part as prescribed). The Newton steps are tangent
   // to the walls, so every iterate satisfies them.
   std::vector<Vec3> V(m.num_nodes());
 #pragma omp parallel for schedule(static)
-  for (Index i = 0; i < m.num_nodes(); ++i) {
+  for (Index i = 0; i < solved; ++i) {
     const Index p = nc.order[i];
     Vec3 sum{};
     for (Index e = nc.corner_offset[p]; e < nc.corner_offset[p + 1]; ++e) {
@@ -361,12 +391,14 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
     for (int d = 0; d < 3; ++d) V[p][d] += boundary.wall_velocity[p][d];
   }
 
+  const mesh::Interval owned = m.owned_cells();
   double speed = 0.0;
 #pragma omp parallel for schedule(static) reduction(max : speed)
-  for (Index c = 0; c < m.num_cells(); ++c) {
+  for (Index c = owned.first; c < owned.last; ++c) {
     const Vec3 v = cell_velocity(s, c);
     speed = std::max(speed, std::sqrt(dot(v, v)) + thermo.sound_speed[c]);
   }
+  speed = mesh::global_reduce(m, speed, sync::ReduceOp::Max);
 
   // Per corner face, fixed within the solve: S_pf and the corner velocity's
   // normal component.
@@ -396,11 +428,15 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
   std::vector<MatPair> MJ(m.num_nodes());
   std::vector<Vec3> B(m.num_nodes());
   std::vector<Vec3> R(m.num_nodes());
+  const auto converged = [&] {
+    mesh::sync_external_nodes(m, V);
+    return V;
+  };
   for (int iteration = 0; iteration < kMaxNewtonIterations; ++iteration) {
     // The largest nodal flux.
     double flux_scale = 0.0;
 #pragma omp parallel for schedule(static) reduction(max : flux_scale)
-    for (Index i = 0; i < m.num_nodes(); ++i) {
+    for (Index i = 0; i < solved; ++i) {
       const Index p = nc.order[i];
       MatPair mj{};
       Vec3 b{};
@@ -437,7 +473,8 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
     bc::apply_pressure_forces(boundary.pressure_forces, B);
     double residual = 0.0;
 #pragma omp parallel for schedule(static) reduction(max : residual)
-    for (Index p = 0; p < m.num_nodes(); ++p) {
+    for (Index i = 0; i < solved; ++i) {
+      const Index p = nc.order[i];
       Vec3 r;
       for (int d = 0; d < 3; ++d) {
         const auto& row = MJ[p][d];
@@ -446,11 +483,14 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
       R[p] = tangential(r, bases[p]);
       residual = std::max(residual, std::sqrt(dot(R[p], R[p])));
     }
-    if (residual <= kNewtonTolerance * flux_scale) return V;
+    std::array<double, 2> test = {residual, flux_scale};
+    mesh::global_reduce(m, test.data(), 2, sync::ReduceOp::Max);
+    if (test[0] <= kNewtonTolerance * test[1]) return converged();
 
     double max_step = 0.0;
 #pragma omp parallel for schedule(static) reduction(max : max_step)
-    for (Index p = 0; p < m.num_nodes(); ++p) {
+    for (Index i = 0; i < solved; ++i) {
+      const Index p = nc.order[i];
       Mat3 A;
       for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) A[i][j] = MJ[p][i][j][1];
@@ -462,7 +502,8 @@ std::vector<Vec3> nodal_velocities(const HydroState& s,
       for (int d = 0; d < 3; ++d) V[p][d] -= step[d];
       max_step = std::max(max_step, std::sqrt(dot(step, step)));
     }
-    if (max_step <= kStepRoundoff * speed) return V;
+    max_step = mesh::global_reduce(m, max_step, sync::ReduceOp::Max);
+    if (max_step <= kStepRoundoff * speed) return converged();
   }
   throw NumericalFailure("nodal solver: Newton did not converge in " +
                          std::to_string(kMaxNewtonIterations) + " iterations");

@@ -60,6 +60,10 @@ Indicator indicator(const lagrangian::HydroState& s, const bc::BoundarySet& bcs,
 // buffer times) are refined (+1) if below max_level, else kept (0); any
 // other cell with metric < coarsen_ratio threshold is coarsened (-1) if
 // above level 0 (Forest::adapt coarsens only whole families), else kept.
+// With a partitioned mesh (mesh::Partition), whose ghosts' metrics are not
+// theirs (C(P(c)) reaches beyond the rank), each ghost's request takes its
+// owner's before each buffer layer: the flags of this rank's cells are
+// then those of one rank, a ghost's are not. Collective then.
 struct FlagParams {
   double threshold = 0.0;
   double coarsen_ratio = 0.2;  // eps_T
@@ -68,6 +72,6 @@ struct FlagParams {
 };
 std::vector<int> flags(const Indicator& indicator, const std::vector<int>& level,
                        const lagrangian::NodeNeighborhoods& neighborhoods,
-                       const FlagParams& params);
+                       const FlagParams& params, const mesh::Mesh* mesh = nullptr);
 
 }  // namespace hydro::amr

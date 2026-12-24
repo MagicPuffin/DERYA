@@ -19,9 +19,18 @@ stop and report rather than deciding to override it.
   the flag flipped there. No MPI on the hand-rolled mesh: v0.4 replaces
   it, so that work would be thrown away (`roadmap.md`, "v0.3.5 and
   parallelism").
+  *Done in Task 40:* `ENABLE_MPI=ON` (the `mpi` preset, `build-mpi/`)
+  builds libsc and p4est with the system's MPI, and `src/sync/` is the
+  only code above `src/forest/` that calls MPI: halo exchanges of ghost
+  cells and external nodes, min/max and integer reductions, ordered
+  gathers, collective failure. How a rank's mesh and every step keep one
+  rank's arithmetic: "MPI ranks keep one rank's arithmetic" below.
 - **Field layout:** Structure-of-Arrays, local-index-plus-ghost-flag
   addressing throughout (the ghost half is a no-op until v0.4, but the
-  addressing scheme is designed in from the start).
+  addressing scheme is designed in from the start). *Done in Task 40*
+  (`mesh::Partition`): a rank's cells are a contiguous range of its local
+  cells, the ghosts around it in global order, and each node carries
+  internal and owned flags; one rank's mesh has no partition at all.
 - **Module boundaries are enforced by the build system**, not convention —
   each `src/<module>/` is its own CMake target; a module linking against
   something it shouldn't is a build failure.
@@ -559,7 +568,8 @@ stop and report rather than deciding to override it.
 - **Build trees:** `build/` is optimized with debug symbols
   (`RelWithDebInfo`, the default build type and the `default` preset) and is
   where tests run; `build-debug/` (`Debug`, the `debug` preset) is only for
-  stepping through code. The integration tests are ~12x slower unoptimized
+  stepping through code; `build-mpi/` (the `mpi` preset, Task 40) is
+  `build/` with MPI, for runs on several ranks, its own `_deps/`. The integration tests are ~12x slower unoptimized
   (Saltzman: 2.5 min vs 11 s). Results are bit-identical between the two,
   since neither uses `-ffast-math` or FMA contraction (no `-march`); keep it
   that way, or expect last-bit differences the test tolerances must absorb.
@@ -638,6 +648,82 @@ stop and report rather than deciding to override it.
   `OMP_NUM_THREADS=1`; the thread-count test sets its own. On this 2-core
   machine, 2 threads: 4 (the hyperthreads) are within 5% of 2 on the 2D
   decks and 11-17% slower on the small Sod and Noh ones.
+
+- **MPI ranks keep one rank's arithmetic** (v0.4, Task 40). Every dump on
+  any number of ranks is the one-rank dump, bit for bit, and so is the log
+  (the gate's item 7; rule 3 of "Ordering" below). The design:
+  - *A rank's mesh* (`Forest::mesh`, `mesh::Partition`, paper Sec. 4.2.2):
+    its leaves, a contiguous run of p4est's order (Sec. 4.1.2), and p4est's
+    full ghost layer (every other rank's leaf touching one of them), all in
+    global order, so that a node's gather over its cells, a face's first
+    reaching cell (its owner) and every per-face scatter run in global
+    order. Each ghost is complete, as on its owner: which of its edge
+    midpoints and face centers are nodes, and whether the leaf across each
+    side is coarser, come from the owner (24 bits, `p8est_ghost_exchange_
+    custom`); a ghost's far hanging node that is no local leaf's corner is
+    added after the corners. A ghost's face whose other cell is not local
+    (external) belongs, as on one rank, to the lower of the two in global
+    order, which is the leaf across iff the octant level with the ghost
+    across is before it (an octant's descendants are contiguous in p4est's
+    order); its nodes then take that leaf's order (level, coarser: the
+    quarter of its split side, finer: its side). So every local cell's
+    nodal face vectors, volume, centroid and thermo are its owner's, bit
+    for bit; a node is internal if it is a node of one of the rank's
+    cells (all of its cells are then local), external otherwise; it is
+    owned by the rank of the lowest cell that has it as an octant corner
+    (the paper's rule), which numbers it on one rank, so a rank's owned
+    nodes in local order are in global order.
+  - *What is synced* (`src/sync/`, the halos of `mesh::Partition`): each
+    rank computes every local cell and node, and a value is exact where its
+    inputs are: on its cells and internal nodes. The rest comes from the
+    owners: V_p at the external nodes after every nodal solve (inside
+    `nodal_velocities`), which makes each ghost's Green gradients,
+    impedances, entropy-limiter decision, corner forces and update its
+    owner's, so a Lagrangian step syncs nothing else; the SP-V factors
+    (a ghost's C(P(c)) reaches beyond the rank); in the remap, the
+    limited least-squares gradients, the FCR coefficients each round and
+    the state after each substep (external faces carry no flux); the AMR
+    criterion's refine requests before each buffer layer; the initial
+    state; in a regrid, the old and new cells' fates, item 3's flagged
+    sides, each Alg. 2 and item 3 level's moved positions, the new nodes'
+    positions and velocities, a blamed family (reported to its owner) and
+    the held regrid's rings (one neighborhood per round).
+  - *Reductions*: min and max (`cell_thermo`'s energy scale, the Newton
+    residual, flux scale, step and speed, dt), integer sums (counts) and
+    any; never a sum of doubles. Sums of doubles run in global order on
+    gathered values: the energy spike's mass, the wall planes of the
+    remap's ghost images (each face's terms replayed in global face
+    order), the AMR conservation totals. Ids in messages are global.
+    Every collective of the numerical code goes over the ranks of the mesh
+    it works on (`mesh.hpp`'s wrappers of `sync`): a mesh with no
+    partition is whole on this rank and involves no other, even when the
+    program runs on several (a forest of `Forest::Ranks::ThisRank`, as the
+    tests' references).
+  - *Collective failure*: a check that fails on some ranks fails on all
+    with one message, or the others would wait at their next collective
+    call: `cell_thermo` throws for the lowest failing cell over all ranks
+    with its owner's message (so the first-order retry is collective), the
+    Newton iteration, the remap's substeps and the regrid's retries and
+    errors are global decisions, the initial state fails with the lowest
+    rank's error, a dump write with rank 0's. As a safety net, a rank that
+    meets an exception the others did not (a bug) aborts the run after a
+    minute (`sync::after_error`), rather than hanging.
+  - *Repartition* after each regrid that changes the mesh, and after the
+    initial refinement and adaptation (`Forest::partition`, `amr::
+    repartition`): even by leaf count, each family of 8 on one rank, so it
+    can be coarsened; each cell's state and its nodes' positions and
+    velocities travel with it (`p8est_transfer_custom`) and the mesh is
+    rebuilt. A regrid itself keeps leaves on their ranks.
+  - *One rank only*: the structured mesh (no MPI on the hand-rolled mesh,
+    above) and probes (their ids are one rank's) are refused on several
+    ranks. Dumps and the log are rank 0's.
+  - *Not done*: load balance beyond leaf counts (a coarse cell and a fine
+    one cost alike), overlap of communication and computation, and
+    `find_walls`' gather of every wall face per call, which is O(N) on a
+    thin slab; speed was not the aim (the gate's item 7 is bit-identity).
+    Measured anyway: on this machine's two cores, 2 ranks run the forest
+    benchmark decks 1.6-1.8x faster than one, a little faster than 2
+    threads (`NOTES.md`, "Task 40").
 
 - **v0.4 setups**, decided in Task 31 from paper Secs. 4-6 (the
   algorithms, not only the headings) and the p4est/libsc v2.8.8 sources.
@@ -880,6 +966,9 @@ stop and report rather than deciding to override it.
        order. With identical values, the AMR flags and the 2:1 balance
        are identical too. If an operation can't keep this, the task
        stops and reports; the rule is not loosened in passing.
+       *Held in Task 40* with no operation changed but the order of AMR
+       item 3 (below), which changes no run checked: how, in "MPI ranks
+       keep one rank's arithmetic"; the checks in `NOTES.md`, "Task 40".
     4. *References:* Task 26's hashes stay valid for the hand-rolled
        producer and are never rewritten. The forest gets its own
        reference, `tests/reference_dumps/forest/hashes.json`, written
@@ -1061,6 +1150,15 @@ stop and report rather than deciding to override it.
     edge-hanging nodes moved to their midpoints. In Lagrange mode they
     really are off the midpoints: an edge-hanging node moves with the
     flow, not with its edge's ends.
+    *Changed in Task 40:* the cells' moves run level by level from the
+    coarsest, not in cell order. A cell's octant corner can be the edge
+    midpoint of a coarser cell, which item 3 may move too; in cell order a
+    finer cell numbered first read that corner before it moved, and its
+    own moved nodes were then off the midpoints of their final edges. By
+    level, every corner is final when it is read, which is also what ranks
+    need (a coarser cell moving a node may be another rank's). The two
+    orders differ only when such a pair is reached finer first: every dump
+    checked in Task 40 equals the cell-order build's (`NOTES.md`).
   - *The preprocessing remap:* one `remap::remap` of the state from the
     old positions to the preprocessed ones, at `amr.remap_order`, skipped
     when no node moved (bit for bit).
@@ -1319,7 +1417,14 @@ stop and report rather than deciding to override it.
   `tests/oracle_data/`, regenerated via `scripts/gen_oracle_data.py`.
 - **Tier 3 — parallel structural smoke tests:** deferred until v0.4's MPI
   task (no parallelism to smoke-test before then): the same decks on 1, 2
-  and 4 ranks, dumps bit-identical to one rank ("v0.4 setups").
+  and 4 ranks, dumps bit-identical to one rank ("v0.4 setups"). *Done in
+  Task 40*, in the MPI build's ctest: every forest deck of `decks/`, cut
+  to ~30 steps (the AMR decks regridding every 5), and the retry, the
+  entropy limiter, threads with ranks, more ranks than cells and a
+  failing run, through `mpiexec` (`test_driver.cpp`, "[ranks]"; a forest
+  deck not in its table fails it); the `[mpi]` unit tests (each rank's
+  mesh against the whole one, the halos, the sync layer) on 2, 3 and 4
+  ranks; full runs by `benchmark.py --ranks` against the forest hashes.
 - Deck format: `nlohmann::json`.
 
 ## Scope

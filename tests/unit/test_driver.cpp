@@ -3080,3 +3080,238 @@ TEST_CASE("hydro_run: Sod with static AMR regions conserves and stays 1D", "[app
   INFO("L1 " << l1);
   CHECK(l1 < 0.006);
 }
+
+#ifdef HYDRO_MPIEXEC
+namespace {
+
+// mpiexec, from this process: its environment is that of an MPI singleton
+// (test_main.cpp holds a sync::Session), whose Open MPI variables would make
+// the new launch believe it runs inside this one.
+std::string mpiexec(int ranks) {
+  return std::string("unset $(env | grep -oE '^(OMPI|PMIX|ORTE|OPAL)_[A-Za-z0-9_]*'); \"") +
+         HYDRO_MPIEXEC + "\" " + HYDRO_MPIEXEC_NUMPROC_FLAG + " " + std::to_string(ranks) + " " +
+         HYDRO_MPIEXEC_FLAGS;
+}
+
+// What hydro_run printed and wrote on 1, 2 and 4 ranks.
+struct RankRuns {
+  std::vector<std::string> dumps;   // empty for a failing run
+  std::vector<std::string> logs;    // its stdout (rank 0's)
+  std::vector<std::string> errors;  // its stderr's lines from hydro_run
+};
+
+// Runs the deck under mpiexec on 1, 2 and 4 ranks, `threads` OpenMP threads
+// each; a run must exit with 0, or non-zero with `fails`.
+RankRuns run_ranks(const std::string& name, json deck, bool fails = false,
+                   const std::vector<int>& ranks = {1, 2, 4}, int threads = 1) {
+  const auto dir = std::filesystem::temp_directory_path();
+  const auto slurp = [](const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  const auto deck_path = (dir / ("hydro_test_ranks_" + name + ".json")).string();
+  const json output = deck.value("output", json::object());
+  deck["output"] = {{"log_every", output.value("log_every", 0)}};
+  std::ofstream(deck_path) << deck.dump();
+  RankRuns runs;
+  for (const int n : ranks) {
+    const auto base = (dir / ("hydro_test_ranks_" + name + "_" + std::to_string(n))).string();
+    const std::string log = base + ".log", err = base + ".err";
+    // The dump path is the same for every rank count, so the logs can match.
+    const std::string shared = (dir / ("hydro_test_ranks_" + name + "_dump.json")).string();
+    std::filesystem::remove(shared);
+    const std::string cmd = "export OMP_NUM_THREADS=" + std::to_string(threads) + "; " +
+                            mpiexec(n) + " \"" + HYDRO_RUN_EXE + "\" \"" + deck_path + "\" \"" +
+                            shared + "\" > \"" + log + "\" 2> \"" + err + "\"";
+    const int status = std::system(cmd.c_str());
+    INFO(name << " on " << n << " ranks: " << slurp(err));
+    if (fails) {
+      CHECK(status != 0);
+    } else {
+      REQUIRE(status == 0);
+      runs.dumps.push_back(slurp(shared));
+    }
+    runs.logs.push_back(slurp(log));
+    // hydro_run's own lines (mpiexec adds its notice of the exit, which
+    // names whichever rank exited first).
+    std::string errors;
+    std::istringstream lines(slurp(err));
+    for (std::string line; std::getline(lines, line);) {
+      if (line.rfind("hydro_run: ", 0) == 0) errors += line + '\n';
+    }
+    runs.errors.push_back(errors);
+    for (const auto& path : {shared, log, err}) std::filesystem::remove(path);
+  }
+  std::filesystem::remove(deck_path);
+  return runs;
+}
+
+// Every entry the same, and the first not empty.
+void check_same(const std::vector<std::string>& v) {
+  REQUIRE(!v.empty());
+  CHECK(!v[0].empty());
+  for (std::size_t i = 1; i < v.size(); ++i) CHECK(v[i] == v[0]);
+}
+
+}  // namespace
+
+TEST_CASE("hydro_run: every forest deck gives the same dump on 1, 2 and 4 ranks",
+          "[app][integration][ranks]") {
+  // Task 40, Tier 3 (decisions.md, "Testing"): each rank's mesh holds its
+  // cells and one layer of ghosts, every node gather sums in global cell
+  // order and the only reductions are min and max, so the dumps (rank 0's,
+  // in global order) are one rank's, bit for bit, and so are the logs. Every
+  // forest deck of decks/, cut to about 30 steps; the AMR decks regrid every
+  // 5 steps. A forest deck added to decks/ must be added here.
+  const std::map<std::string, double> t_end = {
+      {"leblanc", 0.387},
+      {"noh", 0.00351},
+      {"saltzman", 0.00351},
+      {"sod", 0.0339},
+      {"sod_euler", 0.0261},
+      {"sod_uneven", 0.0316},
+      {"taylor_green", 0.190},
+      {"amr/sedov_amr", 0.00144},
+      {"amr/sod_200", 0.0164},
+      {"amr/sod_amr", 0.0164},
+      {"amr/woodward_colella_125", 0.000747},
+      {"amr/woodward_colella_500", 0.000186},
+      {"amr/woodward_colella_amr", 0.000186},
+      {"convergence/kidder_10", 0.0374},
+      {"convergence/kidder_20", 0.0187},
+      {"convergence/kidder_40", 0.00938},
+      {"convergence/leblanc_225", 0.387},
+      {"convergence/leblanc_450", 0.193},
+      {"convergence/leblanc_900", 0.0968},
+      {"convergence/leblanc_layer_225", 0.0140},
+      {"convergence/leblanc_layer_450", 0.00703},
+      {"convergence/leblanc_layer_900", 0.00351},
+      {"convergence/noh_50", 0.00351},
+      {"convergence/noh_100", 0.00351},
+      {"convergence/noh_200", 0.00351},
+      {"convergence/saltzman_50", 0.00351},
+      {"convergence/saltzman_100", 0.00351},
+      {"convergence/saltzman_200", 0.00351},
+      {"convergence/sedov_30", 0.0235},
+      {"convergence/sedov_60", 0.00589},
+      {"convergence/sedov_120", 0.00147},
+      {"convergence/sod_50", 0.0679},
+      {"convergence/sod_100", 0.0339},
+      {"convergence/sod_200", 0.0169},
+  };
+  std::vector<std::string> missing;
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(DECK_DIR)) {
+    if (entry.path().extension() != ".json") continue;
+    std::ifstream in(entry.path());
+    const json deck = json::parse(in);
+    if (!deck.contains("mesh") || deck["mesh"].value("producer", "structured") != "forest") {
+      continue;
+    }
+    const std::string name =
+        std::filesystem::relative(entry.path(), DECK_DIR).replace_extension().string();
+    if (t_end.count(name) == 0) missing.push_back(name);
+  }
+  CHECK(missing.empty());
+  for (const auto& [name, t] : t_end) {
+    SECTION(name) {
+      json deck = read_deck_json(name);
+      deck["time"]["t_end"] = t;
+      if (deck.contains("amr")) deck["amr"]["stride"] = 5;
+      const RankRuns runs = run_ranks(std::filesystem::path(name).filename().string(), deck);
+      check_same(runs.dumps);
+      check_same(runs.logs);
+    }
+  }
+}
+
+TEST_CASE("hydro_run: the retry, the entropy limiter, threads and failures on 1, 2 and 4 ranks",
+          "[app][integration][ranks]") {
+  SECTION("a second-order step redone at first order, inside the step or by its result") {
+    // The retry is collective: the failure is found on the rank that owns
+    // the cell and every rank redoes the step (decisions.md, "Numerical
+    // failure policy").
+    json wc = read_deck_json("amr/woodward_colella_125");
+    wc["scheme"] = {{"order", 2}, {"limiter", "none"}};
+    wc["time"]["cfl"] = 1.5;
+    wc["time"]["t_end"] = 0.001;
+    RankRuns runs = run_ranks("retry_wc", wc);
+    check_same(runs.dumps);
+    check_same(runs.logs);
+    CHECK_THAT(runs.logs[2], ContainsSubstring("step 2 from t = 0.000320713 redone at first order: "
+                                               "cell 14 has negative internal energy"));
+    json sod = read_deck_json("sod");
+    sod["scheme"] = {{"order", 2}};
+    sod["time"]["cfl"] = 2.0;
+    sod["time"]["t_end"] = 0.02;
+    runs = run_ranks("retry_sod", sod);
+    check_same(runs.dumps);
+    check_same(runs.logs);
+    CHECK_THAT(runs.logs[2], ContainsSubstring("step 1 from t = 0 redone at first order: "
+                                               "cell 201 has non-positive volume"));
+  }
+  SECTION("the entropy limiter firing, in Euler mode") {
+    json deck = read_deck_json("amr/woodward_colella_125");
+    deck["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
+    deck["time"]["t_end"] = 0.026;
+    const RankRuns runs = run_ranks("limiter", deck);
+    check_same(runs.dumps);
+    check_same(runs.logs);
+    CHECK_THAT(runs.logs[2],
+               ContainsSubstring(", 12 cell-stages with the velocity reconstruction"));
+  }
+  SECTION("ranks and threads together") {
+    // 2 ranks of 2 threads give one rank's dump.
+    json deck = read_deck_json("amr/sod_amr");
+    deck["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
+    deck["time"]["t_end"] = 0.03;
+    const RankRuns one = run_ranks("threads_1", deck, false, {1});
+    const RankRuns two = run_ranks("threads_2", deck, false, {2}, 2);
+    check_same({one.dumps[0], two.dumps[0]});
+  }
+  SECTION("fewer leaves than ranks, AMR included") {
+    // 3 base cells on 4 ranks: a rank with no cell until the first regrid
+    // refines one (8 children, kept together), and after the last coarsens
+    // it back.
+    json deck = read_deck_json("sod");
+    deck["mesh"]["cells"] = {3, 1, 1};
+    deck["scheme"] = {{"order", 2}};
+    deck["time"]["t_end"] = 0.05;
+    deck["amr"] = json::parse(R"({"stride": 2, "regions": [
+        {"min": [0.3, -1, -1], "max": [0.7, 1, 1], "level": 1, "until": 0.03}]})");
+    const RankRuns runs = run_ranks("tiny", deck);
+    check_same(runs.dumps);
+    check_same(runs.logs);
+  }
+  SECTION("a failing run names the same cell") {
+    // Sod at cfl 3 tangles in step 2: the run names the lowest tangled cell
+    // in global order on any number of ranks, and every rank stops there.
+    json deck = read_deck_json("sod");
+    deck["time"]["cfl"] = 3.0;
+    const RankRuns runs = run_ranks("tangled", deck, true);
+    check_same(runs.errors);
+    CHECK_THAT(runs.errors[0], ContainsSubstring("step 2 "));
+    CHECK_THAT(runs.errors[0], ContainsSubstring(" has non-positive volume"));
+  }
+  SECTION("what runs on one rank only") {
+    // The structured mesh (decisions.md: no MPI on the hand-rolled mesh) and
+    // probes, refused before the first step on every rank.
+    json deck = read_deck_json("sod");
+    deck["mesh"]["producer"] = "structured";
+    RankRuns runs = run_ranks("structured", deck, true, {2});
+    CHECK_THAT(runs.errors[0], ContainsSubstring("the structured mesh runs on one rank"));
+    deck = read_deck_json("sod");
+    const auto dir = std::filesystem::temp_directory_path();
+    const std::string deck_path = (dir / "hydro_test_ranks_probe.json").string();
+    std::ofstream(deck_path) << deck.dump();
+    const std::string err = (dir / "hydro_test_ranks_probe.err").string();
+    const std::string cmd = "export OMP_NUM_THREADS=1; " + mpiexec(2) + " \"" + HYDRO_RUN_EXE +
+                            "\" \"" + deck_path + "\" \"" + deck_path +
+                            ".dump\" --probe 3 > /dev/null 2> \"" + err + "\"";
+    CHECK(std::system(cmd.c_str()) != 0);
+    std::ifstream in(err);
+    const std::string message((std::istreambuf_iterator<char>(in)), {});
+    CHECK_THAT(message, ContainsSubstring("probe: probes run on one rank"));
+    for (const auto& path : {deck_path, deck_path + ".dump", err}) std::filesystem::remove(path);
+  }
+}
+#endif

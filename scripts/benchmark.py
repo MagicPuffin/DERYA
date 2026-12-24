@@ -20,6 +20,13 @@ reference or any run fails.
 header; without it the environment's OMP_NUM_THREADS, if any, is left as it
 is. A build without OpenMP ignores it.
 
+--ranks N runs hydro_run under mpiexec on N ranks (--mpiexec, default
+"mpiexec", with --oversubscribe: Open MPI counts this machine's 2 cores as
+its slots), the forest producer only (the structured mesh runs on one rank),
+against the same reference: the v0.4 gate's item 7, MPI ranks bit-identical
+to one rank (Task 40). The build must have MPI (build-mpi/, the "mpi"
+preset); CPU time is then the ranks' together, RSS the largest rank's.
+
 --producer picks the mesh producer of every deck (decisions.md,
 "Ordering", rule 4): "structured" (the default), the hand-rolled mesh,
 checked against Task 26's hashes, tests/reference_dumps/hashes.json; or
@@ -37,7 +44,7 @@ min per repeat on this machine (Sedov 60 ~4 min, Taylor-Green 80 ~3 min).
 Usage:
   python3 scripts/benchmark.py [--decks sod_200_o1 ...] [--repeat 3]
       [--producer structured|forest] [--threads N] [--hydro-run build/src/app/hydro_run] [--workdir DIR]
-      [--write-reference [--force]]
+      [--ranks N [--mpiexec mpiexec]] [--write-reference [--force]]
 """
 import argparse
 import hashlib
@@ -107,13 +114,14 @@ def prepare(name, work, producer):
     return deck_path, dumps
 
 
-def run(hydro_run, deck_path, dumps, env):
-    """One run: (CPU seconds, wall seconds, peak RSS in MB, {label: sha256},
-    steps), or raises with the run's output."""
+def run(hydro_run, deck_path, dumps, env, launcher=()):
+    """One run (under launcher, an mpiexec command, if given): (CPU seconds,
+    wall seconds, peak RSS in MB, {label: sha256}, steps), or raises with the
+    run's output."""
     for path in dumps.values():
         path.unlink(missing_ok=True)
     start = time.perf_counter()
-    proc = subprocess.Popen([str(hydro_run), str(deck_path), str(dumps["final"])],
+    proc = subprocess.Popen([*launcher, str(hydro_run), str(deck_path), str(dumps["final"])],
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
                             env=env)
     stderr = proc.stderr.read()
@@ -157,6 +165,8 @@ def main():
                         help="OMP_NUM_THREADS for hydro_run (default: the environment's)")
     parser.add_argument("--hydro-run", default=str(REPO / "build" / "src" / "app" / "hydro_run"))
     parser.add_argument("--workdir", help="keep the decks and dumps here (default: a temporary dir)")
+    parser.add_argument("--ranks", type=int, help="run under mpiexec on this many ranks (forest)")
+    parser.add_argument("--mpiexec", default="mpiexec", help="with --ranks (default: mpiexec)")
     parser.add_argument("--write-reference", action="store_true",
                         help="record the hashes and timings in the producer's reference")
     parser.add_argument("--force", action="store_true",
@@ -167,6 +177,15 @@ def main():
         args.decks = decks
     elif not set(args.decks) <= set(decks):
         sys.exit(f"--producer {args.producer} runs only {' '.join(decks)}")
+    launcher = ()
+    if args.ranks is not None:
+        if args.ranks < 1:
+            sys.exit("--ranks must be at least 1")
+        if args.producer != "forest":
+            sys.exit("--ranks runs the forest producer (the structured mesh runs on one rank)")
+        if args.write_reference:
+            sys.exit("--write-reference is written from one process, not under --ranks")
+        launcher = (args.mpiexec, "-np", str(args.ranks), "--oversubscribe")
     reference_path = REFERENCE[args.producer]
     if args.write_reference and reference_path.exists() and not args.force:
         sys.exit(f"{reference_path} exists: it is written once and kept; --force to replace it")
@@ -181,7 +200,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = pathlib.Path(args.workdir or tmp).resolve()
         work.mkdir(parents=True, exist_ok=True)
-        print(f"hydro_run: {args.hydro_run}, producer {args.producer}, OMP_NUM_THREADS="
+        ranks = f", {args.ranks} ranks" if args.ranks is not None else ""
+        print(f"hydro_run: {args.hydro_run}, producer {args.producer}{ranks}, OMP_NUM_THREADS="
               f"{env.get('OMP_NUM_THREADS', '(unset)')}", flush=True)
         print(f"{'deck':<20} {'steps':>6} {'cpu s':>9} {'wall s':>9} {'ref s':>9} {'speedup':>8} "
               f"{'RSS MB':>8}  dumps", flush=True)
@@ -189,7 +209,8 @@ def main():
         for name in args.decks:
             deck_path, dumps = prepare(name, work, args.producer)
             try:
-                runs = [run(args.hydro_run, deck_path, dumps, env) for _ in range(args.repeat)]
+                runs = [run(args.hydro_run, deck_path, dumps, env, launcher)
+                        for _ in range(args.repeat)]
             except RuntimeError as err:
                 print(f"{name:<20} FAILED: {err}", flush=True)
                 ok = False

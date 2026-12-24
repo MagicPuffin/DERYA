@@ -46,8 +46,10 @@ double stable_dt(const lagrangian::HydroState& s, const eos::EOS& eos,
   const auto faces = lagrangian::cell_face_vectors(m);
   const auto thermo = lagrangian::cell_thermo(s, faces, eos);
   double dt = std::min(params.max_growth * dt_prev, params.dt_max);
+  // This rank's cells, then the least over all ranks.
+  const mesh::Interval owned = m.owned_cells();
 #pragma omp parallel for schedule(static) reduction(min : dt)
-  for (Index c = 0; c < m.num_cells(); ++c) {
+  for (Index c = owned.first; c < owned.last; ++c) {
     const double volume = lagrangian::cell_volume(m, c, faces);
     const double a = thermo.sound_speed[c];
     if (a > 0.0) {
@@ -68,7 +70,7 @@ double stable_dt(const lagrangian::HydroState& s, const eos::EOS& eos,
       dt = std::min(dt, params.volume_fraction * volume / std::abs(rate));
     }
   }
-  dt = sync::global_reduce(dt, sync::ReduceOp::Min);
+  dt = mesh::global_reduce(m, dt, sync::ReduceOp::Min);
   if (!std::isfinite(dt)) {
     throw std::runtime_error("stable_dt: no criterion limits dt (set dt_max or dt_prev)");
   }

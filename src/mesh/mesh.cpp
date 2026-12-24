@@ -333,11 +333,11 @@ NodeCorners node_corners(const Mesh& m) {
   for (const Index p : m.cell_nodes) {
     if (reached[p]) continue;
     reached[p] = true;
-    nc.order.push_back(p);
+    if (m.internal_node(p)) nc.order.push_back(p);
   }
   // A node in no cell has no corners; it still gets its (empty) gather.
   for (Index p = 0; p < m.num_nodes(); ++p) {
-    if (!reached[p]) nc.order.push_back(p);
+    if (!reached[p] && m.internal_node(p)) nc.order.push_back(p);
   }
   return nc;
 }

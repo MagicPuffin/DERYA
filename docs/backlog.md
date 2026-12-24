@@ -1627,7 +1627,7 @@ Tasks:
   that fails inside it, instead of failing the run at the next step.
   Before Task 40, so the retry is complete when MPI makes it collective.
   It fires in no gated run: every reference dump and gate number unchanged
-- **Task 40 — MPI**: libsc with MPI (`ENABLE_MPI=ON`, the system MPI
+- **Task 40 — MPI** — ✅ DONE (below): libsc with MPI (`ENABLE_MPI=ON`, the system MPI
   flagged as the one system package), the ghost layer of Sec. 4.2.2,
   node ownership, `sync_ghosts` and `global_reduce` the only MPI-aware
   layer; node gathers in global cell order; repartition after each
@@ -2212,3 +2212,112 @@ changes; `tests/reference_dumps/` only as Luca decides.
   order after 2-3 genuine attempts, stop and report. **Not met:** the
   check fires on no run that passed before, and the first candidate (Sod
   at CFL 2) was the trigger
+
+## Task 40 — MPI — ✅ DONE
+Files: `CMakeLists.txt`, `CMakePresets.json` (the `mpi` preset),
+`.gitignore` (`build-mpi/`), `src/sync/{sync.hpp,CMakeLists.txt}`,
+`src/sync/sync.cpp` (new), `src/mesh/{mesh.hpp,mesh.cpp,CMakeLists.txt}`,
+`src/forest/forest.{hpp,cpp}`, `src/hydro/{hydro.hpp,hydro.cpp,scheme.cpp}`,
+`src/timestep/timestep.cpp`, `src/remap/remap.cpp`,
+`src/amr/{amr.hpp,amr.cpp,criteria.hpp,criteria.cpp}`, `src/io/dump.{hpp,cpp}`,
+`src/app/{driver.hpp,driver.cpp,main.cpp}`,
+`tests/unit/{CMakeLists.txt,test_driver.cpp}`,
+`tests/unit/{test_main.cpp,test_partition.cpp}` (new),
+`scripts/benchmark.py` (`--ranks`),
+`docs/{decisions,deck_format,SETUP,NOTES,roadmap,backlog}.md`, `README.md`. **Flagged:** `tests/unit/test_timestep.cpp` (`sync` no longer
+offers a sum of doubles, which ranks would round differently; the test
+sums an integer); the unit tests' main is ours now (`test_main.cpp`: MPI
+for the forest in the MPI build); the order of AMR item 3 (below).
+- [x] The MPI build: `ENABLE_MPI=ON` finds the system's MPI (OpenMPI 4.1.6,
+      `libopenmpi-dev`, the one system package; `docs/SETUP.md`) and
+      builds libsc and p4est with it; the `mpi` preset builds it in
+      `build-mpi/`. The default build is unchanged and needs no MPI
+- [x] `src/sync/`, the only MPI-aware code above the forest (`sync.hpp`
+      has no MPI): a `Session` (MPI from main), min/max reductions of
+      doubles, integer sums, any; `first_failure` and `collectively`
+      (collective errors: the lowest key's message on every rank);
+      `after_error` (a rank failing alone aborts the run after a minute,
+      instead of a hang); halos from requests (`make_halo`), ghost syncs and
+      the reverse OR; gathers and broadcasts in rank order
+- [x] Each rank's mesh (`Forest::mesh`, `mesh::Partition`, paper Sec.
+      4.2.2): its leaves and p4est's full ghost layer in global order, each
+      ghost complete (its shape bits from its owner,
+      `p8est_ghost_exchange_custom`), external faces in their global owner's
+      node order (three cases), internal and external nodes, node ownership
+      by the paper's rule (the lowest cell with the node as an octant
+      corner), the cell halo from p4est's ghosts and mirrors, the node halo
+      from requests. One rank: no partition, the mesh of Tasks 34-35
+- [x] The step: `cell_thermo`'s energy scale over all ranks and its
+      failure for the lowest cell over all ranks (global ids in messages);
+      the Newton solve over the internal nodes with its tests over all
+      ranks, the external nodes' V_p synced at its end (so a ghost's
+      gradients, impedances, entropy limiting, forces and update are its
+      owner's); the SP-V factors synced; the entropy limiter's count over
+      all ranks; `stable_dt` over the rank's cells
+- [x] The remap: the wall planes summed in global face order (gathered),
+      ghost gradients and FCR coefficients synced, external faces skipped,
+      the ALE CFL, violations and counts over all ranks, the ghosts' state
+      synced after each substep
+- [x] AMR: the criterion's refine requests synced per buffer layer; the
+      regrid (`amr::regrid`) as one rank's: fates and item 3's sides
+      synced, Alg. 2 and item 3 level by level with each level's positions
+      synced, refused families reported to their ranks, the held rings
+      spread one neighborhood per round, every decision and count over all
+      ranks; `amr::repartition` after each regrid that changes the mesh
+      (`Forest::partition`, families kept, state and node positions and
+      velocities carried by `p8est_transfer_custom`); the initial
+      refinement and adaptation repartitioned too
+- [x] The driver and I/O: rank 0 writes the log, errors and dumps (every
+      rank's cells and owned nodes gathered in global order); the initial
+      state on the rank's cells, then synced (its errors collective); the
+      energy spike's mass and the AMR totals summed in global order; global
+      cell counts in the log; the structured mesh and probes refused on
+      several ranks
+- [x] **Changed, flagged:** AMR item 3 moves its nodes level by level from
+      the coarsest instead of in cell order (`decisions.md`, "AMR"): ranks
+      need it, and it is the order where every moved node ends at the
+      midpoint of its final edge. The orders differ only where a coarser
+      cell's move reaches a finer cell numbered first: no run checked here
+      has one (every AMR dump equals the Task 39c binary's, below)
+- [x] Tests. `test_partition.cpp` ("[mpi]", in ctest on 1 rank and under
+      `mpiexec` on 2, 3 and 4): the sync layer; each rank's cells and
+      ghosts against the whole mesh (built on each rank alone,
+      `Forest::Ranks::ThisRank`), node lists, faces in order, owners and
+      every nodal face vector bit for bit, positions, node ownership and
+      numbering, both halos, on 7 forests (uniform, refined around a point
+      and in a band, a slab, a corner, two random three-level forests, 3
+      cells for 4 ranks), each repartitioned and as refined; all three
+      kinds of external face reached at 2, 3 and 4 ranks; repartition
+      carrying data, families kept; `amr::regrid` then `amr::repartition`
+      against the whole forest's regrid, stats and every bit of state, on
+      60 random forests (distortions, flags coarsening whole families,
+      second-order remap, node velocities: 57 regrids, 24 of them held, 3
+      failing alike) and on bent families whose coarsening is refused (18
+      refusals over 12 cases; another rank's cell reporting the family 6,
+      10 and 12 times on 2, 3 and 4 ranks, counted once by hand). `test_driver.cpp` ("[ranks]", MPI build
+      only): every forest deck of `decks/` (34, cut to ~30 steps, the AMR
+      ones regridding every 5) on 1, 2 and 4 ranks, dumps and logs
+      identical; the first-order retry (inside the step and in its result),
+      the entropy limiter, 2 ranks of 2 threads, 3 cells on 4 ranks with
+      AMR, a failing run's message, the refusals. ctest: 200 green in
+      `build/`, 205 in `build-mpi/` (the same 200 on one rank, the two
+      "[ranks]" tests, 152 s and 42 s, and "[mpi]" on 2, 3 and 4 ranks)
+- [x] Bit-identity (`NOTES.md`, "Task 40"). `benchmark.py`, one repeat:
+      structured 8 of 8 and forest 7 of 7 identical to their references
+      (`build/`), forest 7 of 7 from the build without OpenMP and on 2 and
+      4 ranks (`--ranks`). The AMR gate decks to t_end on 2 and 4 ranks
+      against the Task 39c binary on one: Sod-AMR and Woodward-Colella-AMR
+      in both modes, Sedov-AMR in Lagrange mode (485 regrids, up to 23853
+      cells), and in Euler mode to t = 0.1; every dump and summary line
+      identical
+- [x] Speed, quiet machine, best of 2, one thread per rank (`NOTES.md`):
+      2 ranks run the forest benchmark's Sod 200, Sedov 60 and Taylor-Green
+      80 1.78x, 1.67x and 1.61x faster than the Task 39c binary, a little
+      faster than 2 threads (1.54x, 1.64x, 1.55x); one rank costs MPI's
+      start-up (~0.3 s) and under 1% more. Not a gate item
+- Out of scope: load balance by cost, overlap of communication and
+  computation, a faster `find_walls` (`decisions.md`, "MPI ranks keep one
+  rank's arithmetic", "Not done")
+- **Stop condition** (`decisions.md`, "Ordering", rule 3): if an operation
+  could not keep one rank's bits, stop and report; the rule is not
+  loosened. **Not met:** every operation keeps them

@@ -7,7 +7,10 @@ argument, or `output.path` from the deck. Relative paths are resolved
 against the current directory, except the files a deck reads
 (`initial.radial_profile`), which are relative to the deck's directory. Warnings, such as the thin-slab guard, go to
 stderr. A failed run exits with status 1 and reports the step and time
-where it failed. Examples: [decks/sod.json](../decks/sod.json),
+where it failed. From the MPI build (`docs/SETUP.md`), `mpiexec -np N
+hydro_run ...` runs a forest deck on N ranks: the same dumps and log, bit
+for bit, as one rank, written by rank 0; a deck on the structured mesh,
+or with probes, runs on one rank only. Examples: [decks/sod.json](../decks/sod.json),
 [decks/noh.json](../decks/noh.json),
 [decks/saltzman.json](../decks/saltzman.json),
 [decks/taylor_green.json](../decks/taylor_green.json),
@@ -119,7 +122,9 @@ close up (`src/mesh/mesh.hpp`). On the forest they follow p4est's order
 `"producer": "structured"`. An id outside
 the mesh fails the run (status 1) before the first step; a value that is
 not a non-negative integer is a usage error (status 2). Each step with a
-probed cell costs one more geometry and thermo pass over the mesh.
+probed cell costs one more geometry and thermo pass over the mesh. Probes
+run on one rank: under `mpiexec` with more, the run fails before the first
+step.
 
 To compare a dump with an exact solution:
 `python3 scripts/plot_comparison.py DUMP [DUMP ...] [--oracle FILE] [--labels L ...] [--gamma G] [--log PANEL ...] [--xlim X0 X1] [-o PNG]`

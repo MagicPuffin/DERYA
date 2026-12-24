@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 #include <ostream>
@@ -20,6 +21,7 @@
 #include "mesh.hpp"
 #include "remap.hpp"
 #include "scheme.hpp"
+#include "sync.hpp"
 #include "timestep.hpp"
 
 namespace hydro::app {
@@ -46,8 +48,10 @@ void deposit_energy_spike(const io::Deck& deck, HydroState& s) {
                                  deck.mesh.y_max - deck.mesh.y_min,
                                  deck.mesh.z_max - deck.mesh.z_min);
   const double tol = 1e-12 * size;
+  // The cells' mass is summed in global cell order: this rank's cells', then
+  // every rank's in rank order (mesh::Partition).
   std::vector<Index> cells;
-  double mass = 0.0;
+  std::vector<double> owned_masses;
   for (Index c = 0; c < m.num_cells(); ++c) {
     const mesh::IndexRange nodes = m.cell_nodes_of(c);
     const bool touches = std::any_of(nodes.begin(), nodes.end(), [&](Index p) {
@@ -55,9 +59,12 @@ void deposit_energy_spike(const io::Deck& deck, HydroState& s) {
     });
     if (!touches) continue;
     cells.push_back(c);
-    mass += s.mass[c];
+    if (m.owns_cell(c)) owned_masses.push_back(s.mass[c]);
   }
-  if (cells.empty()) {
+  const std::vector<double> masses = mesh::all_gather(m, owned_masses);
+  double mass = 0.0;
+  for (const double cell_mass : masses) mass += cell_mass;
+  if (masses.empty()) {
     std::ostringstream msg;
     msg << "initial_state: no cell has a node on the energy spike's line (x, y) = ("
         << spike.at[0] << ", " << spike.at[1] << ")";
@@ -190,7 +197,8 @@ lagrangian::EnergySource energy_source(const io::Deck& deck) {
 
 namespace {
 
-// The deck's forest: its brick, refined by mesh.refine and balanced.
+// The deck's forest: its brick, refined by mesh.refine and balanced, then
+// split evenly between the ranks.
 forest::Forest initial_forest(const io::Deck& deck) {
   forest::Forest f(deck.mesh.nx, deck.mesh.ny, deck.mesh.nz);
   if (!deck.refine.empty()) {
@@ -204,6 +212,7 @@ forest::Forest initial_forest(const io::Deck& deck) {
       return level;
     });
     f.balance();
+    f.partition();
   }
   return f;
 }
@@ -246,7 +255,15 @@ std::vector<int> amr_flags(const io::Deck& deck, const std::vector<int>& level,
       s, bc::at_time(deck.boundaries, t), eos,
       c.type == io::AmrCriterionType::Adiff ? amr::Criterion::Adiff : amr::Criterion::Ao2, nbr,
       &topology);
-  return amr::flags(ind, level, nbr, {c.threshold, c.coarsen_ratio, c.max_level, c.buffer});
+  return amr::flags(ind, level, nbr, {c.threshold, c.coarsen_ratio, c.max_level, c.buffer},
+                    &s.mesh);
+}
+
+// This rank's cells' entries of a per-cell array (mesh::Partition): the
+// flags Forest::adapt takes.
+std::vector<int> owned_entries(const mesh::Mesh& m, const std::vector<int>& v) {
+  const mesh::Interval owned = m.owned_cells();
+  return {v.begin() + owned.first, v.begin() + owned.last};
 }
 
 // What a regrid must conserve: total mass, momentum, total energy and
@@ -256,15 +273,22 @@ struct Totals {
   double mass = 0.0, energy = 0.0, volume = 0.0, momentum_scale = 0.0;
   Vec3 momentum = {0.0, 0.0, 0.0};
 };
+// Summed in global cell order over all ranks (mesh::Partition): every
+// rank's cells gathered in rank order.
 Totals totals(const HydroState& s) {
   const auto faces = lagrangian::cell_face_vectors(s.mesh);
+  std::vector<std::array<double, 6>> mine;  // m, E, V, V_c
+  for (const Index c : s.mesh.owned_cells()) {
+    mine.push_back({s.mass[c], s.total_energy[c], lagrangian::cell_volume(s.mesh, c, faces),
+                    s.vel_x[c], s.vel_y[c], s.vel_z[c]});
+  }
   Totals t;
-  for (Index c = 0; c < s.mesh.num_cells(); ++c) {
-    const double m = s.mass[c];
-    const Vec3 v = {s.vel_x[c], s.vel_y[c], s.vel_z[c]};
+  for (const auto& cell : mesh::all_gather(s.mesh, mine)) {
+    const double m = cell[0];
+    const Vec3 v = {cell[3], cell[4], cell[5]};
     t.mass += m;
-    t.energy += m * s.total_energy[c];
-    t.volume += lagrangian::cell_volume(s.mesh, c, faces);
+    t.energy += m * cell[1];
+    t.volume += cell[2];
     for (int d = 0; d < 3; ++d) t.momentum[d] += m * v[d];
     t.momentum_scale += m * std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
   }
@@ -301,6 +325,10 @@ mesh::Mesh forest_mesh(const io::Deck& deck, const forest::Forest& f) {
 
 mesh::Mesh initial_mesh(const io::Deck& deck) {
   if (deck.producer == io::MeshProducer::Forest) return forest_mesh(deck, initial_forest(deck));
+  if (sync::size() > 1) {
+    throw std::invalid_argument(
+        "initial_mesh: the structured mesh runs on one rank (use the forest producer)");
+  }
   mesh::Mesh m = mesh::generate_structured_mesh(deck.mesh);
   if (deck.perturbation == io::MeshPerturbation::Saltzman) {
     mesh::apply_saltzman_skew(m, deck.mesh);
@@ -310,45 +338,60 @@ mesh::Mesh initial_mesh(const io::Deck& deck) {
 
 namespace {
 
-// initial_state on the mesh m of the deck's box.
+// initial_state on the mesh m of the deck's box: this rank's cells, a
+// ghost's state from its owner (mesh::Partition).
 HydroState initial_state_on(const io::Deck& deck, mesh::Mesh m) {
   const auto n = static_cast<std::size_t>(m.num_cells());
   std::vector<double> rho(n), vx(n), vy(n), vz(n), eps(n);
-  for (Index c = 0; c < m.num_cells(); ++c) {
-    Vec3 centroid = {0.0, 0.0, 0.0};
-    const mesh::IndexRange nodes = m.cell_nodes_of(c);
-    for (const Index p : nodes) {
-      centroid[0] += m.node_x[p] / nodes.size();
-      centroid[1] += m.node_y[p] / nodes.size();
-      centroid[2] += m.node_z[p] / nodes.size();
+  mesh::collectively(m, [&] {
+    for (const Index c : m.owned_cells()) {
+      Vec3 centroid = {0.0, 0.0, 0.0};
+      const mesh::IndexRange nodes = m.cell_nodes_of(c);
+      for (const Index p : nodes) {
+        centroid[0] += m.node_x[p] / nodes.size();
+        centroid[1] += m.node_y[p] / nodes.size();
+        centroid[2] += m.node_z[p] / nodes.size();
+      }
+      io::RegionState st = deck.background;
+      if (deck.taylor_green) {
+        st.density = deck.taylor_green->density;
+        st.velocity = taylor_green_velocity(*deck.taylor_green, centroid);
+        st.pressure = taylor_green_pressure(*deck.taylor_green, centroid);
+      }
+      if (deck.kidder) {
+        st.density = kidder_density(*deck.kidder, deck.gamma, std::hypot(centroid[0], centroid[1]));
+        st.velocity = {0.0, 0.0, 0.0};
+        st.pressure = std::pow(st.density, deck.gamma);
+      }
+      if (deck.radial_profile) {
+        const double r = std::hypot(centroid[0], centroid[1]);
+        const auto [density, u, pressure] = io::radial_profile_at(*deck.radial_profile, r);
+        st.density = density;
+        st.velocity = {0.0, 0.0, 0.0};
+        if (r > 0.0) st.velocity = {u * centroid[0] / r, u * centroid[1] / r, 0.0};
+        st.pressure = pressure;
+      }
+      for (const io::Region& r : deck.regions) {
+        if (inside(r, centroid)) st = r.state;
+      }
+      rho[c] = st.density;
+      vx[c] = st.velocity[0];
+      vy[c] = st.velocity[1];
+      vz[c] = st.velocity[2];
+      eps[c] = st.pressure / ((deck.gamma - 1.0) * st.density);
     }
-    io::RegionState st = deck.background;
-    if (deck.taylor_green) {
-      st.density = deck.taylor_green->density;
-      st.velocity = taylor_green_velocity(*deck.taylor_green, centroid);
-      st.pressure = taylor_green_pressure(*deck.taylor_green, centroid);
+  });
+  if (m.partition) {
+    std::vector<std::array<double, 5>> state(n);
+    for (std::size_t c = 0; c < n; ++c) state[c] = {rho[c], vx[c], vy[c], vz[c], eps[c]};
+    mesh::sync_ghost_cells(m, state);
+    for (std::size_t c = 0; c < n; ++c) {
+      rho[c] = state[c][0];
+      vx[c] = state[c][1];
+      vy[c] = state[c][2];
+      vz[c] = state[c][3];
+      eps[c] = state[c][4];
     }
-    if (deck.kidder) {
-      st.density = kidder_density(*deck.kidder, deck.gamma, std::hypot(centroid[0], centroid[1]));
-      st.velocity = {0.0, 0.0, 0.0};
-      st.pressure = std::pow(st.density, deck.gamma);
-    }
-    if (deck.radial_profile) {
-      const double r = std::hypot(centroid[0], centroid[1]);
-      const auto [density, u, pressure] = io::radial_profile_at(*deck.radial_profile, r);
-      st.density = density;
-      st.velocity = {0.0, 0.0, 0.0};
-      if (r > 0.0) st.velocity = {u * centroid[0] / r, u * centroid[1] / r, 0.0};
-      st.pressure = pressure;
-    }
-    for (const io::Region& r : deck.regions) {
-      if (inside(r, centroid)) st = r.state;
-    }
-    rho[c] = st.density;
-    vx[c] = st.velocity[0];
-    vy[c] = st.velocity[1];
-    vz[c] = st.velocity[2];
-    eps[c] = st.pressure / ((deck.gamma - 1.0) * st.density);
   }
   HydroState s = lagrangian::make_state(std::move(m), rho, vx, vy, vz, eps);
   if (deck.energy_spike) deposit_energy_spike(deck, s);
@@ -371,11 +414,13 @@ HydroState initial_adaptation(const io::Deck& deck, const eos::EOS& eos, forest:
         s, bc::at_time(deck.boundaries, 0.0), eos,
         c.type == io::AmrCriterionType::Adiff ? amr::Criterion::Adiff : amr::Criterion::Ao2, nbr);
     ind.moving.assign(ind.moving.size(), true);
-    std::vector<int> flag =
-        amr::flags(ind, level, nbr, {c.threshold, c.coarsen_ratio, c.max_level, c.buffer});
+    std::vector<int> flag = owned_entries(
+        s.mesh, amr::flags(ind, level, nbr, {c.threshold, c.coarsen_ratio, c.max_level, c.buffer},
+                           &s.mesh));
     for (int& x : flag) x = std::max(x, 0);
-    if (std::find(flag.begin(), flag.end(), 1) == flag.end()) break;
+    if (!mesh::global_any(s.mesh, std::find(flag.begin(), flag.end(), 1) != flag.end())) break;
     f.adapt(flag);
+    f.partition();
     s = initial_state_on(deck, forest_mesh(deck, f));
   }
   return s;
@@ -391,10 +436,13 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
   const eos::IdealGasEOS eos(deck.gamma);
   const lagrangian::EnergySource source = energy_source(deck);
   RunResult r{initial_state(deck), 0.0, 0};
-  check_probe_ids(probes.cells, r.state.mesh.num_cells(), "cell");
-  check_probe_ids(probes.nodes, r.state.mesh.num_nodes(), "node");
   const bool probing =
       probes.out != nullptr && !(probes.cells.empty() && probes.nodes.empty());
+  if (probing && sync::size() > 1) {
+    throw std::invalid_argument("probe: probes run on one rank");
+  }
+  check_probe_ids(probes.cells, r.state.mesh.num_cells(), "cell");
+  check_probe_ids(probes.nodes, r.state.mesh.num_nodes(), "node");
   std::vector<Vec3> node_velocity;  // of the last step; none before the first
   // AMR: the forest and its leaves' topology (its mesh is r.state.mesh).
   std::optional<forest::Forest> forest;
@@ -487,10 +535,14 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
         const Totals before = totals(r.state);
         const amr::RegridStats stats = amr::regrid(
             *forest, amr_topology, deck.mesh, r.state, node_velocity,
-            amr_flags(deck, amr_topology.cell_level, r.state, eos, r.t, topology),
+            owned_entries(r.state.mesh,
+                          amr_flags(deck, amr_topology.cell_level, r.state, eos, r.t, topology)),
             deck.boundaries, deck.amr->remap_order);
         if (stats.refined > 0 || stats.coarsened > 0) {
           ++r.regrids;
+          // The leaves evenly over the ranks again, families together
+          // (paper Sec. 4.1.2).
+          amr::repartition(*forest, amr_topology, deck.mesh, r.state, node_velocity);
           topology = lagrangian::step_topology(r.state.mesh, deck.scheme);
           if (euler) {
             reference = remap::positions(r.state.mesh);
@@ -500,7 +552,8 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
           r.amr_conservation = std::max(r.amr_conservation, q);
           r.amr_volume_change = std::max(r.amr_volume_change, v);
         }
-        r.amr_max_cells = std::max(r.amr_max_cells, static_cast<long>(r.state.mesh.num_cells()));
+        r.amr_max_cells =
+            std::max(r.amr_max_cells, static_cast<long>(r.state.mesh.global_num_cells()));
         r.amr_refined += stats.refined;
         r.amr_coarsened += stats.coarsened;
         r.amr_refused += stats.refused;
@@ -522,7 +575,7 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
     if (probing) write_probes(probes, r.state, eos, node_velocity, r.steps, r.t, dt);
     if (deck.log_every > 0 && r.steps % deck.log_every == 0) {
       log << "step " << r.steps << "  t = " << r.t << "  dt = " << dt;
-      if (deck.amr) log << "  cells = " << r.state.mesh.num_cells();
+      if (deck.amr) log << "  cells = " << r.state.mesh.global_num_cells();
       log << '\n';
     }
     if (next_dump < deck.dumps.size() && r.t == deck.dumps[next_dump].t) {
@@ -544,7 +597,7 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
         << " preprocessing remaps; at most " << r.amr_max_cells
         << " cells after a regrid; relative changes across a regrid at most "
         << r.amr_conservation << " in mass, momentum and energy, " << r.amr_volume_change
-        << " in volume), " << r.state.mesh.num_cells() << " cells";
+        << " in volume), " << r.state.mesh.global_num_cells() << " cells";
   }
   if (r.entropy_limited > 0) {
     log << ", " << r.entropy_limited << " cell-stage" << (r.entropy_limited > 1 ? "s" : "")

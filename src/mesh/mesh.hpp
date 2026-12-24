@@ -2,12 +2,17 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
 #include <vector>
+
+#include "sync.hpp"
 
 namespace hydro::mesh {
 
-// Local entity index. Plain integer for now; the local-index-plus-ghost-flag
-// addressing arrives with ghosts, at v0.4.
+// Local entity index: of this rank's entities, ghosts included (Partition).
 using Index = std::int32_t;
 
 // Face neighbor of a boundary face.
@@ -57,6 +62,35 @@ struct Interval {
   Index size() const { return last - first; }
 };
 
+// How a mesh is split between MPI ranks (Colaïtis, Guisset & Breil, SSRN
+// 5167115, Sec. 4.2.2; decisions.md, "Parallelism"). A rank's mesh holds its
+// own cells and, as ghosts, every other rank's cell that shares a node with
+// one of them (p4est's full ghost layer), all in global cell order (p4est's
+// leaf order, the cells' order on one rank), so a node's gather over its
+// cells runs in global order. Each ghost cell is complete: its nodes and
+// faces are those it has on its owner, its faces' node order the global one.
+// Its nodes that are not internal are external: a ghost's far side.
+struct Partition {
+  // This rank's cells are [owned_first, owned_last); the others are ghosts.
+  std::int32_t owned_first = 0;
+  std::int32_t owned_last = 0;
+  // Each local cell's global index (its index on one rank), and their count.
+  std::vector<std::int64_t> cell_global;
+  std::int64_t global_cells = 0;
+  // Per node: internal, a node of an owned cell (all of its cells are then
+  // local, so a gather there is complete); owned, internal and this rank's
+  // by the paper's rule, the rank of the lowest cell that has it as an
+  // octant corner, which numbers it on one rank. The owned nodes in local
+  // order are in global order.
+  std::vector<char> node_internal;
+  std::vector<char> node_owned;
+  std::int64_t global_nodes = 0;
+  // Exchange plans: each ghost cell from its owner; each external node from
+  // the owner of the first ghost cell it is a node of (internal there).
+  sync::Halo cells;
+  sync::Halo nodes;
+};
+
 // 3D unstructured polyhedral mesh: node coordinates (SoA) plus connectivity,
 // stored flat with offsets (CSR). "2D" problems run as a one-cell-thick slab
 // (nz = 1), see decisions.md.
@@ -91,6 +125,10 @@ struct Interval {
 //     face.
 //   - The node lists of a cell or a face may repeat a node (a polar mesh's
 //     axis prisms, below).
+//   - With a partition, a face of a ghost cell whose other cell is not local
+//     is external: an interior face (kInteriorFace) with one local cell, the
+//     other side kNoCell. The local cell is its owner or its neighbor as in
+//     the global mesh, so its node order is the global one.
 struct Mesh {
   std::vector<double> node_x;
   std::vector<double> node_y;
@@ -109,6 +147,10 @@ struct Mesh {
   std::vector<Index> face_owner;
   std::vector<Index> face_neighbor;
   std::vector<int> face_boundary;
+
+  // The split between ranks; null on one rank (every cell owned, every node
+  // internal and owned).
+  std::shared_ptr<const Partition> partition;
 
   Index num_nodes() const { return static_cast<Index>(node_x.size()); }
   Index num_cells() const { return static_cast<Index>(cell_node_offset.size()) - 1; }
@@ -141,7 +183,81 @@ struct Mesh {
   Interval cell_face_corners_of(Index j) const {
     return {cell_face_corner_offset[j], cell_face_corner_offset[j + 1]};
   }
+
+  // This rank's cells (Partition), all of them on one rank.
+  Interval owned_cells() const {
+    return partition ? Interval{partition->owned_first, partition->owned_last}
+                     : Interval{0, num_cells()};
+  }
+  bool owns_cell(Index c) const {
+    return !partition || (c >= partition->owned_first && c < partition->owned_last);
+  }
+  bool internal_node(Index p) const { return !partition || partition->node_internal[p]; }
+  bool owns_node(Index p) const { return !partition || partition->node_owned[p]; }
+  // Cell c's global index, and the cell count over all ranks.
+  std::int64_t global_cell(Index c) const { return partition ? partition->cell_global[c] : c; }
+  std::int64_t global_num_cells() const {
+    return partition ? partition->global_cells : num_cells();
+  }
+  // Whether face f is external (an interior face with one local cell).
+  bool external_face(Index f) const {
+    return face_boundary[f] == kInteriorFace &&
+           (face_owner[f] == kNoCell || face_neighbor[f] == kNoCell);
+  }
 };
+
+// Overwrites the ghost cells' entries of a per-cell array with their
+// owners', and the external nodes' entries of a per-node array (Partition's
+// halos); nothing on one rank. Collective.
+template <class T>
+void sync_ghost_cells(const Mesh& m, std::vector<T>& values) {
+  if (m.partition) sync::sync_ghosts(m.partition->cells, values);
+}
+template <class T>
+void sync_external_nodes(const Mesh& m, std::vector<T>& values) {
+  if (m.partition) sync::sync_ghosts(m.partition->nodes, values);
+}
+
+// sync's collectives over the ranks a mesh is split between: those of its
+// partition. A mesh with none is whole on this rank (one rank, or a forest
+// on this rank alone among several, forest::Forest::Ranks::ThisRank), and
+// each is then this rank's alone, whatever the other ranks do.
+inline double global_reduce(const Mesh& m, double local, sync::ReduceOp op) {
+  return m.partition ? sync::global_reduce(local, op) : local;
+}
+inline void global_reduce(const Mesh& m, double* values, int count, sync::ReduceOp op) {
+  if (m.partition) sync::global_reduce(values, count, op);
+}
+inline long global_sum(const Mesh& m, long local) {
+  return m.partition ? sync::global_sum(local) : local;
+}
+inline long global_max(const Mesh& m, long local) {
+  return m.partition ? sync::global_max(local) : local;
+}
+inline bool global_any(const Mesh& m, bool local) {
+  return m.partition ? sync::global_any(local) : local;
+}
+inline std::optional<std::string> first_failure(const Mesh& m, std::int64_t key,
+                                                const std::string& message) {
+  if (m.partition) return sync::first_failure(key, message);
+  if (key == sync::kNoFailure) return std::nullopt;
+  return message;
+}
+inline void collectively(const Mesh& m, const std::function<void()>& f) {
+  if (m.partition) {
+    sync::collectively(f);
+  } else {
+    f();
+  }
+}
+template <class T>
+std::vector<T> all_gather(const Mesh& m, const std::vector<T>& local) {
+  return m.partition ? sync::all_gather(local) : local;
+}
+template <class T>
+std::vector<T> gather(const Mesh& m, const std::vector<T>& local) {
+  return m.partition ? sync::gather(local) : local;
+}
 
 // How the structured box maps to space. Polar: the box's x is the radius r
 // (x_min >= 0) and its y the angle theta in degrees, z unchanged; node (r,
@@ -241,11 +357,13 @@ void apply_saltzman_skew(Mesh& m, const StructuredMeshSpec& spec);
 //   - Corners: node p's entries are corners[corner_offset[p] ..
 //     corner_offset[p + 1]), each a corner g with cell_nodes[g] == p, in
 //     increasing order (a loop over c, then its corners).
-//   - order: every node once, in the order a loop over c, then its corners
-//     first reaches it. A gather may visit the nodes in any order, its sums
-//     being per node; in this one, the cells it reads stay close together in
-//     memory (the node numbering is by layers in z, so on a thin mesh
-//     consecutive nodes would take turns over the whole mesh's cells).
+//   - order: every internal node (Partition; every node on one rank) once,
+//     in the order a loop over c, then its corners first reaches it: the
+//     nodes whose gathers are complete, which a solve visits. A gather may
+//     visit the nodes in any order, its sums being per node; in this one,
+//     the cells it reads stay close together in memory (the node numbering
+//     is by layers in z, so on a thin mesh consecutive nodes would take
+//     turns over the whole mesh's cells).
 struct NodeCorners {
   std::vector<Index> face_offset;
   std::vector<Index> face_corners;

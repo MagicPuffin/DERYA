@@ -26,6 +26,13 @@ if(HYDRO_OPENMP)
   endif()
 endif()
 
+# MPI (v0.4, Task 40): the system's, the one system package beyond the
+# compiler and CMake (decisions.md, "Parallelism"); OpenMPI 4.1.6 here
+# (libopenmpi-dev, docs/SETUP.md). The ENABLE_MPI=OFF build never needs it.
+if(ENABLE_MPI)
+  find_package(MPI REQUIRED COMPONENTS C CXX)
+endif()
+
 include(FetchContent)
 
 # --- Catch2 (unit test framework, Tier 1) -----------------------------------
@@ -47,7 +54,7 @@ FetchContent_MakeAvailable(json)
 # --- libsc and p4est (the forest, v0.4) -------------------------------------
 # decisions.md, "Mesh layout": both v2.8.8, libsc declared first, so p4est's
 # CMake finds SC::SC and skips its bundled libsc submodule. 3D only, their
-# tests and examples off, MPI following ENABLE_MPI (OFF until the MPI task).
+# tests and examples off, MPI following ENABLE_MPI.
 # jansson is optional in libsc and left off; zlib is the system's if found.
 set(SC_ENABLE_MPI ${ENABLE_MPI})
 set(SC_BUILD_TESTING OFF)

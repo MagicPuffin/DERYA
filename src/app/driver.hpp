@@ -34,7 +34,9 @@ double kidder_exact_density(const io::Kidder& k, double gamma, double t, double 
 
 // The deck's mesh, from its producer (io::MeshProducer), the forest refined
 // by the deck's mesh.refine boxes and 2:1 balanced, perturbed if the deck
-// asks for it.
+// asks for it. On several ranks, this rank's (mesh::Partition; the forest
+// repartitioned after its refinement); a structured deck is refused there
+// (std::invalid_argument). Collective.
 mesh::Mesh initial_mesh(const io::Deck& deck);
 
 // State on the deck's mesh (initial_mesh):
@@ -46,7 +48,10 @@ mesh::Mesh initial_mesh(const io::Deck& deck);
 // (io::radial_profile_at; throws std::runtime_error outside the table).
 // eps = P / ((gamma - 1) rho), except in the cells of the deck's energy
 // spike (io::EnergySpike), whose eps holds the spike's energy. Throws
-// std::runtime_error if no cell has a node on the spike's line.
+// std::runtime_error if no cell has a node on the spike's line. On several
+// ranks, each rank's cells are set, the ghosts take their owners' states,
+// the spike's mass is summed in global order, and an error is every rank's
+// (the lowest rank's). Collective.
 lagrangian::HydroState initial_state(const io::Deck& deck);
 
 // The deck's energy source (empty for none).
@@ -132,6 +137,14 @@ struct Probes {
 // Throws std::invalid_argument,
 // before the first step, if a probed id is not a cell (node) of the mesh, or
 // if an AMR deck is probed (its ids change at each regrid).
+//
+// On several ranks (Task 40; decisions.md, "MPI ranks keep one rank's
+// arithmetic") every rank runs this, collectively: the state is the rank's
+// cells and ghosts, each regrid is followed by amr::repartition, and the
+// counts in RunResult and the log (cells included) are over all ranks, so
+// every rank writes the same log (hydro_run gives the others no stream).
+// Every error is thrown on every rank alike. Probes run on one rank only
+// (std::invalid_argument, before the first step).
 RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes = {});
 
 }  // namespace hydro::app

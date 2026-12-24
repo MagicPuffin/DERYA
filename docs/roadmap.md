@@ -167,7 +167,12 @@ the new numerical failure policy (one step per run redone at first order,
 apart), still open for Task 41. *After Task 39:* the cause of that failure
 is traced. *Task 39b:* fixed at the root by an entropy limiter in the
 second-order stage (`decisions.md`, "Second-order extension"): items 1-4
-still pass in both modes, and no run redoes a step any more.
+still pass in both modes, and no run redoes a step any more. *Task 40:*
+item 7's ranks **hold**: every forest deck (ctest, cut short), the AMR
+gate decks in both modes (Sedov's Euler run to t = 0.1) and the forest
+benchmark decks give one rank's dumps, bit for bit, on 2 and 4 ranks, the
+benchmark's against the forest reference hashes (`NOTES.md`, "Task 40"). Item 7 as a whole (threads, the
+build without OpenMP, ranks, on the gate's runs) is checked in Task 41.
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).
@@ -212,7 +217,8 @@ hand-rolled mesh (`decisions.md`, "Parallelism"):
   reductions allow, else to a stated round-off bound). Tightened in
   Task 31 to bit-identical outright: the reductions are min and max
   only, and each node gathers in global cell order (`decisions.md`,
-  "v0.4 setups", and the v0.4 gate above, item 7).
+  "v0.4 setups", and the v0.4 gate above, item 7). *Done in Task 40*
+  (`decisions.md`, "MPI ranks keep one rank's arithmetic").
 
 ## Known design gaps (not yet built, tracked so they aren't forgotten)
 - **Second-order rollout** — done (Tasks 9-15 in `backlog.md`; v0.2 gate

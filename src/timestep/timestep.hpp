@@ -33,9 +33,10 @@ double characteristic_length(const mesh::Mesh& m, mesh::Index c,
 // just taken (dV_c/dt = sum_p n_cp . V_p, by the GCL) and its dt^n. Cells
 // with a_c = 0 or dV_c/dt = 0 give no CFL or volume limit. node_velocity may
 // be empty (the first step): the volume criterion is skipped, and dt_prev
-// is then the initial dt (or infinity). Reduced over ranks with
-// sync::global_reduce. Throws std::runtime_error if no criterion gives a
-// finite dt (a cold gas at rest with no dt_prev or dt_max).
+// is then the initial dt (or infinity). Over this rank's cells, then the
+// least over the mesh's ranks (mesh::global_reduce). Throws
+// std::runtime_error if no criterion gives a finite dt (a cold gas at rest
+// with no dt_prev or dt_max).
 double stable_dt(const lagrangian::HydroState& s, const eos::EOS& eos,
                  const std::vector<Vec3>& node_velocity, double dt_prev,
                  const TimestepParams& params = {});

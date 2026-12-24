@@ -47,6 +47,12 @@ struct HydroState {
   std::vector<double> total_energy;
 };
 
+// Overwrites each ghost cell's mass, velocity and total energy with its
+// owner's (mesh::Partition): after an update a ghost cannot do itself (the
+// remap's, whose external faces it does not see). Nothing on one rank.
+// Collective.
+void sync_ghost_state(HydroState& s);
+
 // State with the given per-cell density, velocity and specific internal
 // energy: m_c = rho_c V_c, E_c = eps_c + |V_c|^2 / 2.
 HydroState make_state(mesh::Mesh m, const std::vector<double>& density,
@@ -104,7 +110,9 @@ struct NumericalFailure : std::runtime_error {
 // |V_c|^2/2. Throws NumericalFailure on a cell with non-positive volume (a
 // tangled mesh) or a negative eps_c beyond round-off (1e-13 of the larger of
 // the cell's kinetic energy and the largest |E_c| of the mesh), which is
-// clamped to 0.
+// clamped to 0. On several ranks (mesh::Partition) the largest |E_c| is over
+// all of them, and every rank throws, for the lowest failing cell over all
+// ranks, its global index in the message: collective.
 struct CellThermo {
   std::vector<double> density;
   std::vector<double> pressure;
@@ -178,7 +186,9 @@ NodalSystem assemble_nodal_system(const HydroState& s,
 // it keeps that initial value. Throws
 // NumericalFailure if Newton does not converge. The sums per node run over
 // topology->corners (mesh::node_corners(s.mesh), built here if topology is
-// null).
+// null). On several ranks (mesh::Partition) the internal nodes are solved,
+// iterating until the tests hold over all ranks, and the external nodes
+// take their owners' V_p: collective.
 std::vector<Vec3> nodal_velocities(const HydroState& s,
                                    const FaceVectors& faces,
                                    const CellThermo& thermo,

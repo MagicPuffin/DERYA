@@ -19,6 +19,40 @@ too. libsc links the system's zlib when `find_package(ZLIB)` finds it
 the default) and needs no MPI installation. Their sources and builds take
 about 80 MB under `build/_deps/`.
 
+## MPI build (v0.4, Task 40)
+
+```
+apt-get install libopenmpi-dev   # OpenMPI 4.1.6 here; openmpi-bin alone has no mpi.h
+cmake --preset mpi               # build-mpi/, ENABLE_MPI=ON
+cmake --build --preset mpi
+ctest --preset mpi
+mpiexec -np 2 build-mpi/src/app/hydro_run decks/sod.json /tmp/sod_dump.json
+```
+
+The one system package beyond the compiler and CMake (`decisions.md`,
+"Parallelism"); the default build never needs it. libsc and p4est are
+built again under `build-mpi/_deps/` with MPI, which the `mpi` preset's
+`ENABLE_MPI` switches on for both. Forest decks only: the structured mesh,
+and probes, run on one rank. The MPI build runs on one rank too, the same
+dumps as the default build. ctest adds the `[mpi]` unit tests under
+`mpiexec` on 2, 3 and 4 ranks, and the Tier 3 tests (`[ranks]`) launch
+`hydro_run` on 1, 2 and 4.
+
+- **OpenMPI counts cores, not hyperthreads, as slots**: on this 2-core
+  machine `mpiexec -np 4` refuses to start without `--oversubscribe`. The
+  tests pass it (the cache variable `HYDRO_MPIEXEC_FLAGS`), and so does
+  `benchmark.py --ranks`.
+- **An MPI program started by another one (the unit tests, which hold a
+  `sync::Session`, run `hydro_run` and `mpiexec`) inherits its Open MPI
+  environment.** A nested `hydro_run` still runs as its own one-rank job,
+  but a nested `mpiexec` exits at once with status 1 and no message: the
+  Tier 3 tests unset the `OMPI_*`, `PMIX_*`, `ORTE_*` and `OPAL_*`
+  variables first.
+- **libopenmpi-dev can be gone while openmpi-bin stays** (here it had been
+  removed with its configuration kept, `rc` in `dpkg -l`): `mpicc` and
+  `mpiexec` exist, but CMake's `find_package(MPI)` fails for lack of
+  `mpi.h`. Reinstall the -dev package.
+
 ## Python tooling (oracle data generation)
 
 ```

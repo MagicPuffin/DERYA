@@ -1226,3 +1226,137 @@ Noh pays most, with its many cheap steps; its +2.7% held in each of the
 three pairs. Handing the thermo to the next step's controller would save
 it in Lagrange mode without AMR; not done (`stable_dt` would need to take
 it, in `timestep`, outside this task's files).
+
+## Task 40 — MPI (2026-12-24)
+
+The MPI build (`cmake --preset mpi`, `build-mpi/`) links libsc and p4est
+with the system's OpenMPI 4.1.6; `src/sync/` is the only code above the
+forest that calls MPI. Each rank holds its leaves and p4est's full ghost
+layer in global order, every ghost complete (its shape from its owner),
+and computes every local cell and node; what a rank cannot compute exactly
+(an external node's V_p, a ghost's SP-V factors, the remap's ghost
+gradients and FCR coefficients, a ghost's state after a remap substep, a
+regrid's decisions) comes from the owner. Design in `decisions.md`, "MPI
+ranks keep one rank's arithmetic".
+
+**The dev package.** `openmpi-bin` (mpicc, mpiexec) was installed but
+`libopenmpi-dev` had been removed (configuration kept), so there was no
+`mpi.h`; Luca reinstalled it (`docs/SETUP.md`).
+
+**A ghost's volume is its owner's only if its faces are ordered alike.**
+A face's nodal vectors are computed in its node order (the barycenter is a
+sum over its nodes), and the face belongs to the lower of its cells in
+global order. A ghost's face whose other cell is not local was first owned
+by the ghost, its nodes in the ghost's order: its volume, density and
+impedance could then differ from the owner's by an ulp, and so every V_p
+around it. So `Forest::mesh` finds the global owner of such a face (the
+leaf across, if the octant level with the ghost across comes first in
+p4est's order) and takes its order: the same level, the quarter of a
+coarser leaf's split side, or a finer leaf's side. The `[mpi]` test
+compares every local cell's face vectors with the whole mesh's, bit for
+bit. The coarser case is rare: none of the first hand-made forests had it
+(it needs the leaf across to touch none of the rank's leaves, so a
+partition boundary between a refined cell's children and its
+grandchildren); a search of 400 random three-level forests found it on 1
+of them at 2 ranks, 3 at 3 ranks and 4 at 4 ranks. Two of them are in the
+test, which checks that all three kinds occur at 2, 3 and 4 ranks.
+
+**A ghost's hanging flag is not exact.** `ForestMesh::node_hanging` of an
+external node can miss a cell that is not local. Nothing in the solver reads
+it; the test compares it at internal nodes.
+
+**Item 3 of the regrid, level by level.** Its cells moved their
+edge-hanging nodes in cell order, each reading its corners as they were;
+a corner can be a coarser cell's edge midpoint that item 3 moves too, read
+before or after the move depending on which cell comes first. Ranks cannot
+follow the global cell order (the coarser cell may be another rank's), and
+the coarser-first order is the one where every moved node ends at the
+midpoint of its final edge, so item 3 now runs by level, coarsest first,
+syncing each level's moves. No dump checked here changed (below).
+
+**Two bugs found by more ranks than cells** (Sod 3 x 1 x 1 with an AMR
+region on 4 ranks, now in the Tier 3 test): `Forest::partition` without
+data returned early on a rank with no leaf, skipping the transfer the
+other ranks ran; and the regrid and repartition took "the run has node
+velocities" from the local array, empty on a rank with no cell, so that
+rank unpacked the carried data wrongly. The first now has its own
+overload; the second is decided over all ranks. The non-collective error
+the second raised was caught by the safety net: the run aborted after a
+minute instead of hanging.
+
+**Collectives belong to a mesh.** The regrid test compares a regrid on
+the ranks with the same regrid of the whole forest on each rank alone
+(`Forest::Ranks::ThisRank`). Its counts came out multiplied by the number
+of ranks: the regrid's integer sums went over every rank of the program,
+which all held the same whole forest. Decisions were unaffected (an any,
+min or max of equal values), but a mesh with no partition is the whole mesh
+on this rank, and no collective on it should involve another. The
+numerical code now calls `sync` through `mesh.hpp`'s wrappers, which go
+over the mesh's ranks only: in `hydro_run` every mesh on several ranks has
+a partition, so nothing changes there.
+
+**Regrids against one rank.** No gate deck refuses a coarsening or holds a
+regrid, so their cross-rank parts (a family blamed by another rank's cell,
+the held rings) were first run by two tests: 60 random forests (levels 0-2,
+nodes jittered by up to 0.2 of a base cell, whole families flagged to
+coarsen, second-order remap, node velocities), and bricks of 2-4 trees bent
+200 degrees per tree, whose families' straight coarse cells would invert.
+Each regrid and repartition on 2, 3 and 4 ranks equals the whole forest's
+on one, stats and every bit of state: 57 random regrids (24 held, 3 failing
+with the same message), 18 refusals. A count put in by hand (and removed)
+saw another rank report the blamed family 6, 10 and 12 times on 2, 3 and 4
+ranks in the bent bricks, and 0, 2 and 1 times in the random forests.
+
+**Nested launches.** The unit tests' main holds a `sync::Session`, so the
+process is an MPI singleton, and a `hydro_run` it starts runs as its own
+one-rank job; but an `mpiexec` it starts inherits the singleton's `OMPI_*`
+and `PMIX_*` variables and exits at once with status 1 and no message. The
+Tier 3 tests unset them first.
+
+**Bit-identity.** One repeat each, one thread per rank:
+
+| check | build | result |
+|---|---|---|
+| `benchmark.py`, structured (Task 26's hashes) | `build/` | 8 of 8 identical |
+| `benchmark.py`, forest (Task 34's hashes) | `build/` | 7 of 7 identical |
+| the same | `build-serial/` (no OpenMP) | 7 of 7 identical |
+| the same, `--ranks 2` | `build-mpi/` | 7 of 7 identical |
+| the same, `--ranks 4` | `build-mpi/` | 7 of 7 identical |
+| ctest "[ranks]": every forest deck of `decks/` (34, ~30 steps, AMR every 5 steps), the retry, the entropy limiter, 2 ranks x 2 threads, 3 cells on 4 ranks, a failing run | `build-mpi/` | dumps and logs identical on 1, 2, 4 ranks |
+| ctest "[mpi]": each rank's mesh against the whole one, bit for bit | `build-mpi/` | 2, 3 and 4 ranks |
+
+The full AMR gate decks against the Task 39c binary on one rank (the
+`before` column; dumps and the log's summary line):
+
+| deck | mode | before | 2 ranks | 4 ranks |
+|---|---|---|---|---|
+| Sod-AMR | Lagrange | 6 s | identical | identical |
+| Sod-AMR | Euler | 5 s | identical | identical |
+| Woodward-Colella-AMR | Lagrange | 263 s | identical | identical |
+| Woodward-Colella-AMR | Euler | 206 s | identical | identical |
+| Sedov-AMR | Lagrange | 4025 s | identical (1722 s) | identical (2266 s) |
+| Sedov-AMR, to t = 0.1 | Euler | 186 s | identical | identical |
+
+(Times on a loaded machine, not a measure of speed. Sedov Euler-AMR to
+t = 1 took 3.1 h on one thread in Task 39c's re-validation; to t = 0.1 it
+regrids 58 times, up to 5303 cells.) Sedov-AMR in Lagrange
+mode is the heaviest regrid test: 485 regrids, 4849 cells refined and 1597
+families coarsened, up to 23853 cells, 484 preprocessing remaps, two levels
+of AMR across ranks in a 2D flow. No gate run refuses a coarsening or holds
+a regrid; those paths are the unit tests' (above).
+
+**Speed.** Forest benchmark decks, one thread per rank, best of 2, the
+machine quiet (load under 1 before the runs, desktop and browser a few
+percent), wall time, speedups against the Task 39c binary:
+
+| deck | Task 39c | 1 rank | 2 ranks | 1 rank, 2 threads |
+|---|---|---|---|---|
+| Sod 200, order 2 | 7.62 s | 7.89 s | 4.29 s (1.78x) | 4.94 s (1.54x) |
+| Sedov 60, order 2 | 164.9 s | 166.3 s | 99.0 s (1.67x) | 100.6 s (1.64x) |
+| Taylor-Green 80 | 76.9 s | 77.1 s | 47.8 s (1.61x) | 49.6 s (1.55x) |
+
+One rank costs MPI's start-up, ~0.3 s (Sod's CPU time is the same to the
+hundredth), and 0.8% and 0.4% on Sedov and Taylor-Green. On this machine's
+two cores, two ranks run a little faster than two threads. Four ranks (on
+the hyperthreads) were not timed on a quiet machine; every dump above is
+identical to its reference.

@@ -11,8 +11,10 @@ namespace hydro::io {
 // "hydro-dump-0", described in docs/deck_format.md): per cell the centroid
 // (mean of its nodes), volume, mass, density, velocity, pressure and specific
 // internal energy, plus the node coordinates. A minimal snapshot for
-// plotting and comparison; the restart schema is deferred to v1.0. Throws
-// std::runtime_error if the file cannot be written.
+// plotting and comparison; the restart schema is deferred to v1.0. On
+// several ranks (mesh::Partition) rank 0 writes every rank's cells and owned
+// nodes in global order, the file one rank writes; collective. Throws
+// std::runtime_error, on every rank, if the file cannot be written.
 void write_dump(const std::string& path, const lagrangian::HydroState& s,
                 const eos::EOS& eos, double t, long steps);
 

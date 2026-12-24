@@ -8,6 +8,8 @@
 #include <string>
 #include <utility>
 
+#include "sync.hpp"
+
 namespace hydro::remap {
 
 namespace {
@@ -135,17 +137,35 @@ struct Walls {
 Walls find_walls(const mesh::Mesh& m, const bc::BoundarySet& bcs) {
   Walls w;
   w.node_mask.assign(m.num_nodes(), 0u);
-  std::array<Vec3, mesh::kNumSides> area{};
+  // Each side's plane is summed over every wall face of the mesh, in face
+  // order: the steps (a point, or an area term) of this rank's faces (those
+  // of its cells, in local order), then every rank's in rank order, which is
+  // the global face order, replayed alike on every rank.
+  struct Step {
+    int side;
+    int point;  // 1: w.point[side] = x; 0: area[side] += x
+    Vec3 x;
+  };
+  std::vector<Step> steps;
   for (Index f = 0; f < m.num_faces(); ++f) {
     if (!is_wall(m, bcs, f)) continue;
     const int side = m.face_boundary[f];
     const mesh::IndexRange fn = m.face_nodes_of(f);
     for (const Index p : fn) w.node_mask[p] |= 1u << side;
-    w.point[side] = node(m, fn[0]);
+    if (!m.owns_cell(m.face_owner[f])) continue;
+    steps.push_back({side, 1, node(m, fn[0])});
     // The face's area vector, as twice the sum over its fan from node 0.
     for (Index k = 1; k + 1 < fn.size(); ++k) {
-      const Vec3 n = cross(sub(node(m, fn[k]), node(m, fn[0])), sub(node(m, fn[k + 1]), node(m, fn[0])));
-      for (int d = 0; d < 3; ++d) area[side][d] += n[d];
+      steps.push_back({side, 0, cross(sub(node(m, fn[k]), node(m, fn[0])),
+                                      sub(node(m, fn[k + 1]), node(m, fn[0])))});
+    }
+  }
+  std::array<Vec3, mesh::kNumSides> area{};
+  for (const Step& step : mesh::all_gather(m, steps)) {
+    if (step.point) {
+      w.point[step.side] = step.x;
+    } else {
+      for (int d = 0; d < 3; ++d) area[step.side][d] += step.x[d];
     }
   }
   for (int side = 0; side < mesh::kNumSides; ++side) {
@@ -324,6 +344,8 @@ std::vector<Gradients> limited_gradients(const mesh::Mesh& m, const bc::Boundary
       for (int d = 0; d < 3; ++d) grad[c][q][d] *= chi[q];
     }
   }
+  // A ghost's stencil reaches beyond this rank's cells: its owner's.
+  mesh::sync_ghost_cells(m, grad);
   return grad;
 }
 
@@ -345,13 +367,15 @@ Tetrahedron donor_tetrahedron(const Vec3& a, const Vec3& b, const Vec3& center,
 }
 
 // Whether every triangle that sweeps a non-zero volume fits a surrogate
-// prism in its donor's tetrahedron (|V| < its volume): the ALE CFL.
+// prism in its donor's tetrahedron (|V| < its volume): the ALE CFL, over all
+// ranks (an external face's donor may be on none of this rank's cells; its
+// cells' owners judge it).
 bool move_fits(const mesh::Mesh& m, const bc::BoundarySet& bcs, const std::vector<double>& swept,
                const std::vector<Vec3>& centers, const std::vector<Vec3>& centroid) {
   bool fits = true;
 #pragma omp parallel for schedule(static) reduction(&& : fits)
   for (Index f = 0; f < m.num_faces(); ++f) {
-    if (is_wall(m, bcs, f)) continue;
+    if (is_wall(m, bcs, f) || m.external_face(f)) continue;
     const mesh::IndexRange fn = m.face_nodes_of(f);
     const Index owner = m.face_owner[f], neighbor = m.face_neighbor[f];
     for (Index k = 0; k < fn.size(); ++k) {
@@ -364,7 +388,7 @@ bool move_fits(const mesh::Mesh& m, const bc::BoundarySet& bcs, const std::vecto
       if (!(std::abs(V) < t.volume)) fits = false;
     }
   }
-  return fits;
+  return !mesh::global_any(m, !fits);
 }
 
 // d in [0, 1]: the largest d such that q(x) = a2 x^2 + a1 x + a0 >= 0 for
@@ -421,9 +445,11 @@ void remap_once(lagrangian::HydroState& s, const Positions& to, const bc::Bounda
   flux.volume.assign(faces, 0.0);
   flux.low.assign(faces, Values{});
   flux.correction.assign(faces, Values{});
+  // An external face's flux would only change a ghost, whose state comes
+  // from its owner after the remap.
 #pragma omp parallel for schedule(static)
   for (Index f = 0; f < faces; ++f) {
-    if (is_wall(m, bcs, f)) continue;
+    if (is_wall(m, bcs, f) || m.external_face(f)) continue;
     const mesh::IndexRange fn = m.face_nodes_of(f);
     const Index owner = m.face_owner[f], neighbor = m.face_neighbor[f];
     for (Index k = 0; k < fn.size(); ++k) {
@@ -531,12 +557,21 @@ void remap_once(lagrangian::HydroState& s, const Positions& to, const bc::Bounda
     }
 
     // Face coefficients, the lesser of the two cells'; a cell the mixed
-    // coefficients put out of its energy bounds gets 0, until none does.
+    // coefficients put out of its energy bounds gets 0, until none does. A
+    // ghost's bounds reach beyond this rank's cells: its coefficient is its
+    // owner's, each round, and only this rank's cells are judged, over all
+    // ranks.
+    const mesh::Interval owned = m.owned_cells();
     std::vector<double> coef(faces);
     for (;;) {
+      mesh::sync_ghost_cells(m, d);
 #pragma omp parallel for schedule(static)
       for (Index f = 0; f < faces; ++f) {
         const Index n = m.face_neighbor[f];
+        if (m.external_face(f)) {
+          coef[f] = 0.0;
+          continue;
+        }
         coef[f] = n == mesh::kNoCell ? d[m.face_owner[f]] : std::min(d[m.face_owner[f]], d[n]);
       }
       long violations = 0;
@@ -548,7 +583,7 @@ void remap_once(lagrangian::HydroState& s, const Positions& to, const bc::Bounda
           const double sign = m.face_owner[f] == c ? 1.0 : -1.0;
           for (int q = 0; q < kQuantities; ++q) r[q] += sign * coef[f] * flux.correction[f][q];
         }
-        if (d[c] == 0.0) continue;
+        if (d[c] == 0.0 || c < owned.first || c >= owned.last) continue;
         const Vec3 P = {r[kMomentumX], r[kMomentumY], r[kMomentumZ]};
         const double e = r[kInternal] + r[kKinetic] - 0.5 * dot(P, P) / r[kMass];
         const double V = volume[c];
@@ -563,22 +598,26 @@ void remap_once(lagrangian::HydroState& s, const Positions& to, const bc::Bounda
           ++violations;
         }
       }
-      if (violations == 0) break;
+      if (mesh::global_sum(m, violations) == 0) break;
     }
+    // Counted once over all ranks: each face by its owner's rank, each cell
+    // by its own.
     long limited = 0, open = 0;
 #pragma omp parallel for schedule(static) reduction(+ : limited)
     for (Index f = 0; f < faces; ++f) {
+      if (m.external_face(f) || !m.owns_cell(m.face_owner[f])) continue;
       const Values& corr = flux.correction[f];
       const bool corrects = std::any_of(corr.begin(), corr.end(), [](double v) { return v != 0.0; });
       limited += coef[f] < 1.0 && corrects;
     }
 #pragma omp parallel for schedule(static) reduction(+ : open)
-    for (Index c = 0; c < cells; ++c) open += unbounded[c];
-    stats.limited_faces += limited;
-    stats.unbounded_cells += open;
+    for (Index c = owned.first; c < owned.last; ++c) open += unbounded[c];
+    stats.limited_faces += mesh::global_sum(m, limited);
+    stats.unbounded_cells += mesh::global_sum(m, open);
   }
 
-  // The new state (Eq. 17: E_corr + |P|^2 / (2 m) = E + K).
+  // The new state (Eq. 17: E_corr + |P|^2 / (2 m) = E + K); a ghost's is its
+  // owner's (some of its faces are external).
 #pragma omp parallel for schedule(static)
   for (Index c = 0; c < cells; ++c) {
     const Values& r = result[c];
@@ -588,6 +627,7 @@ void remap_once(lagrangian::HydroState& s, const Positions& to, const bc::Bounda
     s.vel_z[c] = r[kMomentumZ] / r[kMass];
     s.total_energy[c] = (r[kInternal] + r[kKinetic]) / r[kMass];
   }
+  lagrangian::sync_ghost_state(s);
   s.mesh.node_x = to.x;
   s.mesh.node_y = to.y;
   s.mesh.node_z = to.z;

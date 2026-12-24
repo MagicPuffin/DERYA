@@ -7,6 +7,7 @@
 
 #include "gradients.hpp"
 #include "limiter.hpp"
+#include "sync.hpp"
 
 namespace hydro::lagrangian {
 
@@ -59,11 +60,14 @@ long limit_entropy(const HydroState& s, const FaceVectors& faces, const CellTher
                    std::vector<Vec3>& node_velocity, FaceCornerValues& impedance,
                    const StepTopology* topology) {
   const mesh::Mesh& m = s.mesh;
+  const mesh::Interval owned = m.owned_cells();
   long limited = 0;
   for (;;) {
     // A cell reads and writes only its own corners, so the cells are
     // independent; a cell already at chi_c(V) = 0 has D_c >= 0 and is not
-    // added again.
+    // added again. A ghost's rate is its owner's (its corner values, its
+    // nodes' V_p and its impedances are), so it is limited on every rank
+    // alike; only this rank's cells are counted, over all ranks.
     long added = 0;
 #pragma omp parallel for schedule(static) reduction(+ : added)
     for (mesh::Index c = 0; c < m.num_cells(); ++c) {
@@ -71,8 +75,9 @@ long limit_entropy(const HydroState& s, const FaceVectors& faces, const CellTher
       if (!(rate.production < -std::abs(rate.work))) continue;
       const Vec3 v = {s.vel_x[c], s.vel_y[c], s.vel_z[c]};
       for (const mesh::Index g : m.corners(c)) corners.velocity[g] = v;
-      ++added;
+      if (c >= owned.first && c < owned.last) ++added;
     }
+    added = mesh::global_sum(m, added);
     if (added == 0) return limited;
     limited += added;
     node_velocity = nodal_velocities(s, faces, thermo, corners, boundary, topology);
@@ -113,6 +118,17 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
       chi_P = pressure_limiters(m, thermo.pressure, g.pressure, P1, bcs, nbr);
       chi_V = velocity_limiters(m, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure, V1, bcs,
                                 previous_velocity, nbr);
+      // A ghost's C(P(c)) reaches beyond this rank's cells: its factors are
+      // its owner's (its gradients, from the synced V_p, are already).
+      if (m.partition) {
+        std::vector<std::array<double, 2>> chi(m.num_cells());
+        for (mesh::Index c = 0; c < m.num_cells(); ++c) chi[c] = {chi_P[c], chi_V[c]};
+        mesh::sync_ghost_cells(m, chi);
+        for (mesh::Index c = 0; c < m.num_cells(); ++c) {
+          chi_P[c] = chi[c][0];
+          chi_V[c] = chi[c][1];
+        }
+      }
     }
     corners = reconstructed_corners(s, thermo, g, chi_P, chi_V);
   }

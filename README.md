@@ -187,6 +187,16 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   dt, logged and counted. A safety net since
   Task 39b: the entropy limiter removed the cause of Woodward-Colella's
   failure in Euler mode, and no gate run needs it
+- MPI (Task 40): from the MPI build (`cmake --preset mpi`, needs
+  `libopenmpi-dev`; [docs/SETUP.md](docs/SETUP.md)), `mpiexec -np N
+  build-mpi/src/app/hydro_run deck.json` runs a forest deck on N ranks.
+  Each rank holds its cells and a layer of ghosts (p4est's, paper Sec.
+  4.2.2), regrids repartition the leaves with families kept together,
+  and every dump and log is the one-rank run's, bit for bit: every forest
+  deck on 1, 2 and 4 ranks in ctest, the AMR gate decks, the forest
+  benchmark against its reference hashes. On this 2-core machine 2 ranks
+  run 1.6-1.8x faster than one. The structured mesh and probes run on one
+  rank
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

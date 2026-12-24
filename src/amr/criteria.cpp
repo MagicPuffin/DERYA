@@ -151,7 +151,7 @@ Indicator indicator(const lagrangian::HydroState& s, const bc::BoundarySet& bcs,
 
 std::vector<int> flags(const Indicator& indicator, const std::vector<int>& level,
                        const lagrangian::NodeNeighborhoods& neighborhoods,
-                       const FlagParams& params) {
+                       const FlagParams& params, const mesh::Mesh* mesh) {
   const std::size_t cells = level.size();
   if (indicator.metric.size() != cells || indicator.moving.size() != cells ||
       neighborhoods.size() != cells) {
@@ -166,6 +166,7 @@ std::vector<int> flags(const Indicator& indicator, const std::vector<int>& level
   for (std::size_t c = 0; c < cells; ++c) {
     refine[c] = indicator.metric[c] > params.threshold && indicator.moving[c];
   }
+  if (mesh) mesh::sync_ghost_cells(*mesh, refine);
   for (int layer = 0; layer < params.buffer; ++layer) {
     std::vector<char> grown = refine;
     for (std::size_t c = 0; c < cells; ++c) {
@@ -173,6 +174,7 @@ std::vector<int> flags(const Indicator& indicator, const std::vector<int>& level
       for (const Index n : neighborhoods[static_cast<Index>(c)]) grown[n] = 1;
     }
     refine = std::move(grown);
+    if (mesh) mesh::sync_ghost_cells(*mesh, refine);
   }
   const double coarsen_below = params.coarsen_ratio * params.threshold;
   std::vector<int> flag(cells, 0);

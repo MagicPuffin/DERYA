@@ -64,9 +64,11 @@ std::vector<Vec3> node_positions(const Mesh& m) {
 }  // namespace
 
 TEST_CASE("global_reduce is the identity on one rank", "[timestep]") {
+  // Sums are of integer counts only (sync.hpp: no order-dependent sums of
+  // doubles across ranks).
   CHECK(global_reduce(0.25, ReduceOp::Min) == 0.25);
   CHECK(global_reduce(-3.0, ReduceOp::Max) == -3.0);
-  CHECK(global_reduce(7.5, ReduceOp::Sum) == 7.5);
+  CHECK(hydro::sync::global_sum(7L) == 7L);
 }
 
 TEST_CASE("characteristic_length: volume over the largest face area", "[timestep]") {

@@ -11,7 +11,7 @@
 namespace hydro::amr {
 
 // Regridding of a Lagrangian forest mesh (Colaïtis, Guisset & Breil, SSRN
-// 5167115, Sec. 5.1-5.2 and 5.4, one material, one rank): refinement and
+// 5167115, Sec. 5.1-5.2 and 5.4, one material): refinement and
 // coarsening of the forest's leaves, the nodes placed and preprocessed so
 // that the meshes before and after tile the same volume, and the state
 // remapped onto the new cells conserving mass, momentum and total energy.
@@ -63,7 +63,10 @@ bool cell_is_valid(const mesh::Mesh& m, const remap::Positions& x, Index c);
 //     finer cells, has its edge-hanging nodes moved to their edges'
 //     midpoints. The paper asks it of a refined cell's faces; a face that
 //     only gains or loses an edge-hanging node needs it too (Eq. 23 holds
-//     only when all of them are at midpoints).
+//     only when all of them are at midpoints). Cell level by cell level
+//     from the coarsest (Task 40; was cell order): a cell's corner can be
+//     the edge midpoint of a coarser cell, which then moves it first, so
+//     every moved node ends at the midpoint of its edge's final ends.
 // The state follows by remap::remap at `order` (skipped when no node moves).
 // Then the new mesh (Forest::mesh) with Alg. 1's positions: a node that was
 // an old node keeps its (preprocessed) position; a new one, at a point of a
@@ -100,6 +103,16 @@ bool cell_is_valid(const mesh::Mesh& m, const remap::Positions& x, Index c);
 // conserved. A new node's V_p is the same mean of its parent's corners'
 // as its position; other nodes keep theirs.
 //
+// On several ranks (mesh::Partition) flag holds this rank's leaves' flags
+// (Forest::adapt); every decision above is the one rank's: each rank
+// decides for its own cells (a ghost's flags, moves, guard and AMR remap
+// are its owner's), the moves of each Alg. 2 and item 3 level and every
+// new node's position and velocity reach the ranks holding them as
+// external nodes, a family blamed for a tangled cell is reported to its
+// rank, the held regrid's rings spread one neighborhood per round, and the
+// counts and errors are over all ranks. Leaves keep their ranks:
+// repartition follows. Collective.
+//
 // On return, forest, fm (its mesh left empty), s and node_velocity are the
 // new ones. If the adaptation changes nothing, nothing is touched. Throws
 // std::runtime_error if a refined or changed kept cell of the new mesh, or an
@@ -111,5 +124,16 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
                    const mesh::StructuredMeshSpec& spec, lagrangian::HydroState& s,
                    std::vector<Vec3>& node_velocity, std::vector<int> flag,
                    const bc::BoundarySet& bcs, int order);
+
+// After a regrid on several ranks (paper Sec. 4.1.2): the leaves
+// repartitioned evenly, families of 8 on one rank (Forest::partition), each
+// cell's state and its nodes' positions and velocities (node_velocity, one
+// per node, or empty) carried to its new rank, the mesh rebuilt
+// (Forest::mesh; fm as regrid's, its mesh left empty) and the ghosts and
+// external nodes synced. Nothing changes but the split between ranks.
+// Collective; on one rank, nothing is done.
+void repartition(forest::Forest& forest, forest::ForestMesh& fm,
+                 const mesh::StructuredMeshSpec& spec, lagrangian::HydroState& s,
+                 std::vector<Vec3>& node_velocity);
 
 }  // namespace hydro::amr
