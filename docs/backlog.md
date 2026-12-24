@@ -2428,7 +2428,8 @@ line: each rank's levels, ghosts included, are the whole mesh's.
   change other runs, reference dumps among them. The stencil fix is in as
   found, the AMR part of item 6; the gated v0.4 numbers it moves are those
   of the runs whose layers it stops parting (as Task 39b's ratio, by our
-  reading not a stop by itself; Luca to confirm).
+  reading not a stop by itself; **confirmed by Luca, 2026-12-24**, with
+  Task 40c's go/no-go as written).
   1. *Sedov, both modes: SP-V's velocity factor at a speed maximum* (a
      uniform 60 x 60 x 4 slab does it; first order and unlimited second
      order do not). A fix changes SP-V (paper Eq. 7), so every
