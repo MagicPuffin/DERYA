@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include "bc.hpp"
@@ -359,6 +360,78 @@ TEST_CASE("remap: at symmetry walls the ghost images keep a 1D field's gradients
     transverse_without = std::max(transverse_without, std::abs(without[c][1]));
   }
   CHECK(transverse_without > 0.1);
+}
+
+TEST_CASE("remap: on a slab of mixed levels a 1D (2D) field's gradients stay 1D (2D)",
+          "[remap]") {
+  // Task 40b: a cell next to a coarser one saw that cell's centroid off its
+  // own axes (its wall images further off), so a field curved along the slab
+  // got a gradient across it, 4% of the one along it on the gate's Sod-AMR;
+  // the children of a refined cell and the fluxes into finer cells then
+  // parted the slab's layers. The fit leaves the coarser cells out: every
+  // cell of a column gets the column's gradient, nothing across the slab.
+  const auto columns = [](const CellGeometry& g, bool by_y) {
+    std::vector<std::vector<Index>> groups;
+    std::vector<Index> order(g.centroid.size());
+    for (Index c = 0; c < static_cast<Index>(order.size()); ++c) order[c] = c;
+    const auto key = [&](Index c) {
+      return std::make_pair(std::round(g.centroid[c][0] * 1e9),
+                            by_y ? std::round(g.centroid[c][1] * 1e9) : 0.0);
+    };
+    std::sort(order.begin(), order.end(), [&](Index a, Index b) { return key(a) < key(b); });
+    for (std::size_t n = 0; n < order.size(); ++n) {
+      if (n == 0 || key(order[n]) != key(order[n - 1])) groups.emplace_back();
+      groups.back().push_back(order[n]);
+    }
+    return groups;
+  };
+  SECTION("Sod's slab, levels 0, 1 and 2 side by side") {
+    // 6 x 1 x 1 trees, the fourth refined to level 2; balancing takes the
+    // third and the fifth to level 1.
+    Forest forest(6, 1, 1);
+    forest.refine_tree(forest.tree_at(3, 0, 0), 2);
+    forest.balance();
+    const Mesh m = forest.mesh({6, 1, 1, 0.0, 1.2, 0.0, 0.2, 0.0, 0.2}).mesh;
+    REQUIRE(*std::max_element(m.cell_level.begin(), m.cell_level.end()) == 2);
+    const CellGeometry g = cell_geometry(m);
+    std::vector<double> value(m.num_cells());
+    for (Index c = 0; c < m.num_cells(); ++c) value[c] = std::exp(3.0 * g.centroid[c][0]);
+    const auto grad =
+        least_squares_gradients(m, {kOut, kOut, kSym, kSym, kSym, kSym}, value,
+                                node_neighborhoods(m));
+    for (const auto& column : columns(g, false)) {
+      for (const Index c : column) {
+        INFO("cell " << c << " at x = " << g.centroid[c][0] << ", level " << m.cell_level[c]);
+        CHECK_THAT(grad[c][0], WithinRel(grad[column[0]][0], 1e-13));
+        CHECK(std::abs(grad[c][1]) <= 1e-13 * grad[c][0]);
+        CHECK(std::abs(grad[c][2]) <= 1e-13 * grad[c][0]);
+      }
+    }
+  }
+  SECTION("Sedov's slab, levels 0, 1 and 2 in the plane") {
+    Forest forest(3, 3, 1);
+    forest.refine_tree(forest.tree_at(1, 1, 0), 2);
+    forest.balance();
+    const Mesh m = forest.mesh({3, 3, 1, 0.0, 1.2, 0.0, 1.2, 0.0, 0.4}).mesh;
+    const CellGeometry g = cell_geometry(m);
+    std::vector<double> value(m.num_cells());
+    for (Index c = 0; c < m.num_cells(); ++c) {
+      const Vec3& x = g.centroid[c];
+      value[c] = std::exp(2.0 * x[0] - x[1]) + 3.0 * x[0] * x[1];
+    }
+    const auto grad = least_squares_gradients(m, {kOut, kOut, kOut, kOut, kSym, kSym}, value,
+                                              node_neighborhoods(m));
+    for (const auto& column : columns(g, true)) {
+      for (const Index c : column) {
+        INFO("cell " << c << " at (" << g.centroid[c][0] << ", " << g.centroid[c][1]
+                     << "), level " << m.cell_level[c]);
+        const double scale = std::hypot(grad[c][0], grad[c][1]);
+        CHECK_THAT(grad[c][0], WithinAbs(grad[column[0]][0], 1e-13 * scale));
+        CHECK_THAT(grad[c][1], WithinAbs(grad[column[0]][1], 1e-13 * scale));
+        CHECK(std::abs(grad[c][2]) <= 1e-13 * scale);
+      }
+    }
+  }
 }
 
 TEST_CASE("remap: a uniform state is unchanged by a remap", "[remap]") {

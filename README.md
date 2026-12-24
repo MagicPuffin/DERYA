@@ -177,10 +177,16 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - Euler-AMR (Task 39): `"amr"` with `"ale": {"mode": "euler"}` regrids the
   Euler mesh after the step's remap, and later steps remap back to the
-  regridded mesh. The gate's Euler items pass (`amr_gate.py --modes
+  regridded mesh. The gate's Euler items 1-3 pass (`amr_gate.py --modes
   euler`): Sod Euler-AMR within 1.1x of the uniform Euler run's L1 with at
-  most 27% of its cells, and Woodward-Colella Euler-AMR at 0.4x the uniform
+  most 29% of its cells, and Woodward-Colella Euler-AMR at 0.4x the uniform
   125 Euler run's
+- The thin slab through AMR (Task 40b, gate item 6, gated): the remap's
+  least squares leave a cell's coarser neighbors out, so a regrid no longer
+  parts the layers of a slab, and Sod-AMR stays 1D to round-off in both
+  modes. Woodward-Colella-AMR and Sedov-AMR do not yet, for reasons that
+  show without AMR (SP-V's velocity factor, the remap's FCR), open for
+  Luca's decision ([docs/backlog.md](docs/backlog.md), Task 40b)
 - Numerical failure policy (Task 39): a second-order step that fails
   (tangled cell, negative internal energy, Newton failure), inside it or
   in its own result (Task 39c), is redone at first order with the same

@@ -1633,15 +1633,17 @@ Tasks:
   layer; node gathers in global cell order; repartition after each
   regrid with families kept on one rank (Sec. 4.1.2); the Tier 3 smoke
   tests: every forest deck, AMR included, bit-identical on 1, 2, 4 ranks
-- **Task 40b — The thin slab on the AMR runs (gate item 6)** — planned
-  (Luca, 2026-12-24; below): the first hydro step after a regrid turns
-  round-off into 1e-5-1e-4 of transverse velocity; find the discrete
-  switch that does it and fix it at the root, so that item 6 holds
-  before the acceptance task
+- **Task 40b — The thin slab on the AMR runs (gate item 6)** — fix in;
+  stop condition reached (below; Luca to decide): the regrid's AMR remap,
+  not the step, parted Sod's layers (least squares through a coarser cell;
+  fixed, `decisions.md`, "Remap"); item 6 is gated and holds on Sod-AMR.
+  On Woodward-Colella and Sedov it fails for reasons that are not AMR's
+  (SP-V's velocity factor, the remap's FCR, Woodward-Colella's own
+  round-off at its spike), whose fixes change other runs
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
-  check (v_z and the z layers at round-off) on the AMR runs (after Task
-  40b); the report (`make_report.py`) extended with the v0.4 tables and
-  figures
+  check (v_z and the z layers at round-off) on the AMR runs (gated since
+  Task 40b; on Woodward-Colella and Sedov after Luca's decisions there);
+  the report (`make_report.py`) extended with the v0.4 tables and figures
 - **Task 36b — exact swept-region centroids (optional, not scheduled;
   Luca, 2026-12-21)**: only if Task 39's Euler-AMR comes out clearly more
   diffusive than the paper's (its Fig. 20 plateau ~4.9%), or a regrid's
@@ -2328,7 +2330,7 @@ for the forest in the MPI build); the order of AMR item 3 (below).
   could not keep one rank's bits, stop and report; the rule is not
   loosened. **Not met:** every operation keeps them
 
-## Task 40b — The thin slab on the AMR runs (gate item 6) — planned
+## Task 40b — The thin slab on the AMR runs (gate item 6) — fix in; stop condition reached on Woodward-Colella (Luca to decide)
 Decided by Luca (2026-12-24): solve item 6 of the v0.4 gate as its own
 task, before the acceptance task, as Tasks 39b and 39c were split off
 before Task 40.
@@ -2346,42 +2348,6 @@ Task 36), the uneven forest (1e-14, columns 6e-14), Task 37's static-AMR
 Sod and ctest's half-size Sod-AMR (1e-12), uniform Sedov (v_z below
 4e-16).
 
-**What is known** (`NOTES.md`, "Task 38", "Task 39"):
-- the regrids add none: max |v_y|, |v_z| are the same before and after
-  each; every regrid's flags agree across the x-slabs, so the mesh stays
-  mirror-symmetric;
-- the first hydro step after a regrid creates it, in one step: Sod
-  Euler-AMR 2e-15 after the regrid at step 30, 7.6e-5 after step 31, again
-  after the regrid at step 90, decaying in between; Sod Lagrange-AMR with
-  Adiff 1e-14 to 1e-6 at step 191 (after the regrid at 190), at the
-  rarefaction's head, in a level-2 cell nearly at rest (v_x 2.6e-4), its
-  nodes drifting 1e-7 off their y and z lattice positions; without the
-  limiter it appears too, earlier, at the shock;
-- not `previous_velocity` (read at pressure faces only; Sod has none);
-- the next suspect, not checked: SP-V's near-rest switch (a V_c below
-  1e-2 of its neighbors' largest |V| takes its direction from the pressure
-  gradient) in the newly refined cells of mirror pairs, whose values carry
-  the AMR remap's round-off.
-So a discrete branch of the step (a near-rest test, a limiter factor, a
-min/max choice) takes mirror cells different ways when their values differ
-by round-off, as Task 34's Noh precursor did between producers: one step
-turns 1e-15 into 1e-4.
-
-**Plan.**
-- Reproduce small: the smallest deck where one step after a regrid makes
-  the jump (Sod-AMR at ctest's half size, or smaller), in a scratch build.
-- Find the branch: run that step alone on the regridded state (probes
-  refuse AMR decks, whose ids change; a scratch harness runs the deck
-  in-process to the step's time, `app::run`, and steps the returned state)
-  and follow a mirror pair of cells and their nodes through the stage
-  (thermo, the first-order solve, gradients, both SP-V factors and their
-  near-rest branch, the entropy limiter, the second-order solve) to the
-  first quantity where they part beyond round-off.
-- Fix the cause, not the symptom (no symmetrizing pass after the step):
-  `decisions.md` gets the reason, as for the ghost images at walls.
-- Item 6 becomes a gated check in `amr_gate.py` (it is reported now), with
-  the bound below (1e-11 on both quantities).
-
 **The bound: what "round-off" means in item 6** (decided by Luca,
 2026-12-24, before any run; not changed after seeing results, as the
 gate's other bounds). On every AMR run of items 2-4, in both modes, in
@@ -2394,30 +2360,84 @@ Ten times the 1e-12 that the static-AMR and half-size Sod-AMR runs reach,
 since the gate runs take up to 5233 steps. The 1D runs (Sod,
 Woodward-Colella) report |v_y| the same way, not gated.
 
-Files (expected; the cause decides, and any other is flagged):
-`src/hydro/{limiter,gradients,scheme}.cpp` or `src/amr/amr.cpp` (the AMR
-remap and node placement), their tests (`tests/unit/test_{limiter,amr,driver}.cpp`),
+**Found** (`NOTES.md`, "Task 40b"). The layers part in the regrid, not in
+the hydro step. A regrid adds no transverse velocity, as Tasks 38-39 saw,
+but its AMR remap parts each column's cells (mirror-symmetrically), and the
+next step turns that into transverse velocity. The cause is no discrete
+switch: the remap's least-squares fit on the fine side of a level change
+reads a 1D profile's curvature as a gradient across the slab, and a refined
+cell's children take it.
+
+Files: `src/mesh/mesh.hpp` (`Mesh::cell_level`), `src/forest/forest.cpp`,
+`src/remap/{remap.hpp,remap.cpp}`,
+`tests/unit/{test_remap,test_driver,test_partition}.cpp`,
 `scripts/amr_gate.py` (item 6 gated),
-`docs/{decisions,NOTES,vv_catalog,roadmap,backlog}.md`; `README.md` if a
-reported number changes.
-
-Tests:
-- a ctest case on the small deck: red now (the transverse velocity jumps
-  in the first step after a regrid), green after (|v_z| <= 1e-11 max |V|
-  and the z layers within 1e-11 at the end), in Lagrange and Euler mode;
-- `amr_gate.py`, both modes: item 6 passes on all six AMR runs (both
-  quantities at most 1e-11), and items 1-4 still pass;
-- `benchmark.py`, both producers: every reference dump unchanged (Task 26's
-  and the forest's hashes are written once and never rewritten); if the
-  fix must change a run that is symmetric today, that is Luca's decision
-  first;
-- re-validation if any gated or reported dump changes: `amr_gate.py` and
-  `convergence.py` (~3.3 h at one thread; the AMR runs could run on 2
-  ranks, bit-identical since Task 40, if `amr_gate.py` gets an mpiexec
-  option like `benchmark.py --ranks`); every printed number held or the
-  change explained.
-
-**Stop condition:** if 2-3 genuine attempts do not find the branch, or the
-only fixes found change a reference dump, or move a gated v0.2/v0.3/v0.4
-number beyond its printed digits, stop and report what was traced and
-where the mirror cells part.
+`docs/{decisions,NOTES,vv_catalog,roadmap,backlog}.md`, `README.md`.
+**Flagged:** the cause is in the remap, not in `src/hydro/` or
+`src/amr/amr.cpp` as expected, hence `src/remap/`, the levels it reads
+(`mesh.hpp`, `forest.cpp`) and `test_remap.cpp`; `test_partition.cpp`, one
+line: each rank's levels, ghosts included, are the whole mesh's.
+- [x] Reproduced small: ctest's half-size Sod Euler-AMR (2 s). The regrid
+      at step 10 parts its columns by 1.3e-4 in density with the
+      transverse velocity at 3e-16; step 11 makes 5.7e-6 of it
+- [x] Traced: the level-1 parents at x = 0.55 got a density gradient 4%
+      across the slab from a fit through the level-0 cell next to them
+      (its centroid, and its wall images, off their axes); their children
+      took it. Every switch of the step takes one branch per column at
+      the step after the regrid, SP-V's near-rest test included
+- [x] Fixed at the root (`decisions.md`, "Remap"): the fit leaves out the
+      cells of a lower level, with their images; the limiters' controls
+      and the bounds keep them; uniform meshes unchanged bit for bit
+- [x] Item 6 gated in `amr_gate.py` (`SLAB_BOUND`, 1e-11 on both
+      quantities, on the six runs of items 1-4; |v_y| and the other AMR
+      runs reported)
+- [x] Tests: `test_remap.cpp`, a field curved along a slab of levels 0, 1
+      and 2 side by side (1D and 2D): red before, green after;
+      `test_driver.cpp`, the ctest case on the small deck in both modes
+      (the half-size Sod-AMR with Adiff: red before, 5.2e-6 and 2.4e-5;
+      green after, 3.4e-15 and 1.5e-13), and the half-size Euler-AMR
+      test's 1D check at the bound instead of 1e-3
+- [x] ctest 202 green in `build/`; in `build-mpi/` "[ranks]" (every forest
+      deck, AMR included, on 1, 2 and 4 ranks) and "[mpi]" (2, 3, 4 ranks)
+      green; `benchmark.py`, both producers: every reference dump
+      identical. `convergence.py`'s runs use neither the remap nor AMR:
+      unchanged by construction
+- [x] `amr_gate.py`, both modes, on the final binary: items 1-4 pass, no
+      step redone. **Item 6 holds on Sod-AMR in both modes and fails on
+      Woodward-Colella-AMR and Sedov-AMR in both** (|v_z|, z layers):
+      Lagrange 3.1e-14, 1.7e-11 and 3.9e-5, 1.8e-6; Euler 3.5e-8, 8.2e-6
+      and 1.2e-7, 3.2e-5 (`vv_catalog.md`). Printed numbers moved on the
+      runs whose layers parted: Sod Euler-AMR 1.101x to 1.091x,
+      Woodward-Colella-AMR 0.116x to 0.110x (L1 9.120e-3 to 8.598e-3),
+      Woodward-Colella Euler-AMR 0.396x to 0.395x, cell counts; every bound
+      met, the uniform runs bit-identical (`NOTES.md`, "Task 40b")
+- **Stop condition** (if 2-3 genuine attempts do not find the branch, or
+  the only fixes found change a reference dump, or move a gated
+  v0.2/v0.3/v0.4 number beyond its printed digits, stop and report what was
+  traced and where the mirror cells part): **reached; Luca to decide.**
+  None of the four runs fails through AMR any more: each cause is traced
+  (`NOTES.md`, "Task 40b") and shows without AMR, and the only fixes found
+  change other runs, reference dumps among them. The stencil fix is in as
+  found, the AMR part of item 6; the gated v0.4 numbers it moves are those
+  of the runs whose layers it stops parting (as Task 39b's ratio, by our
+  reading not a stop by itself; Luca to confirm).
+  1. *Sedov, both modes: SP-V's velocity factor at a speed maximum* (a
+     uniform 60 x 60 x 4 slab does it; first order and unlimited second
+     order do not). A fix changes SP-V (paper Eq. 7), so every
+     second-order run, the benchmark's reference dumps among them.
+     Options: (a) a task to remove the factor's sensitivity to round-off
+     where it binds on a small projected jump (an experiment counting a
+     range within 1e-12 as none keeps the slab at 1e-14, but is a
+     threshold), with the reference hashes rewritten on Luca's decision;
+     (b) item 6 on Sedov reported, not gated.
+  2. *Woodward-Colella, Euler mode: the remap's FCR* (a uniform 250 x 2 x 2
+     Euler run does it). A fix changes our FCR coefficients (Eqs. 15-18),
+     so every Euler run, the gate's uniform comparators included. Options:
+     (a) a task to make the coefficients robust (three sensitivities named
+     in `NOTES.md`); (b) item 6 on Woodward-Colella Euler-AMR reported,
+     not gated.
+  3. *Woodward-Colella, Lagrange mode: 1.7e-11 at the spike.* The uniform
+     500 x 4 x 4 reference ends at 1.0e-11 by itself, over 7325 steps (the
+     bound was sized for Sedov's 5233). Options: (a) a bound relative to
+     the uniform reference's own spread; (b) 1e-11 kept, failing until
+     something lowers it (SP-V's experiment gives 1.0e-11).

@@ -199,18 +199,23 @@ Vec3 reflect_vector(Vec3 v, unsigned mask, const Walls& w) {
 // mirror images of c' in C(P(c)) across each set S of walls such that c and
 // c' share a node on every wall of S (the cells across the walls that would
 // share a node with c). An image's scalars are c''s, its vector (the N
-// values from vector_first on, if vector_first >= 0) reflected. visit(x,
-// values) is called for each member but c itself.
+// values from vector_first on, if vector_first >= 0) reflected. Without
+// `coarser`, the cells of a lower level than c (Mesh::cell_level) are left
+// out, with their images. visit(x, values) is called for each member but c
+// itself.
 template <std::size_t N, class Visit>
 void visit_stencil(const mesh::Mesh& m, const Walls* walls, const std::vector<Vec3>& centroid,
                    const std::vector<std::array<double, N>>& value, int vector_first,
-                   const lagrangian::NodeNeighborhoods& neighborhoods, Index c, Visit&& visit) {
+                   const lagrangian::NodeNeighborhoods& neighborhoods, bool coarser, Index c,
+                   Visit&& visit) {
   const mesh::IndexRange nodes = m.cell_nodes_of(c);
   unsigned cell_mask = 0;
   if (walls) {
     for (const Index p : nodes) cell_mask |= walls->node_mask[p];
   }
+  const bool levels = !coarser && !m.cell_level.empty();
   for (const Index n : neighborhoods[c]) {
+    if (levels && m.cell_level[n] < m.cell_level[c]) continue;
     if (n != c) visit(centroid[n], value[n]);
     if (!cell_mask) continue;
     // The wall sets S (as bits of a 64-bit set over the 6-bit masks) on
@@ -236,8 +241,8 @@ void visit_stencil(const mesh::Mesh& m, const Walls* walls, const std::vector<Ve
 }
 
 // Least-squares gradients of N cell fields at once (least_squares_gradients),
-// over visit_stencil's members: one normal matrix per cell, inverted on its
-// range.
+// over visit_stencil's members but the coarser cells: one normal matrix per
+// cell, inverted on its range.
 template <std::size_t N>
 std::vector<std::array<Vec3, N>> lsq_gradients(
     const mesh::Mesh& m, const Walls* walls, const std::vector<Vec3>& centroid,
@@ -249,7 +254,7 @@ std::vector<std::array<Vec3, N>> lsq_gradients(
   for (Index c = 0; c < cells; ++c) {
     double a[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
     std::array<Vec3, N> b{};
-    visit_stencil(m, walls, centroid, value, vector_first, neighborhoods, c,
+    visit_stencil(m, walls, centroid, value, vector_first, neighborhoods, false, c,
                   [&](const Vec3& x, const std::array<double, N>& v) {
                     const Vec3 d = sub(x, centroid[c]);
                     const double w = 1.0 / dot(d, d);
@@ -319,9 +324,9 @@ std::vector<Gradients> limited_gradients(const mesh::Mesh& m, const bc::Boundary
   std::vector<Gradients> grad = lsq_gradients(m, &walls, geom.centroid, rho, kMomentumX, nbr);
 #pragma omp parallel for schedule(static)
   for (Index c = 0; c < cells; ++c) {
-    // Barth-Jespersen: controls over the stencil, ghosts included.
+    // Barth-Jespersen: controls over the whole stencil, ghosts included.
     Values lo = rho[c], hi = rho[c];
-    visit_stencil(m, &walls, geom.centroid, rho, kMomentumX, nbr, c,
+    visit_stencil(m, &walls, geom.centroid, rho, kMomentumX, nbr, true, c,
                   [&](const Vec3&, const Values& v) {
                     for (int q = 0; q < kQuantities; ++q) {
                       lo[q] = std::min(lo[q], v[q]);

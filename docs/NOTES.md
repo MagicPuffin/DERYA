@@ -1360,3 +1360,161 @@ hundredth), and 0.8% and 0.4% on Sedov and Taylor-Green. On this machine's
 two cores, two ranks run a little faster than two threads. Four ranks (on
 the hyperthreads) were not timed on a quiet machine; every dump above is
 identical to its reference.
+
+## Task 40b — the thin slab on the AMR runs (2026-12-24)
+
+On Sod the layers of the AMR runs part in the regrid, not in the hydro
+step: on a cell next to a coarser one the remap's least squares read a 1D
+profile's curvature as a gradient across the slab, and a refined cell's
+children took it. The fit now leaves the coarser cells out (`decisions.md`,
+"Remap"), and Sod-AMR's runs, both modes and both criteria, stay 1D to
+round-off. Woodward-Colella and Sedov do not, for reasons that are not
+AMR's: on any slab more than one cell thick, the remap's FCR (Euler mode)
+and SP-V's velocity factor (Sedov) amplify round-off, and Woodward-Colella's
+spike accumulates 1e-11 over its 7300 steps even uniform and Lagrangian.
+Item 6 is gated in `amr_gate.py` and fails on those four runs (`backlog.md`,
+Task 40b: the stop condition and the decisions they need).
+
+**The regrid parts the layers; the step only shows it.** Tasks 38 and 39
+traced max |v_y|, |v_z| across each regrid, which the regrid leaves at
+round-off. The spread of each column (the cells of one centroid x) tells
+otherwise. On ctest's half-size Sod Euler-AMR (2 s) the regrid at step 10
+takes it from 3.5e-15 to 1.3e-4 in density and 1.5e-4 in v_x (of max |V|)
+at x = 0.555, the one at step 60 to 1.7e-3, both keeping the slab's mirror
+symmetry, so no transverse velocity yet; the next hydro step turns the
+spread into it (2.7e-16 to 5.7e-6 in step 11), and between regrids it
+decays. In the first stage of step 11 the spread is already in the input
+(1.6e-5 in density), and every switch of the stage takes one branch across
+each column where it matters: SP-V's near-rest test (Tasks 38-39's
+suspect; it differs only in cells at rest, whose gradients are 1e-15), the
+limiters, the entropy limiter (whole columns or none).
+
+**Least squares through a coarser cell.** At that regrid the four level-1
+cells at x = 0.55, next to a level-0 cell at x = 0.58, had a remap density
+gradient of (-1.90e-2, -/+8.06e-4, -/+8.06e-4). The one at y = z = 0.01
+sees the level-0 cell's centroid at y = z = 0.02 and its wall images at
+-0.02: the fit's layer at x = 0.58 is off the cell's axis, and the
+profile's curvature (the shock's foot) reads as a gradient across the
+slab. A linear profile would fit exactly. Their 16 children (Sec. 5.2: the
+parent's reconstruction at their centroids) differ by g_y h/4, the 1.3e-4.
+A coarse cell's own stencil is symmetric (its finer neighbors come by
+halves of a family), so only the fine side of a level change leaks. In
+Lagrange mode the same leak is small on Sod with Ao2 (it refines where the
+profile is still flat: |v_z| 9.4e-9 of max |V| at the end) and large with
+Adiff (1.1e-4). The paper does the same and sees "a slight loss of 1D in
+the shock" in its Euler-AMR Sod (Fig. 22), which it puts down to its least
+squares near boundaries.
+
+**The fix.** The fit skips the cells of C(P(c)) of a lower level, with
+their images; the limiters' controls and the bounds keep them. An
+experiment first left out the members of more than 1.5x the cell's volume,
+exact for levels on the Euler mesh (its dumps equal the final build's
+there, bit for bit, and on Woodward-Colella Lagrange-AMR too); a volume
+cannot tell levels where Lagrangian cells compress, so the build reads
+`Mesh::cell_level`, the forest's levels, ghosts included. Uniform meshes
+have no coarser cells and the benchmark runs no remap, so every reference
+dump is unchanged. Item 6's quantities at the end (the largest |v_z| over
+the largest |V|, then the z layers' largest relative density spread):
+
+| run | before | after |
+|---|---|---|
+| ctest's half-size Sod Euler-AMR (Ao2) | 4.6e-8, 9.8e-6 | 1.6e-15, 8.1e-13 |
+| ctest's half-size Sod-AMR, Adiff, Lagrange | 5.2e-6, 1.2e-7 | 3.4e-15, 3.8e-14 |
+| the same, Euler | 3.0e-7, 2.4e-5 | 1.7e-15, 1.5e-13 |
+| gate Sod-AMR, Ao2 / Adiff | 9.4e-9, 4.5e-6 / 1.1e-4, 9.4e-10 | 1.1e-14, 1.2e-13 / 6.0e-15, 2.0e-13 |
+| gate Sod Euler-AMR, Ao2 | 5.0e-8, 3.3e-5 | 4.1e-14, 7.7e-13 |
+| gate Woodward-Colella-AMR, Lagrange / Euler | 3.0e-5 absolute (Task 39b) / 2.5e-4 spread | 3.1e-14, 1.7e-11 / 3.5e-8, 8.2e-6 |
+| gate Sedov-AMR, Lagrange / Euler | 1.5e-5 absolute / 3.0e-4 spread | 3.9e-5, 1.8e-6 / 1.2e-7, 3.2e-5 |
+
+The half-size runs are ctest's decks; "before" for the gate's Woodward-Colella
+and Sedov runs is `vv_catalog.md`'s (Task 39b's re-run, |v_z| absolute).
+
+**Woodward-Colella in Euler mode: the FCR amplifies round-off.** With the
+fix its Euler-AMR run still ends 8.2e-6 apart in the z layers (2.5e-4
+before), and a uniform 250 x 2 x 2 Euler run without AMR loses its 1D too
+(3.6e-5 at the peak, 1.7e-7 at the end): a property of the remap on any
+slab more than one cell thick, untouched by the fix and in no other gated
+run (the uniform 125 is one cell thick, the 500 x 4 x 4 reference is
+Lagrangian). From step 197 (97 on the uniform slab) the column spread
+grows tenfold per step next to the left wall, each step's remap doing it.
+As the rarefaction arrives, the wall cell is the maximum of internal energy
+over its stencil and a pure donor (its low-order value is its old one); the
+second-order correction would heat it (the kinetic energy Eq. 17
+converts), so the FCR's upper energy bound (Eq. 18) binds with a margin of
+round-off: d_c ~ (margin + band) / slope ~ 1e-5, where the margin is the
+cell's distance below its column mates, which sit in its stencil. The four
+cells of a column took 3.3e-6 to 1.6e-5, and the face coefficient
+min(d_c, d_c+) cut the neighbor's momentum correction (2e-3 of the
+velocity) by those factors, which the next step fed back. The coefficient
+moves by d(margin) / slope, and the slope is weak: the bound feels the
+momentum correction only through the kinetic-energy conversion. Two more
+switches of the FCR showed up in experiments: the upper bound declared
+failed at first order (and dropped) when its margin falls below the band,
+where d jumps from ~0 to 1 (a jump of 0.1 within a column at one step), and
+the loop that zeroes a cell's coefficient. Counting a margin within the
+band as the band took the uniform slab to 2.9e-11, but made the Euler-AMR
+run worse (4.6e-4) through those switches. A fix means redesigning our FCR
+coefficients (the paper's Eqs. 15-18, ours where it defers to [39]); it
+changes every Euler run, the gate's uniform comparators included.
+
+**Sedov: SP-V's velocity factor at a speed maximum.** The fix leaves
+Sedov-AMR where it was (|v_z| 3.9e-5 of max |V|, z layers 1.8e-6 apart), and
+a uniform 60 x 60 x 4 slab without AMR (cubic cells, the finest of a
+half-size Sedov-AMR) does the same, in bursts: 5e-14 to 3e-11 over steps
+35-37, 4e-9 to 6e-8 at steps 53-54, 2.5e-6 by step 76, each time the shock
+enters a new ring of cells near the axis. At first order, and at second
+order without limiter, the slab stays at 1e-14 over the same 120 steps. The
+column whose SP-V velocity factor differs most, weighted by what it
+changes at the corners, is the diagonal cell next to the axis (r = 0.07),
+the fastest of its stencil (|V| 4.8, 4.2 at the shock): its four layers
+took chi_V = 0, 1.7e-12, 3.8e-12 and 0 at step 35, and 0, 2.4e-10, 1.2e-9
+and 0 at step 36. Barth-Jespersen gives it (hi - ref) / (projected jump),
+hi being the fastest of its own column, so the factor is the layers'
+round-off over the jump; and SP-V scales the whole velocity gradient by it,
+whose part across u = V_c / |V_c| the projected controls do not bound. Each
+stage hands the column's round-off back multiplied by |G h| over the
+projected jump. An experiment counting a range within 1e-12 of the
+reference as none (chi_V = 0 in every layer) keeps the uniform slab at
+1.3e-14. It is a threshold, not a fix: the same sensitivity (chi moves by
+d(hi) / jump) remains wherever the velocity factor binds on a small
+projected jump. A fix changes SP-V (the paper's Eq. 7), so every
+second-order run, the benchmark's reference dumps among them.
+
+**Woodward-Colella in Lagrange mode: 1.7e-11 at the spike.** The fix takes
+its Lagrange-AMR run's |v_z| from 3.0e-5 (absolute; Task 39b) to 3.1e-14
+of max |V|, but its z layers end 1.7e-11 apart at the density spike (x =
+0.764, density 8.2) after 7319 steps; the bound was set for the 5233 steps
+of Sedov's runs. The spread grows in the hydro steps, steadily (about
+1e-15 a step, faster late, in the collision), with no jump; 2 of the 731
+regrids raise the largest spread by more than 5%. Without AMR: uniform
+250 x 2 x 2, 3657 steps, 1.4e-12; the uniform 500 x 4 x 4 reference, the
+AMR run's finest cells, 1.0e-11 (7325 steps), at the spike too. So the
+scheme itself, without AMR or a remap, accumulates the bound at
+Woodward-Colella's spike. SP-V's experiment above takes the AMR run to
+1.0e-11, and leaves the uniform 250 x 2 x 2 where it was.
+
+**Checks.** `test_remap.cpp`: a field curved along a slab of levels 0, 1
+and 2 side by side (Sod's 1D slab, Sedov's 2D one) gets each column's
+gradient in every cell of the column and nothing across, red before (128 of
+634 checks) and green after; the linear-field tests hold on the three-level
+mesh. `test_driver.cpp`: the half-size Sod-AMR with Adiff in both modes
+holds item 6's bounds (red before: 5.2e-6 and 2.4e-5), and the half-size
+Euler-AMR test's 1D check is the bound, no longer 1e-3. ctest: 202 green in
+`build/`; in `build-mpi/` the "[ranks]" runs (every forest deck, AMR
+included, on 1, 2 and 4 ranks) and "[mpi]" on 2, 3 and 4 ranks (each rank's
+`Mesh::cell_level` the whole mesh's) green. `benchmark.py`, one repeat:
+structured 8 of 8 and forest 7 of 7 identical to their references.
+`convergence.py`'s runs use neither the remap nor AMR, so their dumps are
+unchanged by construction. `amr_gate.py`, both modes, on the final binary
+(one thread per job, 3-4 jobs on the loaded machine): items 1-4 pass, no
+run redoes a step; item 6
+holds on Sod-AMR in both modes and fails on Woodward-Colella-AMR and
+Sedov-AMR in both. The printed numbers that moved are those of the runs
+whose layers parted, the uniform runs being unchanged bit for bit: Sod
+Euler-AMR 4.086e-3 to 4.047e-3 (1.101x to 1.091x of the uniform Euler run,
+at most 925 cells instead of 855), Woodward-Colella-AMR 9.120e-3 to
+8.598e-3 (0.116x to 0.110x; 730 regrids instead of 595, the criterion's
+fits being the remap's), Woodward-Colella Euler-AMR 9.958e-2 to 9.938e-2
+(0.396x to 0.395x), Sod-AMR 3.650e-3 to 3.651e-3 (1.035x held), Sedov-AMR
+1.844e-2 to 1.845e-2 (0.973x held), every bound still met
+(`vv_catalog.md`).

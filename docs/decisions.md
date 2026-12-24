@@ -929,6 +929,11 @@ stop and report rather than deciding to override it.
     (1 x 1 x 50 refined into a 4 x 4 x 200 slab). The z walls are
     symmetry, so the solution stays z-independent to round-off. That is
     the "thin-slab mode checked on the forest" of the acceptance task.
+    Task 40b found it holds only if every operation keeps the layers
+    alike: the remap's least squares did not (fixed, "Remap" below), and
+    on Sedov and Woodward-Colella SP-V's velocity factor and the remap's
+    FCR still amplify the layers' round-off, AMR or not (`NOTES.md`,
+    "Task 40b"; open, `backlog.md`).
     It costs 2^l in z where refined, accepted (the paper's way); p6est
     (2D refinement over columns) was not taken, since it would be a
     second mesh path to drop again in v0.5.
@@ -1055,6 +1060,29 @@ stop and report rather than deciding to override it.
     paper's Sec. 6.2 loss of 1D-ness); with them 2e-13 and 2e-15, and the
     L1 drops a little (3.753e-3 to 3.710e-3). Exact for a linear field
     whose gradient is parallel to the walls a cell touches.
+    **Coarser cells left out of the fit** (Task 40b, our choice): on a
+    forest mesh a cell's fit skips the cells of C(P(c)) of a lower level
+    (`Mesh::cell_level`, from `Forest::mesh`, ghosts included), with their
+    images. Barth-Jespersen's controls, the FCR's bounds and the AMR
+    remap's bounds keep them. A coarser cell's centroid is off a finer
+    cell's axes (h/2 in each direction it is wider, its wall images 3h/2),
+    so the fit read the curvature of a field varying along the slab as a
+    gradient across it: on the gate's Sod Euler-AMR the level-1 cells next
+    to a level-0 cell got a density gradient (-1.9e-2, -8.1e-4, -8.1e-4),
+    4% across the slab, mirror-symmetric (no transverse velocity yet). A
+    refined cell's children (Sec. 5.2, the gradient at their centroids),
+    and the remap's fluxes where they sample it off the cell's center,
+    then parted the slab's layers: 1.3e-4 in density at one regrid, 1.7e-3
+    at another; the next hydro step turned that into transverse velocity
+    (gate item 6, and the loss of 1D of the paper's Fig. 22). Without the
+    coarser cells every stencil of a slab whose flags are symmetric is
+    symmetric across it (same-level cells with their images, finer ones by
+    halves of a family: 2:1 balance), so a field varying along the slab
+    gets no gradient across it; and the fit stays exact for linear fields,
+    a cell's siblings or their children spanning every direction. Only
+    cells with a coarser neighbor change, so uniform meshes and the
+    hand-rolled mesh are unchanged bit for bit (no reference dump uses a
+    remap). The Ao2 criterion's "amr" gradients are these fits too.
   - *Limiter:* Barth-Jespersen on each of the six quantities separately,
     controls over the stencil (ghosts included), extrapolations at c's own
     nodes, reference c's value (as SP-V's P, Sec. 3.3: "evaluated at the

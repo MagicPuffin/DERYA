@@ -57,11 +57,16 @@ std::vector<double> swept_volumes(const mesh::Mesh& m, const Positions& to);
 // the stencil's members c' != c, w = 1 / |x_c' - x_c|^2. At symmetry and
 // piston walls of bcs the stencil has ghost cells: the mirror images of the
 // c' in C(P(c)) across each set of walls on which c and c' share a node (a
-// scalar's image keeps its value). Directions in which the stencil has no
-// extent get no gradient: the normal matrix is inverted on its range,
-// eigenvalues below 1e-12 of the largest dropped. Exact for a linear field
-// whose gradient is parallel to every wall a cell touches (any linear field
-// away from walls).
+// scalar's image keeps its value). On a forest mesh the cells coarser than c
+// (a lower Mesh::cell_level) are left out, with their images (our choice,
+// decisions.md "Remap"): a coarser cell's centroid lies off c's axes, so a
+// fit through it would turn the curvature of a field varying along one axis
+// into a gradient across it, and the layers of a thin slab would part. c's
+// siblings, or their children, span every direction. Directions in which the
+// stencil has no extent get no gradient: the normal matrix is inverted on
+// its range, eigenvalues below 1e-12 of the largest dropped. Exact for a
+// linear field whose gradient is parallel to every wall a cell touches (any
+// linear field away from walls).
 std::vector<Vec3> least_squares_gradients(const mesh::Mesh& m, const bc::BoundarySet& bcs,
                                           const std::vector<double>& value,
                                           const lagrangian::NodeNeighborhoods& neighborhoods);
@@ -85,9 +90,9 @@ using Gradients = std::array<Vec3, kQuantities>;
 // (per_volume = total / volume), and at second order the gradients of the
 // per-volume values, least squares (least_squares_gradients, the momentum's
 // ghost images reflected) times their Barth-Jespersen factors (controls over
-// the same stencil, ghosts included; extrapolations at the cell's nodes,
-// reference the cell's value). At first order, gradient is empty. The
-// reconstruction of quantity q in cell c is per_volume[c][q] +
+// C(P(c)) and its ghosts, the coarser cells included; extrapolations at the
+// cell's nodes, reference the cell's value). At first order, gradient is
+// empty. The reconstruction of quantity q in cell c is per_volume[c][q] +
 // gradient[c][q] . (x - geometry.centroid[c]). neighborhoods are
 // node_neighborhoods(s.mesh). Throws std::invalid_argument on an order other
 // than 1 or 2.
@@ -126,10 +131,11 @@ struct RemapStats {
 //   - Second order (Eq. 11): plus V chi_c' g_c' . (C - x_c'), with g_c' the
 //     least-squares gradient of the donor's value per unit volume (the
 //     momentum's ghost images reflected), chi_c' its Barth-Jespersen factor
-//     (controls over the same stencil, ghosts included; extrapolations at
-//     c''s nodes), x_c' its centroid and C the centroid of the surrogate
-//     prism (Sec. 3.3): the tetrahedron (p, p+, p*_f, x_c') cut parallel to
-//     the triangle so that the part next to the triangle has volume |V|.
+//     (controls over C(P(c')) and its ghosts, the coarser cells included;
+//     extrapolations at c''s nodes), x_c' its centroid and C the centroid of
+//     the surrogate prism (Sec. 3.3): the tetrahedron (p, p+, p*_f, x_c')
+//     cut parallel to the triangle so that the part next to the triangle has
+//     volume |V|.
 //   - Flux correction (Sec. 3.6-3.7): each face's second-order correction
 //     is scaled by a coefficient in [0, 1], the lesser of its two cells'.
 //     A cell's keeps its density within the range of the old densities

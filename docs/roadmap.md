@@ -176,6 +176,14 @@ gate decks in both modes (Sedov's Euler run to t = 0.1) and the forest
 benchmark decks give one rank's dumps, bit for bit, on 2 and 4 ranks, the
 benchmark's against the forest reference hashes (`NOTES.md`, "Task 40"). Item 7 as a whole (threads, the
 build without OpenMP, ranks, on the gate's runs) is checked in Task 41.
+*Task 40b:* item 6 is gated in `amr_gate.py`. On Sod the regrid's AMR remap,
+not the step, parted the layers (the remap's least squares through a
+coarser cell, fixed: `decisions.md`, "Remap"), and item 6 holds on Sod-AMR
+in both modes. It fails on Woodward-Colella-AMR and Sedov-AMR, for reasons
+that show without AMR (SP-V's velocity factor at a speed maximum, the
+remap's FCR in Euler mode, Woodward-Colella's own round-off at its spike);
+the fixes found change other runs, so the stop condition is reached and the
+decisions are Luca's (`backlog.md`, Task 40b). Items 1-4 still pass.
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).

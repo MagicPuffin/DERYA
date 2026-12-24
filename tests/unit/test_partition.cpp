@@ -237,6 +237,7 @@ TEST_CASE("partition: each rank's cells and ghosts are the whole mesh's, bit for
       CHECK(w.partition == nullptr);
       CHECK((m.partition != nullptr) == (sync::size() > 1));
       CHECK(m.global_num_cells() == w.num_cells());
+      CHECK(m.cell_level == part.cell_level);  // ghosts' too: the remap's fits read them
       const auto wv = hydro::lagrangian::cell_face_vectors(w);
       const auto mv = hydro::lagrangian::cell_face_vectors(m);
       std::map<LatticePoint, Index> whole_node;

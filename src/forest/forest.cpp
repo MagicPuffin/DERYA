@@ -581,6 +581,7 @@ ForestMesh Forest::mesh(const mesh::StructuredMeshSpec& spec) const {
     fm.cell_tree.push_back(leaf.tree);
     fm.cell_level.push_back(quad->level);
   }
+  m.cell_level = fm.cell_level;
   const auto cells = static_cast<Index>(num_cells);
 
   // Nodes: every node is a corner of some leaf, numbered as the cells'

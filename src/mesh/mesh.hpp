@@ -141,6 +141,9 @@ struct Mesh {
   std::vector<Index> cell_face_corner_offset = {0};
   std::vector<Index> cell_face_corners;
   std::vector<int> cell_face_side;
+  // Each cell's octant level on a forest mesh (forest::Forest::mesh, ghosts
+  // included); empty on the hand-rolled mesh, whose cells are of one level.
+  std::vector<int> cell_level;
 
   std::vector<Index> face_node_offset = {0};
   std::vector<Index> face_nodes;

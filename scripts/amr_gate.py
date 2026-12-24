@@ -17,21 +17,24 @@ Lagrange mode checks:
      the uniform 125's, at most 4000 cells after every regrid; L1 over the
      cells outside a window 0.001 wide centred on the reference's spike;
   4. Sedov-AMR: the densest cell's radius within 0.05 of 1, L1 at most 1.2x
-     v0.3's uniform 120 at order 2 (1.896e-2, vv_catalog.md).
+     v0.3's uniform 120 at order 2 (1.896e-2, vv_catalog.md);
+  6. the thin slab, on the three runs above: the largest |v_z| at most 1e-11
+     of the largest speed |V| of any cell, and the densities of the z layers
+     of every x-y column (its cells) within 1e-11 of their least (Task 40b).
 Euler mode checks:
   1. conservation, as above;
   2. Sod-AMR: L1 at most 1.2x the uniform 200 x 4 x 4 Euler run's, at most
      1600 cells after every regrid;
   3. Woodward-Colella: L1 against the Lagrangian reference below the uniform
-     125 Euler run's.
+     125 Euler run's;
+  6. the thin slab, as above, on the three Euler-AMR runs.
 Reported in Euler mode: the uniform Euler run's L1 against the Lagrangian
 one's (the paper's Fig. 19), Woodward-Colella's Euler-AMR against
 Lagrange-AMR, Sedov-AMR (shock radius, L1, symmetry; not gated).
 Reported, not gated: the stride-10 run against no striding (Sod), Adiff at
 T = 0.05 on each problem, the paper's RMS metric on Sod (its Fig. 20: ~3.9%),
-Sedov's symmetry and cell count over time, the runtimes, and the thin slab
-(the largest |v_z|, and the largest relative density spread among the cells
-of one x-y column, the z layers; item 6, gated in Task 41). And each run's
+Sedov's symmetry and cell count over time, the runtimes, the thin slab of
+the other AMR runs, and |v_y| (as |v_z|) on the 1D ones. And each run's
 cell-stages limited by the entropy limiter, and its steps redone at first
 order (the safety net: a run that needs it is reported as FAIL, not gated;
 Task 39b).
@@ -64,6 +67,7 @@ REPO = pathlib.Path(__file__).parent.parent
 DECKS = REPO / "decks" / "amr"
 
 SEDOV_UNIFORM_120_L1 = 1.896e-2  # v0.3, order 2 (vv_catalog.md)
+SLAB_BOUND = 1e-11               # item 6 (backlog.md, Task 40b)
 WC_SPIKE_PAPER = 0.764           # paper Fig. 23
 WC_WINDOW = 0.001
 
@@ -110,6 +114,9 @@ ORDER = ["sedov_amr_euler", "sedov_amr", "sedov_amr_adiff", "woodward_colella_50
          "woodward_colella_amr_adiff", "sod_amr_euler_stride1", "sod_amr_stride1", "sod_amr_euler",
          "sod_amr_euler_adiff", "sod_200_euler", "sod_amr", "sod_amr_adiff", "sod_200",
          "woodward_colella_125_euler", "woodward_colella_125"]
+# The AMR runs of the gate's items 1-4 and 6, each mode's three.
+GATED_AMR = ("sod_amr", "woodward_colella_amr", "sedov_amr", "sod_amr_euler",
+             "woodward_colella_amr_euler", "sedov_amr_euler")
 # The runs each mode's checks read (Euler's compare with Lagrangian runs).
 MODES = {
     "lagrange": {n for n in ORDER if "euler" not in n},
@@ -172,13 +179,17 @@ def columns(dump, key=lambda x, y: x):
 
 
 def thin_slab(dump):
-    """The largest |v_z|, and the largest relative density spread among the z
+    """Item 6's quantities: the largest |v_z| and |v_y| over the largest speed
+    |V| of any cell, and the largest relative density spread among the z
     layers of one x-y column."""
     cells = dump["cells"]
     rho = cells["density"]
     spread = max((max(rho[i] for i in g) - min(rho[i] for i in g)) / min(rho[i] for i in g)
                  for g in columns(dump, key=lambda x, y: (x, y)).values())
-    return max(abs(v) for v in cells["velocity_z"]), spread
+    speed = max(math.sqrt(u * u + v * v + w * w) for u, v, w in
+                zip(cells["velocity_x"], cells["velocity_y"], cells["velocity_z"]))
+    return (max(abs(v) for v in cells["velocity_z"]) / speed,
+            max(abs(v) for v in cells["velocity_y"]) / speed, spread)
 
 
 def profile(dump):
@@ -291,8 +302,7 @@ def main():
         a = r[n]["amr"]
         check(f"{n}: mass, momentum, energy {a['conservation']:.1e}, volume {a['volume']:.1e}; "
               f"{stats(n)}", a["conservation"] <= 1e-12 and a["volume"] <= 1e-12,
-              gated=n in ("sod_amr", "woodward_colella_amr", "sedov_amr", "sod_amr_euler",
-                          "woodward_colella_amr_euler", "sedov_amr_euler"))
+              gated=n in GATED_AMR)
 
     def l1(n, exact):
         return cv.l1_density_error(r[n]["dump"], exact)
@@ -407,6 +417,17 @@ def main():
         print("4. Sedov Euler-AMR (reported, not gated)")
         sedov([("sedov_amr_euler", False)])
 
+    print(f"6. Thin slab: |v_z| at most {SLAB_BOUND:.0e} of the largest speed, the z layers of "
+          f"every x-y column within {SLAB_BOUND:.0e} in density")
+    for n in names:
+        if n in failed or "amr" not in r[n]:
+            continue
+        vz, vy, spread = thin_slab(r[n]["dump"])
+        one_d = not n.startswith("sedov")
+        check(f"{n}: |v_z| {vz:.1e}" + (f" (|v_y| {vy:.1e})" if one_d else "") +
+              f", z-layer density spread {spread:.1e}",
+              vz <= SLAB_BOUND and spread <= SLAB_BOUND, gated=n in GATED_AMR)
+
     limited = [n for n in names if n not in failed and r[n]["limited"]]
     print("Entropy limiter: cell-stages with the velocity reconstruction set to first order "
           "(decisions.md, \"Second-order extension\")")
@@ -421,16 +442,10 @@ def main():
         check(f"{n}: {r[n]['redone']}", False, gated=False)
     if not redone:
         check("none in any run", True, gated=False)
-    print("Thin slab (reported; gated in Task 41)")
-    for n in names:
-        if n in failed or "amr" not in r[n]:
-            continue
-        vz, spread = thin_slab(r[n]["dump"])
-        check(f"{n}: max |v_z| {vz:.1e}, z-layer density spread {spread:.1e}", True, gated=False)
     print("Runtimes (OMP_NUM_THREADS={}, jobs={}): ".format(args.threads, args.jobs) +
           ", ".join(f"{n} {r[n]['time']:.0f} s" for n in names
                     if n not in failed and r[n].get("time") is not None))
-    print(f"gate (items 1-4, {' and '.join(modes)}):", "PASS" if ok else "FAIL")
+    print(f"gate (items 1-4 and 6, {' and '.join(modes)}):", "PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 
 

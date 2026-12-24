@@ -753,51 +753,55 @@ The gate's Lagrange-AMR items (`roadmap.md`, "v0.4 gate", items 1-4), by
 `python3 scripts/amr_gate.py` on `decks/amr/`: Ao2 at T = 0.02, eps_T = 1/5,
 a 1-cell buffer, regridding every 10 steps, lmax 2, order-2 hydro (SP-V)
 and remap, the mesh first adapted to the initial state (`decisions.md`,
-"AMR criteria"). Bounds fixed in Task 31; **all gated items pass.** Run at
-one thread per job, 4 jobs at once, on a loaded machine: the times are not
-measurements.
+"AMR criteria"). Bounds fixed in Task 31; **items 1-4 pass; item 6, gated
+since Task 40b, holds on Sod-AMR only** (the thin slab, below). The table is
+Task 40b's re-run (the remap's fits without coarser cells, `decisions.md`,
+"Remap"). Run at one thread per job, 3-4 jobs at once, on a loaded machine:
+the times are not measurements.
 
 | Problem | Run | L1 density | against | cells after a regrid, at most | steps | regrids |
 |---|---|---|---|---|---|---|
 | Sod (base 50 x 1 x 1) | uniform 200 x 4 x 4 | 3.528e-3 | | 3200 | 427 | |
-| | **Ao2** | 3.650e-3 | **1.035x** (≤ 1.2) | **757** (≤ 1600) | 427 | 42 |
-| | Ao2, no striding | 3.821e-3 | 1.083x | 743 | 427 | 389 |
+| | **Ao2** | 3.651e-3 | **1.035x** (≤ 1.2) | **736** (≤ 1600) | 427 | 41 |
+| | Ao2, no striding | 3.823e-3 | 1.083x | 750 | 427 | 389 |
 | | Adiff, T = 0.05 | 3.502e-3 | 0.993x | 834 | 427 | 39 |
 | Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1 | 7.848e-2 | | 125 | 1829 | |
-| | **Ao2** | 9.120e-3 | **0.116x** (≤ 0.5) | **1441** (≤ 4000) | 7318 | 595 |
-| | Adiff, T = 0.05 | 5.368e-3 | 0.068x | 1742 | 7322 | 587 |
+| | **Ao2** | 8.598e-3 | **0.110x** (≤ 0.5) | **1462** (≤ 4000) | 7319 | 730 |
+| | Adiff, T = 0.05 | 5.370e-3 | 0.068x | 1742 | 7322 | 586 |
 | Sedov (base 30 x 30 x 1) | v0.3 uniform 120 | 1.896e-2 | | 14400 | 5233 | |
-| | **Ao2** | 1.844e-2 | **0.973x** (≤ 1.2) | 23853 | 5233 | 485 |
+| | **Ao2** | 1.845e-2 | **0.973x** (≤ 1.2) | 24721 | 5233 | 482 |
 | | Adiff, T = 0.05 | 1.896e-2 | 1.000x | 34969 | 5233 | 445 |
 
 - *Conservation* (item 1): across every regrid of every run, mass,
-  momentum and total energy change by at most 6.9e-15 relative, the mesh
-  volume by 4.6e-15. No coarsening refused, no regrid held.
+  momentum and total energy change by at most 9.2e-15 relative, the mesh
+  volume by 5.5e-15. No coarsening refused, no regrid held.
 - *The entropy limiter* (Task 39b, `decisions.md`, "Second-order
-  extension"): the table is Task 39b's re-run. The limiter fires on
-  Woodward-Colella (32 cell-stages on the 500 x 4 x 4 reference, 1 on the
-  uniform 125, 96 on Ao2, 48 on Adiff) and on Sedov Ao2 (8); every other
-  dump is bit-identical to Task 38's. Every gated number is unchanged to
-  its printed digits. Woodward-Colella's L1s moved by at most 0.12% (Ao2
-  9.109e-3, Adiff 5.366e-3 in Task 38; the uniform 125's 7.848e-2 held),
-  with 3 fewer regrids and one more step on Ao2. On Sedov Ao2, the
-  density moved by at most 3.3e-5 (peak 6.18), and its L1, shock radius
-  and cell counts held.
+  extension"): it fires on Woodward-Colella (32 cell-stages on the 500 x 4
+  x 4 reference, 1 on the uniform 125, 96 on Ao2, 48 on Adiff) and on
+  Sedov Ao2 (8), as in Task 39b's re-run.
+- *Task 40b's re-run* against Task 39b's (the uniform runs unchanged, bit
+  for bit by construction): Woodward-Colella Ao2's L1 drops 5.7% (9.120e-3
+  to 8.598e-3, 0.116x to 0.110x), with 730 regrids instead of 595 (the
+  criterion's fits changed with the remap's); Adiff 5.368e-3 to 5.370e-3.
+  Sod Ao2 3.650e-3 to 3.651e-3 (1.035x held), at most 736 cells instead of
+  757; no striding 3.821e-3 to 3.823e-3; Adiff held. Sedov Ao2 1.844e-2 to
+  1.845e-2 (0.973x held), at most 24721 cells instead of 23853; Adiff
+  held.
 - *Woodward-Colella's reference* (500 x 4 x 4, uniform Lagrangian): its
   density spike at x = 0.7640, the paper's 0.764. L1 against it, excluding
   [0.7635, 0.7645], its columns' densities linear between centroids.
 - *Sedov*: shock radius (densest cell) 0.9992 for both criteria (≤ 0.05
-  from 1). Diagonal symmetry: mirror cells across x = y equal to 6.7e-13
-  (v0.3's uniform: 1.5e-12); radial-bin spread 0.74 (v0.3: 0.73). The
+  from 1). Diagonal symmetry: mirror cells across x = y equal to 8.1e-13
+  (v0.3's uniform: 1.5e-12); radial-bin spread 0.75 (v0.3: 0.73). The
   mesh grows with the blast: 1467 cells at t = 0.01, 8369 at 0.19, 14613 at
-  0.42, 23853 at t = 1. Its refined cells are 4 deep in z (`decisions.md`,
+  0.42, 24721 at t = 1. Its refined cells are 4 deep in z (`decisions.md`,
   "Thin slab on the forest"), so 23853 cells cover less of the plane than
   the uniform 120's 14400. Same steps as the uniform 120: dt is set by the
   finest cells in both. Runtime against the uniform 120's 19.5 min: not
   measured on a quiet machine (4430 s at one thread among 7 jobs).
 - *The stride* (paper: "the results are the same as without striding"):
   no striding gives 4.7% more L1 on Sod, with 9x the regrids. Each regrid
-  refines and coarsens a few cells back and forth (2291 refinements
+  refines and coarsens a few cells back and forth (2344 refinements
   against 409), and each preprocessing remap diffuses a little.
 - *The paper's RMS metric* (Fig. 20, on the oracle's grid every 0.005, in
   % of the left density): 1.30% for Sod-AMR, 1.28% for the uniform run,
@@ -807,19 +811,36 @@ measurements.
 - *Without the initial adaptation*, Sod-AMR's L1 is 9.21e-3 (2.6x the
   uniform run's): the first 10 steps on the base mesh cover t = 0.04, and
   the Lagrangian cells keep that start.
-- **Thin slab (item 6, gated in Task 41): not at round-off.** The largest
-  |v_z| is 8.7e-9 on Sod-AMR, 3.0e-5 on Woodward-Colella, 1.5e-5 on Sedov
-  (1.0e-4 on Sod with Adiff), and the z layers of a column differ by up to
-  6e-6 in density. The regrids add none (the transverse velocity is the
-  same before and after each); a hydro step creates it. On Sod with Adiff
-  it jumps from 1e-14 to 1e-6 in one step at the rarefaction's head (a
-  level-2 cell nearly at rest, v_x 2.6e-4), and the nodes drift 1e-7 off
-  their y and z lattice positions. Without the limiter it appears too, at
-  the shock. The mesh stays symmetric (every regrid's flags agree across
-  each x-slab), and Task 37's static-AMR Sod (base 2 x 2 in y-z) stays 1D to
-  1e-12, so the trigger depends on the criterion's level patterns (here one
-  tree per cross-section, levels 0, 1 and 2 side by side). Open for Task
-  41 (`NOTES.md`, "Task 38").
+- **Thin slab (item 6, gated since Task 40b): holds on Sod-AMR, not on
+  Woodward-Colella or Sedov.** Bounds: the largest |v_z| at most 1e-11 of
+  the largest |V|, the z layers of every x-y column within 1e-11 in
+  density (`backlog.md`, Task 40b). At the end of each run (|v_z| / max
+  |V|, then the z layers' spread):
+
+  | run | Task 39b | Task 40b |
+  |---|---|---|
+  | Sod-AMR, Ao2 | 9.4e-9, 4.5e-6 | **1.1e-14, 1.2e-13** |
+  | Sod-AMR, Adiff | 1.1e-4, 9.4e-10 | 6.0e-15, 2.0e-13 |
+  | Sod-AMR, no striding | | 8.9e-15, 1.9e-13 |
+  | Woodward-Colella-AMR, Ao2 | 3.0e-5 (absolute), up to 6e-6 | 3.1e-14, **1.7e-11** |
+  | Woodward-Colella-AMR, Adiff | | 1.6e-14, 1.4e-11 |
+  | Sedov-AMR, Ao2 | 1.5e-5 (absolute), up to 6e-6 | **3.9e-5, 1.8e-6** |
+  | Sedov-AMR, Adiff | | 2.9e-8, 1.8e-6 |
+
+  The layers parted in the regrid's AMR remap: on a cell next to a coarser
+  one the remap's least squares read the profile's curvature as a gradient
+  across the slab, and a refined cell's children took it; the next hydro
+  step turned it into transverse velocity. Fixed in Task 40b (the fit
+  leaves the coarser cells out, `decisions.md`, "Remap"). What remains is
+  not AMR's (`NOTES.md`, "Task 40b"). On Sedov, near the axis, a cell that
+  is the fastest of its stencil but for round-off among its own z layers
+  gets an SP-V velocity factor of that round-off over a small projected
+  jump, and the factor scales its whole velocity gradient: the round-off
+  comes back larger, in bursts as the shock enters each new ring of cells.
+  A uniform 60 x 60 x 4 slab without AMR does the same (first order and
+  unlimited second order stay at 1e-14). On Woodward-Colella the z
+  layers' spread grows steadily at the density spike: the uniform 500 x 4
+  x 4 reference ends at 1.0e-11 by itself (7325 steps).
 
 ## Euler-AMR against the v0.4 gate (Task 39)
 
@@ -827,29 +848,30 @@ The gate's Euler-AMR items (`roadmap.md`, "v0.4 gate", items 1-4), by
 `python3 scripts/amr_gate.py --modes euler`: the decks of the Lagrange-AMR
 section above with `ale.mode` `"euler"` (remap order 2 every step; the
 regrid follows the step's remap and the regridded mesh becomes the one
-remapped back to, `decisions.md`, "AMR"). Bounds fixed in Task 31; **all
-gated items pass.** Run at one thread per job, 3-4 jobs at once, on a loaded
-machine: the times are not measurements.
+remapped back to, `decisions.md`, "AMR"). Bounds fixed in Task 31; **items
+1-3 pass; item 6, gated since Task 40b, holds on Sod Euler-AMR only** (the
+thin slab, below). The table is Task 40b's re-run. Run at one thread per
+job, 3-4 jobs at once, on a loaded machine: the times are not measurements.
 
 | Problem | Run | L1 density | against | cells after a regrid, at most | steps | regrids |
 |---|---|---|---|---|---|---|
 | Sod (base 50 x 1 x 1) | uniform 200 x 4 x 4, Lagrange | 3.528e-3 | | 3200 | 427 | |
 | | uniform 200 x 4 x 4, Euler | 3.710e-3 | 1.052x Lagrange (Fig. 19) | 3200 | 214 | |
-| | **Euler-AMR, Ao2** | 4.086e-3 | **1.101x** uniform Euler (≤ 1.2) | **855** (≤ 1600) | 212 | 21 |
-| | Euler-AMR, Ao2, no striding | 3.890e-3 | 1.048x | 848 | 214 | 125 |
-| | Euler-AMR, Adiff, T = 0.05 | 3.630e-3 | 0.978x | 1093 | 210 | 20 |
+| | **Euler-AMR, Ao2** | 4.047e-3 | **1.091x** uniform Euler (≤ 1.2) | **925** (≤ 1600) | 211 | 21 |
+| | Euler-AMR, Ao2, no striding | 3.870e-3 | 1.043x | 876 | 214 | 141 |
+| | Euler-AMR, Adiff, T = 0.05 | 3.635e-3 | 0.980x | 1093 | 210 | 20 |
 | Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1, Euler | 2.517e-1 | | 125 | 576 | |
-| | **Euler-AMR, Ao2** | 9.958e-2 | **0.396x** (< 1) | 1441 | 2268 | 221 |
-| | Euler-AMR, Adiff, T = 0.05 | 9.219e-2 | 0.366x | 2407 | 2281 | 225 |
+| | **Euler-AMR, Ao2** | 9.938e-2 | **0.395x** (< 1) | 1658 | 2281 | 223 |
+| | Euler-AMR, Adiff, T = 0.05 | 9.217e-2 | 0.366x | 2435 | 2284 | 221 |
 | Sedov (base 30 x 30 x 1), reported | v0.3 uniform 120, Lagrange | 1.896e-2 | | 14400 | 5233 | |
-| | Euler-AMR, Ao2 | 1.086e-1 | 5.73x | 32575 | 4868 | 447 |
+| | Euler-AMR, Ao2 | 1.086e-1 | 5.73x | 32876 | 4889 | 453 |
 
 - *Conservation* (item 1): across every regrid of every Euler-AMR run, mass,
-  momentum and total energy change by at most 7.9e-15 relative, the mesh
-  volume by 8.0e-15. No coarsening refused, no regrid held: the Euler mesh
+  momentum and total energy change by at most 9.6e-15 relative, the mesh
+  volume by 7.8e-15. No coarsening refused, no regrid held: the Euler mesh
   is regular, so the guard never acts. The preprocessing moves nodes only
   by an ulp (Alg. 2's corner means against the forest's lattice formula;
-  3 preprocessing remaps on Sod-AMR, 6 on Sedov).
+  2 preprocessing remaps on Sod-AMR, 5 on Sedov).
 - *Woodward-Colella* needed the numerical failure policy in Task 39
   (`decisions.md`): at the blast waves' collision one second-order step in
   each run (uniform 125 at t = 0.0258, Euler-AMR at 0.0274) was redone at
@@ -857,21 +879,26 @@ machine: the times are not measurements.
   uniform 500 x 4 x 4 in Euler mode. The cause was traced (`NOTES.md`,
   "After Task 39"), and since Task 39b the entropy limiter (`decisions.md`,
   "Second-order extension") gets every run through with no step redone:
-  it fires in 12 cell-stages on the uniform 125 and 192 on each Euler-AMR
-  run. The table is Task 39b's re-run. The L1s moved by at most 0.2%, as
-  in the experiment: in Task 39, with the retry, they were 2.516e-1
-  (uniform 125), 9.939e-2 (Ao2, 0.395x) and 9.215e-2 (Adiff). Every other
-  Euler dump is bit-identical to Task 39's.
-  Euler-AMR's L1 is 10.9x Lagrange-AMR's (9.120e-3), the
-  paper's "much higher". Euler-AMR takes 2268 steps against Lagrange-AMR's
-  7318: the Euler cells do not shrink in the shocked shells.
+  it fires in 12 cell-stages on the uniform 125, and 208 (Ao2) and 176
+  (Adiff) on the Euler-AMR runs (192 each before Task 40b). In Task 39,
+  with the retry, the L1s were 2.516e-1 (uniform 125), 9.939e-2 (Ao2,
+  0.395x) and 9.215e-2 (Adiff); in Task 39b's re-run 9.958e-2 (0.396x) and
+  9.219e-2. Euler-AMR's L1 is 11.6x Lagrange-AMR's (8.598e-3), the
+  paper's "much higher". Euler-AMR takes 2281 steps against Lagrange-AMR's
+  7319: the Euler cells do not shrink in the shocked shells.
+- *Task 40b's re-run* against Task 39b's (the uniform runs unchanged, bit
+  for bit by construction): Sod Euler-AMR's L1 drops 1% (4.086e-3 to
+  4.047e-3, 1.101x to 1.091x), with at most 925 cells instead of 855; no
+  striding 3.890e-3 to 3.870e-3, Adiff 3.630e-3 to 3.635e-3.
+  Woodward-Colella 9.958e-2 to 9.938e-2 (0.396x to 0.395x), Adiff 9.219e-2
+  to 9.217e-2; Sedov's L1 held.
 - *Sedov Euler-AMR* (reported, not gated): shock radius (densest cell)
   0.9906, L1 5.7x the uniform Lagrangian 120's. The Euler mesh smears the
   thin shell, as the paper's lmax = 2 Euler-AMR does (Fig. 29). Diagonal
-  symmetry to 2.1e-6, radial-bin spread 0.53 (Lagrange-AMR: 0.74). The mesh
-  grows with the blast: 1523 cells at t = 0.01, 9188 at 0.21, 22117 at 0.58,
-  32575 at t = 1.
-- *The stride*: no striding gives Sod 5% *less* L1 than every 10 steps,
+  symmetry to 3.5e-6, radial-bin spread 0.53 (Lagrange-AMR: 0.75). The mesh
+  grows with the blast: 1523 cells at t = 0.01, 9188 at 0.21, 22145 at 0.58,
+  32876 at t = 1.
+- *The stride*: no striding gives Sod 4% *less* L1 than every 10 steps,
   where Lagrange-AMR had 4.7% more. Not traced. A likely reason: Task 38
   put Lagrange's loss down to each regrid's preprocessing remap, and on the
   Euler mesh there is none to speak of (its nodes sit on their lattice
@@ -879,15 +906,30 @@ machine: the times are not measurements.
 - *The paper's RMS metric* (Fig. 20): 1.09% for Sod Euler-AMR, 1.05% for
   the uniform Euler run, against the paper's ~4.9% Euler-AMR plateau (the
   same uncertain normalization as in the Lagrange section).
-- **Thin slab (item 6, gated in Task 41): not at round-off**, as in
-  Lagrange-AMR but larger. The z layers of a column differ by up to 3.3e-5
-  in density on Sod, 2.5e-4 on Woodward-Colella, 3.0e-4 on Sedov; |v_z| up
-  to 3.7e-5. On Sod-AMR the transverse velocity jumps from 2e-15 to 7.6e-5
-  in the first step after the regrid at step 30, and again after the one
-  at step 90, then decays. Each time it is the hydro step, not the remap
-  or the regrid (`NOTES.md`, "Task 39"). The paper reports a loss of 1D in
-  its Euler-AMR Sod too (Fig. 22), which it puts down to its least squares
-  near boundaries.
+- **Thin slab (item 6, gated since Task 40b): holds on Sod Euler-AMR, not
+  on Woodward-Colella or Sedov.** As in the Lagrange section (|v_z| / max
+  |V|, then the z layers' spread, at the end):
+
+  | run | Task 39b | Task 40b |
+  |---|---|---|
+  | Sod Euler-AMR, Ao2 | 5.0e-8, 3.3e-5 | **4.1e-14, 7.7e-13** |
+  | Sod Euler-AMR, Adiff | | 3.7e-15, 9.9e-14 |
+  | Sod Euler-AMR, no striding | | 2.7e-15, 4.2e-13 |
+  | Woodward-Colella Euler-AMR, Ao2 | 2.5e-4 (spread) | **3.5e-8, 8.2e-6** |
+  | Woodward-Colella Euler-AMR, Adiff | | 4.9e-9, 3.8e-7 |
+  | Sedov Euler-AMR | 3.0e-4 (spread) | **1.2e-7, 3.2e-5** |
+
+  The regrid's AMR remap parted the layers on Sod (1.3e-4 in density at
+  one regrid of ctest's half-size run, 1.7e-3 at another), as in Lagrange
+  mode; fixed in Task 40b. On Woodward-Colella the remap's FCR amplifies
+  round-off tenfold per step next to the left wall (from step 197, as the
+  rarefaction arrives), and a uniform 250 x 2 x 2 Euler run without AMR
+  loses its 1D the same way (3.6e-5 at the peak): its coefficient, bounded
+  by the corrected internal energy, moves by its margin over a weak slope
+  and multiplies the momentum correction (`NOTES.md`, "Task 40b"). Sedov
+  Euler-AMR has SP-V's mechanism of the Lagrange section; the FCR's was
+  not traced there. The paper reports a loss of 1D in its Euler-AMR Sod too
+  (Fig. 22), which it puts down to its least squares near boundaries.
 
 ## Methodology (run alongside every test, not a test itself)
 - **Grid Convergence Index / Richardson extrapolation** (Roache) — run every

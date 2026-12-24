@@ -2972,11 +2972,8 @@ TEST_CASE("hydro_run: Sod Euler-AMR by Ao2 against the uniform Euler finest mesh
   // exact initial values: the initial adaptation samples the deck's state on
   // the refined mesh). After every regrid the step remaps back to the
   // regridded mesh: the mesh stays the forest's, every node on the finest
-  // lattice (spacing 0.01). The uniform run is 1D to round-off; the AMR run
-  // is not (gate item 6, open for Task 41: a hydro step right after a
-  // regrid creates the transverse velocity, NOTES.md "Task 39"), so only a
-  // loose bound guards it here. Measured: L1 7.74e-3 against 7.26e-3
-  // (1.07x), at most 732 cells, z layers 1.8e-5 apart in density.
+  // lattice (spacing 0.01). Both runs stay 1D to round-off (gate item 6,
+  // Task 40b; before it the AMR run's z layers parted by 1.8e-5 in density).
   json amr = read_deck_json("amr/sod_amr");
   amr["mesh"]["cells"] = {25, 1, 1};
   amr["mesh"]["max"] = {1.0, 0.04, 0.04};
@@ -3008,7 +3005,7 @@ TEST_CASE("hydro_run: Sod Euler-AMR by Ao2 against the uniform Euler finest mesh
   std::ostringstream log;
   const auto r = hydro::app::run(parse_deck(amr.dump()), log);
   const auto u = hydro::app::run(parse_deck(uniform.dump()), log);
-  const double l1_amr = l1(r.state, 1e-3), l1_uniform = l1(u.state, 1e-12);
+  const double l1_amr = l1(r.state, 1e-11), l1_uniform = l1(u.state, 1e-12);
   INFO("L1 Euler-AMR " << l1_amr << ", uniform Euler " << l1_uniform << "; at most "
                        << r.amr_max_cells << " cells");
   CHECK(r.regrids >= 10);
@@ -3033,6 +3030,48 @@ TEST_CASE("hydro_run: Sod Euler-AMR by Ao2 against the uniform Euler finest mesh
     }
   }
   CHECK(off < 1e-12);
+}
+
+TEST_CASE("hydro_run: Sod-AMR's slab stays 1D in Lagrange and Euler mode (gate item 6)",
+          "[app][integration]") {
+  // Task 40b: the half-size Sod-AMR above with Adiff at T = 0.05, as the
+  // gate's Adiff runs, walls at both ends; its regrids refine cells next to
+  // coarser ones where the profile is curved. The remap's least squares gave
+  // such a cell a gradient across the slab (its coarser neighbor's centroid
+  // off its axes), so its children parted the slab's layers, and the next
+  // hydro step turned that into transverse velocity: |v_z| 5.2e-6 of the
+  // largest speed in Lagrange mode, z layers 2.4e-5 apart in density in
+  // Euler mode. The fit leaves the coarser cells out
+  // (remap::least_squares_gradients) and item 6's bounds hold: |v_y|, |v_z|
+  // at most 1e-11 of the largest speed, the densities of each x column
+  // (all its layers) within 1e-11. Measured: 3.4e-15 and 4.3e-14 (Lagrange),
+  // 1.7e-15 and 1.5e-13 (Euler).
+  json deck = read_deck_json("amr/sod_amr");
+  deck["mesh"]["cells"] = {25, 1, 1};
+  deck["mesh"]["max"] = {1.0, 0.04, 0.04};
+  for (json& r : deck["initial"]["regions"]) r["max"] = {0.5, 0.04, 0.04};
+  deck["boundaries"]["x_min"] = "symmetry";
+  deck["boundaries"]["x_max"] = "symmetry";
+  deck["amr"]["criterion"]["type"] = "adiff";
+  deck["amr"]["criterion"]["threshold"] = 0.05;
+  deck["output"] = {{"log_every", 0}};
+  for (const bool euler : {false, true}) {
+    json d = deck;
+    if (euler) d["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
+    std::ostringstream log;
+    const auto r = hydro::app::run(parse_deck(d.dump()), log);
+    const HydroState& s = r.state;
+    double speed = 0.0;
+    for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+      speed = std::max(speed, std::hypot(s.vel_x[c], s.vel_y[c], s.vel_z[c]));
+    }
+    const Columns cols = slab_columns(s);
+    INFO((euler ? "Euler" : "Lagrange") << ": |v_y|, |v_z| at most " << cols.transverse / speed
+                                         << " of the largest speed, columns " << cols.spread);
+    CHECK(r.regrids >= 10);
+    CHECK(cols.transverse <= 1e-11 * speed);
+    CHECK(cols.spread <= 1e-11);
+  }
 }
 
 TEST_CASE("hydro_run: Sod with static AMR regions conserves and stays 1D", "[app][integration]") {
