@@ -167,7 +167,10 @@ the new numerical failure policy (one step per run redone at first order,
 apart), still open for Task 41. *After Task 39:* the cause of that failure
 is traced. *Task 39b:* fixed at the root by an entropy limiter in the
 second-order stage (`decisions.md`, "Second-order extension"): items 1-4
-still pass in both modes, and no run redoes a step any more. *Task 40:*
+still pass in both modes, and no run redoes a step any more. Item 6 is
+Task 40b's (planned, Luca 2026-12-24), before the acceptance, with
+"round-off" fixed at 1e-11: |v_z| <= 1e-11 of the largest |V|, and the
+z layers of every column within 1e-11 in density, relative. *Task 40:*
 item 7's ranks **hold**: every forest deck (ctest, cut short), the AMR
 gate decks in both modes (Sedov's Euler run to t = 0.1) and the forest
 benchmark decks give one rank's dumps, bit for bit, on 2 and 4 ranks, the
