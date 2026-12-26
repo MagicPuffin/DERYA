@@ -184,10 +184,11 @@ that show without AMR (SP-V's velocity factor at a speed maximum, the
 remap's FCR in Euler mode, Woodward-Colella's own round-off at its spike);
 the fixes found change other runs, so the stop condition is reached and the
 decisions are Luca's (`backlog.md`, Task 40b). Items 1-4 still pass.
-Sedov's cause is *Task 40c*'s (planned, Luca 2026-12-24), before the
-acceptance: one factor per part of the velocity gradient (along u and
-across it), tried against item 6 and every gated number (`backlog.md`,
-Task 40c).
+Sedov's cause went to *Task 40c* (Luca 2026-12-24): one factor per part of
+the velocity gradient (along u and across it) keeps the uniform slab at
+round-off but makes gated numbers worse (Saltzman, Sedov 120, Guderley,
+Sedov-AMR), so its stop condition is reached: SP-V (Eq. 7) stays, and item
+6 on Sedov is reported, not gated (`backlog.md`, Tasks 40b and 40c).
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).

@@ -838,7 +838,10 @@ the times are not measurements.
   jump, and the factor scales its whole velocity gradient: the round-off
   comes back larger, in bursts as the shock enters each new ring of cells.
   A uniform 60 x 60 x 4 slab without AMR does the same (first order and
-  unlimited second order stay at 1e-14). On Woodward-Colella the z
+  unlimited second order stay at 1e-14). Task 40c's split of the factor
+  keeps that slab at round-off but makes gated numbers worse, so SP-V
+  stays and item 6 on Sedov is reported, not gated (section "SP-V's
+  split" below). On Woodward-Colella the z
   layers' spread grows steadily at the density spike: the uniform 500 x 4
   x 4 reference ends at 1.0e-11 by itself (7325 steps).
 
@@ -930,6 +933,45 @@ job, 3-4 jobs at once, on a loaded machine: the times are not measurements.
   Euler-AMR has SP-V's mechanism of the Lagrange section; the FCR's was
   not traced there. The paper reports a loss of 1D in its Euler-AMR Sod too
   (Fig. 22), which it puts down to its least squares near boundaries.
+
+## SP-V's split, measured and not adopted (Task 40c)
+
+`"scheme": {"limiter": "sp-v-split"}` (`decisions.md`, "Limiter: SP-V
+split"; not the default) gives the part of the velocity gradient across u
+= V_c / |V_c| a factor of its own, so that a speed maximum's round-off is
+not amplified (Task 40b). It keeps the uniform 60 x 60 x 4 Sedov slab at
+round-off (1.0e-14 in density across the z layers and |v_z| 8.5e-16 of max
+|V| at worst over 120 steps, against SP-V's 2.5e-6 and 2.3e-7), and the
+ctest's 10 x 10 x 2 slab too. But it moves gated numbers for the worse, so
+Task 40c's stop condition is reached: **Eq. 7 stays**, and item 6 on Sedov
+is reported, not gated (Task 40b, decision 1(b)). Order 2 with the split
+in place of SP-V, from `convergence.py` and `amr_gate.py` (every other
+number equal to its printed digits, Sod, Noh, LeBlanc, Sod-AMR and
+Woodward-Colella-AMR included; bold where worse):
+
+| run | SP-V | split |
+|---|---|---|
+| Saltzman 50 / 100 / 200 | 7.041e-2, 3.104e-2, 1.557e-2 | **7.435e-2, 3.294e-2, 1.659e-2** |
+| Sedov 30 / 60 / 120 | 1.043e-1, 4.842e-2, 1.896e-2 | 6.190e-2, 3.762e-2, **2.361e-2** |
+| Kidder 10 / 20 | 2.836e-3, 8.276e-4 | **2.837e-3, 8.277e-4** |
+| Guderley at 0.6, 50 / 100 / 200 | 8.511e-2, 4.968e-2, 2.573e-2 | **8.817e-2, 5.025e-2, 2.586e-2** |
+| Guderley at 0.9, 50 / 100 | 1.209e-1, 6.155e-2 | 1.203e-1, **6.169e-2** |
+| Sedov-AMR, Ao2 | 1.845e-2 (0.973x) | **2.2675e-2 (1.196x**, bound 1.2x) |
+| Woodward-Colella Euler-AMR, Adiff | 9.217e-2 | 9.216e-2 |
+
+The split bounds the part across u by its length only (a disk about
+zero): a corner can get a part across u that no control has, in any
+direction across u. Where u is not the flow's direction, at the foot of a
+shock running into gas at rest (near-rest cells, or cells just set
+moving), the room is a large share of the jump and the split passes that
+part nearly unlimited, where SP-V's chi_V cut it. The entropy limiter
+fires far more (Saltzman 50: 632 cell-stages, none with SP-V; Guderley 100:
+58383, 94 with SP-V), and the gas ahead of Sedov's shock moves
+(`NOTES.md`, "Task 40c"). Item 6 with the split: Woodward-Colella-AMR
+within the bound (2.0e-14, 5.7e-12; SP-V's 1.7e-11 is not); Sedov-AMR
+4.3e-5, 1.5e-10 (SP-V 3.9e-5, 1.8e-6), from an odd-even mode in z of its
+own at near-rest cells ahead of the shock; Sedov Euler-AMR 1.5e-8, 9.1e-6;
+Woodward-Colella Euler-AMR 1.2e-9, 1.8e-7.
 
 ## Methodology (run alongside every test, not a test itself)
 - **Grid Convergence Index / Richardson extrapolation** (Roache) — run every

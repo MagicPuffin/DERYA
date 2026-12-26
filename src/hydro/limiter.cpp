@@ -156,9 +156,17 @@ std::vector<double> limit_pressure(const mesh::Mesh& m,
   return chi;
 }
 
+// |v - (v . u) u|, the part of v across the unit vector u.
+double across_norm(const Vec3& v, const Vec3& u) {
+  const double along = dot(v, u);
+  const Vec3 w = {v[0] - along * u[0], v[1] - along * u[1], v[2] - along * u[2]};
+  return std::sqrt(dot(w, w));
+}
+
 // velocity_limiters, with the node velocities of c's pressure-boundary faces
 // among its controls when node_velocity (and bcs) are given, and the previous
-// step's there too when previous_velocity is not empty.
+// step's there too when previous_velocity is not empty. With split, also the
+// factors of split_velocity_limiters across u_c, and u_c (chi is its along).
 std::vector<double> limit_velocity(const mesh::Mesh& m,
                                    const std::vector<double>& vel_x,
                                    const std::vector<double>& vel_y,
@@ -168,9 +176,14 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
                                    const std::vector<Vec3>* node_velocity,
                                    const bc::BoundarySet* bcs,
                                    const std::vector<Vec3>& previous_velocity,
-                                   const NodeNeighborhoods& nbr) {
+                                   const NodeNeighborhoods& nbr,
+                                   SplitVelocityLimiters* split = nullptr) {
   const auto xc = cell_centers(m);
   std::vector<double> chi(m.num_cells());
+  if (split) {
+    split->across.resize(m.num_cells());
+    split->direction.resize(m.num_cells());
+  }
 #pragma omp parallel for schedule(static)
   for (Index c = 0; c < m.num_cells(); ++c) {
     const Vec3 Vc = {vel_x[c], vel_y[c], vel_z[c]};
@@ -216,6 +229,36 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
                         barth_jespersen_factor(controls.lo, controls.hi, extrapolated, reference));
     }
     chi[c] = factor;
+    if (!split) continue;
+
+    // The part across u: Barth-Jespersen on its length, the controls' parts
+    // across u giving the room, about a reference of zero (V_c's own part
+    // across u, zero unless u is a fallback direction).
+    double room = 0.0;
+    for (const Index d : nbr[c]) {
+      room = std::max(room, across_norm({vel_x[d], vel_y[d], vel_z[d]}, u));
+    }
+    if (node_velocity) {
+      for (Index j = m.cell_face_offset[c]; j < m.cell_face_offset[c + 1]; ++j) {
+        if (!pressure_face(m, *bcs, j)) continue;
+        for (const Index e : m.cell_face_corners_of(j)) {
+          const Index p = m.cell_nodes[m.cell_face_corners[e]];
+          room = std::max(room, across_norm((*node_velocity)[p], u));
+          if (!previous_velocity.empty()) {
+            room = std::max(room, across_norm(previous_velocity[p], u));
+          }
+        }
+      }
+    }
+    double across = 1.0;
+    for (const Index p : m.cell_nodes_of(c)) {
+      const Vec3 r = node_offset(m, p, xc[c]);
+      Vec3 dv;
+      for (int i = 0; i < 3; ++i) dv[i] = G[i][0] * r[0] + G[i][1] * r[1] + G[i][2] * r[2];
+      across = std::min(across, barth_jespersen_factor(0.0, room, across_norm(dv, u), 0.0));
+    }
+    split->across[c] = across;
+    split->direction[c] = u;
   }
   return chi;
 }
@@ -283,6 +326,34 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const NodeNeighborhoods& neighborhoods) {
   return limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
                         &node_velocity, &bcs, previous_velocity, neighborhoods);
+}
+
+SplitVelocityLimiters split_velocity_limiters(const mesh::Mesh& m,
+                                              const std::vector<double>& vel_x,
+                                              const std::vector<double>& vel_y,
+                                              const std::vector<double>& vel_z,
+                                              const std::vector<Mat3>& velocity_gradient,
+                                              const std::vector<Vec3>& pressure_gradient) {
+  SplitVelocityLimiters split;
+  split.along = limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
+                               nullptr, nullptr, {}, node_neighborhoods(m), &split);
+  return split;
+}
+
+SplitVelocityLimiters split_velocity_limiters(const mesh::Mesh& m,
+                                              const std::vector<double>& vel_x,
+                                              const std::vector<double>& vel_y,
+                                              const std::vector<double>& vel_z,
+                                              const std::vector<Mat3>& velocity_gradient,
+                                              const std::vector<Vec3>& pressure_gradient,
+                                              const std::vector<Vec3>& node_velocity,
+                                              const bc::BoundarySet& bcs,
+                                              const std::vector<Vec3>& previous_velocity,
+                                              const NodeNeighborhoods& neighborhoods) {
+  SplitVelocityLimiters split;
+  split.along = limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
+                               &node_velocity, &bcs, previous_velocity, neighborhoods, &split);
+  return split;
 }
 
 }  // namespace hydro::lagrangian

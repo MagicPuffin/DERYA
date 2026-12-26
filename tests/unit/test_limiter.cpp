@@ -1,9 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
+#include "eos.hpp"
 #include "gradients.hpp"
 #include "hydro.hpp"
 #include "limiter.hpp"
@@ -14,12 +16,18 @@ using hydro::bc::BoundarySet;
 using hydro::bc::BoundaryType;
 using hydro::bc::Mat3;
 using hydro::bc::pressure_boundary;
+using hydro::lagrangian::CellGradients;
+using hydro::lagrangian::CornerState;
 using hydro::lagrangian::FaceCornerValues;
+using hydro::lagrangian::HydroState;
+using hydro::lagrangian::SplitVelocityLimiters;
 using hydro::lagrangian::Vec3;
 using hydro::lagrangian::barth_jespersen;
 using hydro::lagrangian::cell_centers;
 using hydro::lagrangian::node_neighborhoods;
 using hydro::lagrangian::pressure_limiters;
+using hydro::lagrangian::reconstructed_corners;
+using hydro::lagrangian::split_velocity_limiters;
 using hydro::lagrangian::velocity_limiters;
 using hydro::mesh::Index;
 using hydro::mesh::Mesh;
@@ -50,6 +58,21 @@ void cell_velocities(const Mesh& m, F f, std::vector<double>& vx,
     vy[c] = v[1];
     vz[c] = v[2];
   }
+}
+
+// The second-order corner states of the given velocities and gradients
+// (reconstructed_corners at unit density and internal energy, the pressure
+// gradient zero), with SP-V's factors or the split's.
+template <class VelocityFactors>
+CornerState corners(const Mesh& m, const std::vector<double>& vx, const std::vector<double>& vy,
+                    const std::vector<double>& vz, const std::vector<Mat3>& grad_v,
+                    const VelocityFactors& chi_v) {
+  const std::vector<double> ones(m.num_cells(), 1.0);
+  const HydroState s = hydro::lagrangian::make_state(m, ones, vx, vy, vz, ones);
+  const auto thermo = hydro::lagrangian::cell_thermo(s, hydro::lagrangian::cell_face_vectors(m),
+                                                     hydro::eos::IdealGasEOS(1.4));
+  const CellGradients g{std::vector<Vec3>(m.num_cells(), Vec3{}), grad_v};
+  return reconstructed_corners(s, thermo, g, ones, chi_v);
 }
 
 }  // namespace
@@ -353,5 +376,194 @@ TEST_CASE("velocity_limiters: projection direction and the V_c = 0 fallback",
     // rest: along the pressure gradient, e_x here, where nothing is limited.
     vy[4] = 5e-4;
     CHECK(velocity_limiters(m, vx, vy, vz, grad_v, grad_p)[4] == 1.0);
+  }
+}
+
+TEST_CASE("split_velocity_limiters: the part across V_c by its own controls", "[limiter]") {
+  // The 3x3 slab above (h = 1/3), every cell moving at V_x = 1 and V_y =
+  // 0.1 (j - 1): the centre cell's neighbours' velocities across u = e_x span
+  // |V_y| <= 0.1. Its dV_y/dy = 0.9 extrapolates to +-0.15 across u at its
+  // nodes. SP-V leaves it (nothing along u to limit: chi = 1); the split
+  // cuts it to 0.1 / 0.15 = 2/3 and leaves the part along u to SP-V's factor.
+  const Mesh m = structured(3, 3, 1);
+  std::vector<double> vx(9, 1.0), vy(9), vz(9, 0.0);
+  for (Index c = 0; c < 9; ++c) vy[c] = 0.1 * static_cast<double>(c / 3 - 1);
+  std::vector<Mat3> grad_v(9, Mat3{});
+  grad_v[4][1][1] = 0.9;
+  const std::vector<Vec3> grad_p(9, Vec3{});
+
+  CHECK(velocity_limiters(m, vx, vy, vz, grad_v, grad_p)[4] == 1.0);
+  const SplitVelocityLimiters split = split_velocity_limiters(m, vx, vy, vz, grad_v, grad_p);
+  CHECK(split.along == velocity_limiters(m, vx, vy, vz, grad_v, grad_p));
+  CHECK_THAT(split.across[4], WithinAbs(2.0 / 3.0, 1e-14));
+  CHECK(split.direction[4] == Vec3{1.0, 0.0, 0.0});
+  // Within the controls' room nothing is cut: dV_y/dy = 0.6 reaches 0.1.
+  grad_v[4][1][1] = 0.5;
+  CHECK(split_velocity_limiters(m, vx, vy, vz, grad_v, grad_p).across[4] == 1.0);
+  // A gradient along u alone has no part across it.
+  grad_v[4] = Mat3{};
+  grad_v[4][0][0] = 50.0;
+  CHECK(split_velocity_limiters(m, vx, vy, vz, grad_v, grad_p).across[4] == 1.0);
+}
+
+TEST_CASE("split_velocity_limiters: a speed maximum's layers apart by round-off", "[limiter]") {
+  // Task 40c's mechanism, small: a 3x3x2 slab of cubes (h = 1/3) whose centre
+  // column (cells 4 and 13) is the fastest of its stencil, V = e_x, and its
+  // neighbours turn away at 0.9 (cos t, sin t, 0), t = 0.3 (j - 1). Every
+  // cell's gradient has a small part along u = e_x (dV_x/dx = 3e-3, a
+  // projected jump of +-5e-4 at the nodes) and a large one across it
+  // (dV_y/dy = 0.8, +-0.133), as next to Sedov's axis. The upper layer is
+  // faster by a round-off d = 1e-12. Barth-Jespersen along u then gives the
+  // lower cell d / 5e-4 = 2e-9 and the upper one 0 (its own value is the
+  // largest). SP-V scales the whole gradient by these, so the column's
+  // corner velocities part by 2e-9 x 0.133, 267 d: its round-off handed back
+  // multiplied by the part across u over the projected jump. With the split
+  // the part across u has its own factor (1 in both cells: the neighbours
+  // reach 0.9 sin 0.3 = 0.27 across u), and the corners part by 2 d.
+  StructuredMeshSpec spec;
+  spec.nx = 3;
+  spec.ny = 3;
+  spec.nz = 2;
+  spec.z_max = 2.0 / 3.0;
+  const Mesh m = generate_structured_mesh(spec);
+  const double d = 1e-12;
+  std::vector<double> vx(18), vy(18), vz(18, 0.0);
+  for (Index c = 0; c < 18; ++c) {
+    const double t = 0.3 * static_cast<double>(c % 9 / 3 - 1);
+    vx[c] = 0.9 * std::cos(t);
+    vy[c] = 0.9 * std::sin(t);
+  }
+  vx[4] = 1.0;
+  vy[4] = 0.0;
+  vx[13] = 1.0 + d;
+  vy[13] = 0.0;
+  Mat3 G{};
+  G[0][0] = 3e-3;
+  G[1][1] = 0.8;
+  const std::vector<Mat3> grad_v(18, G);
+  const std::vector<Vec3> grad_p(18, Vec3{});
+
+  // The largest difference between the two cells' velocities at the
+  // matching corners (the same offset from their centres in x and y).
+  const auto parted = [&](const CornerState& r) {
+    const auto lower = m.corners(4), upper = m.corners(13);
+    REQUIRE(lower.size() == upper.size());
+    double worst = 0.0;
+    for (Index k = 0; k < lower.size(); ++k) {
+      const Index g = lower.first + k, h = upper.first + k;
+      REQUIRE(m.node_x[m.cell_nodes[g]] == m.node_x[m.cell_nodes[h]]);
+      REQUIRE(m.node_y[m.cell_nodes[g]] == m.node_y[m.cell_nodes[h]]);
+      for (int i = 0; i < 3; ++i) {
+        worst = std::max(worst, std::abs(r.velocity[g][i] - r.velocity[h][i]));
+      }
+    }
+    return worst;
+  };
+
+  const auto chi = velocity_limiters(m, vx, vy, vz, grad_v, grad_p);
+  CHECK_THAT(chi[4], WithinAbs(d / 5e-4, 1e-12));
+  CHECK(chi[13] == 0.0);
+  const double spv = parted(corners(m, vx, vy, vz, grad_v, chi));
+  CHECK(spv > 100.0 * d);
+
+  const SplitVelocityLimiters split = split_velocity_limiters(m, vx, vy, vz, grad_v, grad_p);
+  CHECK(split.along == chi);
+  CHECK(split.across[4] == 1.0);
+  CHECK(split.across[13] == 1.0);
+  const double ours = parted(corners(m, vx, vy, vz, grad_v, split));
+  INFO("corners parted by " << spv / d << " d with SP-V, " << ours / d << " d split");
+  CHECK(ours <= 3.0 * d);
+}
+
+TEST_CASE("split_velocity_limiters: a 1D field keeps SP-V's corners", "[limiter]") {
+  // The 1D slab of the column test above: V_x = 0.5 + cos 4x, its gradient
+  // over-steep. Along u = +-e_x the factor is SP-V's, and across u there is
+  // nothing, so the corners are SP-V's exactly. With round-off across the
+  // flow (V_y and dV_y/dx at 1e-16 and 1e-15) they stay SP-V's to round-off.
+  StructuredMeshSpec spec;
+  spec.nx = 10;
+  spec.ny = 4;
+  spec.y_max = 0.4;
+  spec.z_max = 0.1;
+  const Mesh m = generate_structured_mesh(spec);
+  const auto xc = cell_centers(m);
+  std::vector<Vec3> grad_p(m.num_cells());
+  std::vector<Mat3> grad_v(m.num_cells(), Mat3{});
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    const double x = xc[c][0];
+    grad_p[c] = {1.3 * 5.0 * std::cos(5.0 * x), 0.0, 0.0};
+    grad_v[c][0][0] = -1.3 * 4.0 * std::sin(4.0 * x);
+  }
+  std::vector<double> vx, vy, vz;
+  cell_velocities(m, [](const Vec3& x) {
+    return Vec3{0.5 + std::cos(4.0 * x[0]), 0.0, 0.0};
+  }, vx, vy, vz);
+
+  const auto chi = velocity_limiters(m, vx, vy, vz, grad_v, grad_p);
+  const SplitVelocityLimiters split = split_velocity_limiters(m, vx, vy, vz, grad_v, grad_p);
+  CHECK(split.along == chi);
+  const CornerState spv = corners(m, vx, vy, vz, grad_v, chi);
+  CHECK(corners(m, vx, vy, vz, grad_v, split).velocity == spv.velocity);
+
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    vy[c] = 1e-16 * std::sin(7.0 * static_cast<double>(c));
+    grad_v[c][1][0] = 1e-15 * std::cos(3.0 * static_cast<double>(c));
+  }
+  const auto noisy =
+      corners(m, vx, vy, vz, grad_v, velocity_limiters(m, vx, vy, vz, grad_v, grad_p));
+  const auto ours =
+      corners(m, vx, vy, vz, grad_v, split_velocity_limiters(m, vx, vy, vz, grad_v, grad_p));
+  double worst = 0.0;
+  for (Index g = 0; g < m.num_corners(); ++g) {
+    for (int i = 0; i < 3; ++i) {
+      worst = std::max(worst, std::abs(ours.velocity[g][i] - noisy.velocity[g][i]));
+    }
+  }
+  CHECK(worst < 1e-14);
+}
+
+TEST_CASE("split_velocity_limiters: pressure-boundary node velocities bound the part across",
+          "[limiter]") {
+  // A 4x4 slab of [0,1]^2 (h = 1/4) moving at V = e_x everywhere, so no cell
+  // has room across u = e_x, and every cell's gradient has dV_y/dx = 0.4
+  // (+-0.05 across u at its nodes): the split cuts it to 0 everywhere. With
+  // pressure boundaries at x = 0 and 1 the node velocities of a cell's
+  // pressure faces are controls too, as along u (velocity_limiters): V_p =
+  // (1, 0.025, 0) gives the boundary cells 0.025 / 0.05 = 1/2; the previous
+  // step's (1, 0.04, 0) next to it, 0.8 (the looser control binds). On walls
+  // they are not used.
+  StructuredMeshSpec spec;
+  spec.nx = 4;
+  spec.ny = 4;
+  spec.z_max = 0.25;
+  const Mesh m = generate_structured_mesh(spec);
+  const std::vector<double> vx(16, 1.0), vy(16, 0.0), vz(16, 0.0);
+  Mat3 G{};
+  G[1][0] = 0.4;
+  const std::vector<Mat3> grad_v(16, G);
+  const std::vector<Vec3> grad_p(16, Vec3{});
+  const std::vector<Vec3> first_order(m.num_nodes(), Vec3{1.0, 0.025, 0.0});
+  const std::vector<Vec3> previous(m.num_nodes(), Vec3{1.0, 0.04, 0.0});
+  const auto nbr = node_neighborhoods(m);
+  const BoundarySet walls = {BoundaryType::Symmetry, BoundaryType::Symmetry,
+                             BoundaryType::Symmetry, BoundaryType::Symmetry,
+                             BoundaryType::Symmetry, BoundaryType::Symmetry};
+  BoundarySet bcs = walls;
+  bcs[0] = pressure_boundary(2.0);
+  bcs[1] = pressure_boundary(5.0);
+
+  const auto none = split_velocity_limiters(m, vx, vy, vz, grad_v, grad_p);
+  CHECK(none.across == std::vector<double>(16, 0.0));
+  CHECK(split_velocity_limiters(m, vx, vy, vz, grad_v, grad_p, first_order, walls, previous, nbr)
+            .across == none.across);
+  const auto alone =
+      split_velocity_limiters(m, vx, vy, vz, grad_v, grad_p, first_order, bcs, {}, nbr);
+  const auto both =
+      split_velocity_limiters(m, vx, vy, vz, grad_v, grad_p, first_order, bcs, previous, nbr);
+  for (Index c = 0; c < 16; ++c) {
+    INFO("cell " << c);
+    const bool boundary = c % 4 == 0 || c % 4 == 3;
+    CHECK_THAT(alone.across[c], WithinAbs(boundary ? 0.5 : 0.0, 1e-14));
+    CHECK_THAT(both.across[c], WithinAbs(boundary ? 0.8 : 0.0, 1e-14));
   }
 }

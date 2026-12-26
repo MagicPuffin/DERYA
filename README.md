@@ -185,8 +185,11 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   least squares leave a cell's coarser neighbors out, so a regrid no longer
   parts the layers of a slab, and Sod-AMR stays 1D to round-off in both
   modes. Woodward-Colella-AMR and Sedov-AMR do not yet, for reasons that
-  show without AMR (SP-V's velocity factor, the remap's FCR), open for
-  Luca's decision ([docs/backlog.md](docs/backlog.md), Task 40b)
+  show without AMR (SP-V's velocity factor, the remap's FCR). On Sedov SP-V
+  stays (Task 40c: a split of its velocity factor kept a uniform slab at
+  round-off but made gated errors worse) and the check is reported there;
+  Woodward-Colella's is open for Luca's decision
+  ([docs/backlog.md](docs/backlog.md), Tasks 40b and 40c)
 - Numerical failure policy (Task 39): a second-order step that fails
   (tangled cell, negative internal energy, Newton failure), inside it or
   in its own result (Task 39c), is redone at first order with the same

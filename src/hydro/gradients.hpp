@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "hydro.hpp"
+#include "limiter.hpp"
 
 namespace hydro::lagrangian {
 
@@ -41,5 +42,12 @@ CornerState reconstructed_corners(const HydroState& s, const CellThermo& thermo,
                                   const CellGradients& gradients,
                                   const std::vector<double>& pressure_limiter,
                                   const std::vector<double>& velocity_limiter);
+// The same with the split velocity limiter (split_velocity_limiters,
+// limiter.hpp): with dV = (grad V)_c (x_p - x_c) and u = u_c,
+//   V~_c(x_p) = V_c + along_c (dV . u) u + across_c (dV - (dV . u) u).
+CornerState reconstructed_corners(const HydroState& s, const CellThermo& thermo,
+                                  const CellGradients& gradients,
+                                  const std::vector<double>& pressure_limiter,
+                                  const SplitVelocityLimiters& velocity_limiter);
 
 }  // namespace hydro::lagrangian

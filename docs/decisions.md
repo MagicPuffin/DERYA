@@ -315,6 +315,63 @@ stop and report rather than deciding to override it.
     - *Accepted by Luca (2026-12-23)* with the task as delivered:
       Woodward-Colella's L1 up to 0.2% larger, for a scheme that no longer
       needs the retry there.
+  - *Limiter: SP-V split* (Task 40c, `"sp-v-split"`; **our choice**, not
+    the paper's: its Eq. 7 scales the whole velocity gradient by one
+    factor). One factor per part of the velocity gradient, each scaling
+    only what its own controls bound, with u = u_c the direction SP-V
+    projects on (V_c / |V_c|, or its near-rest fallbacks):
+    `V~_c(x_p) = V_c + chi_along u u^T (grad V)_c (x_p - x_c) +
+    chi_across (I - u u^T)(grad V)_c (x_p - x_c)`.
+    chi_along is SP-V's chi_c(V), unchanged (its controls, its
+    pressure-boundary values, its near-rest rule). chi_across is
+    Barth-Jespersen on the length of the part across u: the largest in
+    [0, 1] keeping |(I - u u^T)(grad V)_c (x_p - x_c)| at c's nodes within
+    the largest |V' - (V' . u) u| over the same controls V' (the cells of
+    C(P(c)), and at the nodes of c's Pressure faces the first-order V_p
+    and the previous step's, as for chi_along: one control set for the
+    whole vector). The reference is zero, the part across u of V_c itself
+    (nonzero only where u is a fallback, |V_c| below 1e-2 of the
+    neighbours' speed: the increment is bounded there, as the candidate
+    was written). The entropy limiter sets the corner velocities to V_c, so
+    both factors to 0.
+    - *Why:* the projected controls of Eq. 7 bound only the part along u.
+      At a cell that is the fastest of its stencil Barth-Jespersen gives
+      (hi - ref) / (projected jump), hi the fastest of its own z column,
+      so chi_c(V) is the column's round-off over the jump (0 in one layer,
+      1e-12 in the next), and Eq. 7 scales the part across u, the hoop
+      strain of a radial flow, by it. Each stage hands the column's
+      round-off back multiplied by |(I - u u^T) G h| over the projected
+      jump: Sedov's slab parted its z layers (`NOTES.md`, "Task 40b",
+      "Task 40c"). Split, a corner value moves by round-off when its
+      inputs do: along u by d(hi) times the jump over the jump, across u
+      within the controls' room, which moves by round-off. It is
+      rotation-invariant as SP-V is, has no threshold and no new
+      parameter (a threshold, counting a range within 1e-12 as none, kept
+      the slab but left the sensitivity wherever chi binds on a small
+      jump; Task 40b). A 1D flow keeps SP-V's corners: exactly when u is
+      an axis, to round-off otherwise (its part across u is round-off).
+    - *The part across u at Pressure boundaries* (open in the task's
+      plan, Tasks 23b, 23d): the same node velocities as along u. The
+      bound is a disk about zero, so a neighbour on the far side of the
+      cell gives the room, and the boundary values matter only where no
+      cell has a part across u (Kidder's rings have their neighbours along
+      the ring).
+    - *Not the default.* `"sp-v"` stays the default and every reference
+      dump with it: the split was measured as a third `Limiter` value
+      (rule 4 of "Ordering": the reference hashes are never rewritten).
+    - *Measured (Task 40c): not adopted, Eq. 7 stays.* It keeps the
+      uniform Sedov slab at round-off, but moves gated numbers for the
+      worse (Saltzman 5.6-6.6%, Sedov 120 25%, Guderley at 0.6 0.5-3.6%,
+      Sedov-AMR 0.973x to 1.196x of its bound's 1.2x; `vv_catalog.md`,
+      "SP-V's split"), the task's stop condition. The disk bound is the
+      reason: it bounds the length of the part across u, not its
+      direction, so Barth-Jespersen's property (no corner value beyond the
+      controls) holds along u only. Where u is not the flow's direction
+      (near rest, or just set moving, at the foot of a shock into gas at
+      rest) the neighbours' parts across u are a large share of the jump,
+      and the part across u goes nearly unlimited where chi_V cut it
+      (`NOTES.md`, "Task 40c"). So item 6 on Sedov is reported, not gated
+      (Task 40b, decision 1(b)). The value stays, as measured.
   - *Time integration: predictor-corrector* (thesis Sec. 2.6.1, Eqs.
     2.42-2.49, alpha = 1): an Euler predictor to state (1), then the
     corrector averages the predictor's and its own fluxes and nodal
@@ -933,7 +990,10 @@ stop and report rather than deciding to override it.
     alike: the remap's least squares did not (fixed, "Remap" below), and
     on Sedov and Woodward-Colella SP-V's velocity factor and the remap's
     FCR still amplify the layers' round-off, AMR or not (`NOTES.md`,
-    "Task 40b"; open, `backlog.md`).
+    "Task 40b"). On Sedov it stays so: Task 40c's split of the factor
+    ("Limiter: SP-V split") was not adopted, and item 6 there is
+    reported, not gated; Woodward-Colella's is open (`backlog.md`, Task
+    40b).
     It costs 2^l in z where refined, accepted (the paper's way); p6est
     (2D refinement over columns) was not taken, since it would be a
     second mesh path to drop again in v0.5.

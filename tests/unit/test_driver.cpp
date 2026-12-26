@@ -582,6 +582,8 @@ TEST_CASE("parse_deck: the scheme block", "[io]") {
   CHECK(e.scheme.limiter == Limiter::None);
   j["scheme"] = {{"order", 2}, {"limiter", "sp-v"}};
   CHECK(parse_deck(j.dump()).scheme.limiter == Limiter::SpV);
+  j["scheme"] = {{"order", 2}, {"limiter", "sp-v-split"}};
+  CHECK(parse_deck(j.dump()).scheme.limiter == Limiter::SpVSplit);
   j["scheme"] = json::object();
   CHECK(parse_deck(j.dump()).scheme.order == 1);
 
@@ -3074,6 +3076,51 @@ TEST_CASE("hydro_run: Sod-AMR's slab stays 1D in Lagrange and Euler mode (gate i
   }
 }
 
+TEST_CASE("hydro_run: a uniform Sedov slab stays planar with SP-V's split (gate item 6)",
+          "[app][integration]") {
+  // Task 40c: decks/convergence/sedov_30.json on 10 x 10 x 2 cubes (z 0.24),
+  // no AMR, at order 2 to t = 1. With SP-V its z layers part each time the
+  // shock enters a new ring of cells: at a cell that is the fastest of its
+  // stencil, Barth-Jespersen's velocity factor is its column's round-off over
+  // the projected jump, and Eq. 7 scales the gradient's part across V_c by
+  // it. Measured with "sp-v": 1e-11 crossed at step 38, |v_z| 2.0e-7 of the
+  // largest speed and the layers 2.7e-6 apart in density at the end. With
+  // "sp-v-split" (split_velocity_limiters) item 6's bounds hold: |v_z| at
+  // most 1e-11 of the largest speed, each x-y column's layers within 1e-11
+  // in density. Measured: 2.3e-16 and 5.6e-15.
+  json deck = read_deck_json("convergence/sedov_30");
+  deck["mesh"]["cells"] = {10, 10, 2};
+  deck["mesh"]["max"] = {1.2, 1.2, 0.24};
+  deck["scheme"] = {{"order", 2}, {"limiter", "sp-v-split"}};
+  deck["output"] = {{"log_every", 0}};
+  std::ostringstream log;
+  const auto r = hydro::app::run(parse_deck(deck.dump()), log);
+  const HydroState& s = r.state;
+  REQUIRE(r.t == 1.0);
+  const auto faces = hydro::lagrangian::cell_face_vectors(s.mesh);
+  const auto thermo = hydro::lagrangian::cell_thermo(s, faces, hydro::eos::IdealGasEOS(1.4));
+  const auto xc = hydro::lagrangian::cell_centers(s.mesh);
+  double speed = 0.0, vz = 0.0, spread = 0.0;
+  for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+    speed = std::max(speed, std::hypot(s.vel_x[c], s.vel_y[c], s.vel_z[c]));
+    vz = std::max(vz, std::abs(s.vel_z[c]));
+    // Its column mate: the other cell within 1e-6 in x and y (Lagrangian
+    // cells keep their columns only up to the layers' own spread).
+    Index mates = 0;
+    for (Index d = 0; d < s.mesh.num_cells(); ++d) {
+      if (d == c) continue;
+      if (std::abs(xc[d][0] - xc[c][0]) > 1e-6 || std::abs(xc[d][1] - xc[c][1]) > 1e-6) continue;
+      ++mates;
+      spread = std::max(spread, std::abs(thermo.density[d] - thermo.density[c]) /
+                                    std::min(thermo.density[c], thermo.density[d]));
+    }
+    CHECK(mates == 1);
+  }
+  INFO("|v_z| at most " << vz / speed << " of the largest speed, layers " << spread);
+  CHECK(vz <= 1e-11 * speed);
+  CHECK(spread <= 1e-11);
+}
+
 TEST_CASE("hydro_run: Sod with static AMR regions conserves and stays 1D", "[app][integration]") {
   // Task 37: decks/sod.json (100 x 2 x 2) at order-2 hydro with walls at
   // both ends, so mass and energy are conserved, and AMR from static regions:
@@ -3297,6 +3344,22 @@ TEST_CASE("hydro_run: the retry, the entropy limiter, threads and failures on 1,
     check_same(runs.logs);
     CHECK_THAT(runs.logs[2],
                ContainsSubstring(", 12 cell-stages with the velocity reconstruction"));
+  }
+  SECTION("SP-V's split, AMR and pressure boundaries included") {
+    // Task 40c: a ghost's two velocity factors and its direction u_c are its
+    // owner's, synced as SP-V's factor is.
+    const std::map<std::string, double> t_end = {{"amr/sedov_amr", 0.00144},
+                                                 {"convergence/kidder_10", 0.0374}};
+    for (const auto& [name, t] : t_end) {
+      json deck = read_deck_json(name);
+      deck["scheme"] = {{"order", 2}, {"limiter", "sp-v-split"}};
+      deck["time"]["t_end"] = t;
+      if (deck.contains("amr")) deck["amr"]["stride"] = 5;
+      const RankRuns runs =
+          run_ranks("split_" + std::filesystem::path(name).filename().string(), deck);
+      check_same(runs.dumps);
+      check_same(runs.logs);
+    }
   }
   SECTION("ranks and threads together") {
     // 2 ranks of 2 threads give one rank's dump.

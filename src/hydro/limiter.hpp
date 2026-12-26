@@ -97,4 +97,42 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Vec3>& previous_velocity,
                                       const NodeNeighborhoods& neighborhoods);
 
+// The split velocity limiter (scheme.limiter "sp-v-split"; our choice,
+// decisions.md, "Limiter: SP-V split"). Eq. 7 scales the whole velocity
+// gradient by chi_c(V), its part across u_c too, which the projected controls
+// do not bound: at a cell that is the fastest of its stencil chi_c(V) is the
+// round-off of its column over the projected jump (Task 40c). Here each part
+// of the gradient has its own factor, bounded by its own controls:
+//   along: chi_c(V) of velocity_limiters, on u_c u_c^T (grad V)_c;
+//   across: the largest in [0, 1] keeping |(I - u_c u_c^T)(grad V)_c (x_p -
+//     x_c)| at c's nodes within the largest |V' - (V' . u_c) u_c| over the
+//     same controls V' (the cells of C(P(c)), and the node velocities of c's
+//     Pressure faces as velocity_limiters takes them);
+//   direction: u_c, the one velocity_limiters projects on.
+// A limited corner value then moves by round-off when its inputs do, and a
+// 1D flow keeps SP-V's limited gradient to round-off (its part across u_c is
+// round-off).
+struct SplitVelocityLimiters {
+  std::vector<double> along;
+  std::vector<double> across;
+  std::vector<Vec3> direction;
+};
+SplitVelocityLimiters split_velocity_limiters(const mesh::Mesh& m,
+                                              const std::vector<double>& vel_x,
+                                              const std::vector<double>& vel_y,
+                                              const std::vector<double>& vel_z,
+                                              const std::vector<Mat3>& velocity_gradient,
+                                              const std::vector<Vec3>& pressure_gradient);
+// With boundary values and a given node_neighborhoods(m), as velocity_limiters.
+SplitVelocityLimiters split_velocity_limiters(const mesh::Mesh& m,
+                                              const std::vector<double>& vel_x,
+                                              const std::vector<double>& vel_y,
+                                              const std::vector<double>& vel_z,
+                                              const std::vector<Mat3>& velocity_gradient,
+                                              const std::vector<Vec3>& pressure_gradient,
+                                              const std::vector<Vec3>& node_velocity,
+                                              const bc::BoundarySet& bcs,
+                                              const std::vector<Vec3>& previous_velocity,
+                                              const NodeNeighborhoods& neighborhoods);
+
 }  // namespace hydro::lagrangian

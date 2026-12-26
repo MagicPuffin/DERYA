@@ -1518,3 +1518,186 @@ fits being the remap's), Woodward-Colella Euler-AMR 9.958e-2 to 9.938e-2
 (0.396x to 0.395x), Sod-AMR 3.650e-3 to 3.651e-3 (1.035x held), Sedov-AMR
 1.844e-2 to 1.845e-2 (0.973x held), every bound still met
 (`vv_catalog.md`).
+
+## Task 40c — SP-V's velocity factor split along and across V_c (2026-12-24)
+
+SP-V scales the whole velocity gradient by one factor, bounded by the
+neighbours' velocities projected on u = V_c / |V_c|. At a cell that is the
+fastest of its stencil that factor is its z column's round-off over the
+projected jump, and its part across u, which the projected controls do not
+bound, goes with it. The split (`"scheme": {"limiter": "sp-v-split"}`,
+`decisions.md`, "Limiter: SP-V split") gives that part a factor of its own,
+bounded by the neighbours' velocities across u, and leaves SP-V's factor on
+the part along u. It is a third limiter value: `"sp-v"` stays the default,
+so every reference dump stays as it is.
+
+**The uniform 60 x 60 x 4 slab** (Task 40b's: cubic cells, the finest of a
+half-size Sedov-AMR, order 2, 120 steps; item 6's two quantities after each
+step from a scratch build, the z layers' largest relative density spread in
+an x-y column and the largest |v_z| over the largest |V|):
+
+| step | SP-V | split |
+|---|---|---|
+| 35 | 5.4e-14, 1.8e-16 | 2.3e-15, 4.7e-16 |
+| 37 | 3.3e-11, 1.3e-13 | 1.8e-15, 4.2e-16 |
+| 54 | 5.6e-8, 4.3e-10 | 3.3e-15, 5.2e-16 |
+| 76 | 2.5e-6, 2.9e-8 | 4.8e-15, 6.7e-16 |
+| 120 | 2.5e-6, 2.3e-7 | 5.7e-15, 5.5e-16 |
+
+SP-V's column is Task 40b's to the printed digit. With the split the worst of
+the 120 steps is 1.0e-14 and 8.5e-16, within item 6's bounds (1e-11) by
+three orders. The diagonal cell next to the axis (x_c = y_c = 0.05, Task
+40b's), its four layers at the two stages of steps 35 and 36: SP-V's factor
+0, 1.7e-12, 3.8e-12, 0, then 0, 1.1e-11, 2.9e-11, 0, ..., 0, 2.4e-10,
+1.2e-9, 0 (Task 40b's); the split's factor along u 0 or 3.8e-15 (0 in three
+layers), and across u exactly 1 in all four. The part across u is the hoop
+strain of the radial flow (V/r), which the neighbours, turned by the angle
+between them, bound with room to spare; SP-V cut it to zero there by a
+factor meant for the part along u.
+
+Smaller slabs, 200 steps or to t = 1, worst over the run (layers, |v_z|;
+the layers grouped by node average to 1e-8, as in the 60 slab's trace,
+which splits a column once its layers move apart, so SP-V's spreads are
+lower bounds):
+
+| slab | SP-V | split |
+|---|---|---|
+| 8 x 8 x 2 | 1.9e-7, 8.4e-9 | 4.1e-15, 2.5e-16 |
+| 10 x 10 x 2 (to t = 1, 100 steps) | 1.3e-6, 2.0e-7 | 8.0e-15, 4.1e-16 |
+| 15 x 15 x 2 | 1.7e-6, 8.5e-8 | 9.8e-15, 7.5e-16 |
+| 20 x 20 x 4 | 8.9e-6, 7.0e-7 | 2.7e-14, 1.4e-15 |
+| 30 x 30 x 4 | 8.9e-6, 5.3e-7 | 1.7e-14, 1.6e-15 |
+
+The 10 x 10 x 2 is ctest's case (`test_driver.cpp`, each cell paired with
+its column mate by position to 1e-6): SP-V crosses 1e-11 at step 38 and
+ends at 2.7e-6 and 2.0e-7, the split at 5.6e-15 and 2.3e-16. The gate's
+grouping (centroids to 1e-9) has the same blind spot as the trace's: it
+can only read a failing run's spread low, never a passing run's high.
+
+**The gated numbers with the split** (`convergence.py` and `amr_gate.py`
+as in a re-validation, `--hydro-run` a wrapper that runs each deck's copy
+with `"sp-v-split"` wherever it runs order 2 with `"sp-v"`, on a build
+frozen for the runs, its logs kept). Order 1 is untouched by construction;
+every order-2 number against `vv_catalog.md`'s:
+
+| run | SP-V | split |
+|---|---|---|
+| Sod 50 / 100 / 200 | 1.241e-2, 6.850e-3, 3.528e-3 | the same |
+| Noh 50 / 100 / 200 | 3.098e-2, 1.562e-2, 7.914e-3 | the same |
+| LeBlanc, uniform and layered, 225 / 450 / 900 | (six L1s, shocks) | the same |
+| Saltzman 50 / 100 / 200 | 7.041e-2, 3.104e-2, 1.557e-2 | **7.435e-2, 3.294e-2, 1.659e-2** |
+| Sedov 30 / 60 / 120 | 1.043e-1, 4.842e-2, 1.896e-2 | 6.190e-2, 3.762e-2, **2.361e-2** |
+| Sedov rates | 1.11, 1.35 | 0.72, 0.67 |
+| Kidder 10 / 20 / 40 | 2.836e-3, 8.276e-4, 2.315e-4 | **2.837e-3, 8.277e-4**, 2.315e-4 (radii, entropy the same) |
+| Guderley at 0.6, 50 / 100 / 200 | 8.511e-2, 4.968e-2, 2.573e-2 | **8.817e-2, 5.025e-2, 2.586e-2** |
+| Guderley at 0.9, 50 / 100 | 1.209e-1, 6.155e-2 | 1.203e-1, **6.169e-2** |
+| Guderley shock at 0.6, trajectory | 0.2556, 0.2584, 0.2600; 0.0075, 0.0032, 0.0018 | 0.2555, 0.2583, 0.2600; 0.0076, 0.0033, 0.0018 |
+| Sedov-AMR, Ao2 (gated) | 1.845e-2, 0.973x | **2.2675e-2, 1.196x** (bound 1.2x) |
+| Sedov-AMR, Adiff / Euler-AMR (reported) | 1.896e-2 / 1.086e-1 | 2.361e-2 / 1.122e-1 |
+| Sod-AMR, Woodward-Colella-AMR, both modes | (Task 40b's) | the same to the printed digits (WC Euler Adiff 9.217e-2 to 9.216e-2) |
+
+Both scripts' gates pass otherwise: the v0.3 gate (shock bounds, order 2
+below order 1, Kidder's radii and entropy, the rates), and items 1-4 of
+the v0.4 gate in both modes, no step redone. But Saltzman, Sedov 120,
+Guderley at 0.6 and Kidder 10 and 20 are worse beyond their printed digits,
+and Sedov-AMR's ratio goes from 0.973x to 1.196x, the bound 1.2x (at most
+25001 cells instead of 24721, 5061 steps instead of 5233, as the uniform
+120's). The entropy limiter fires more on Sedov (32 cell-stages on
+Sedov-AMR, 8 with SP-V; 32 with Adiff and 16 in Euler mode, none with
+SP-V) and on the 500 x 4 x 4 reference (34, 32 with SP-V); on the other
+gate runs its counts are SP-V's. **The stop condition is reached**
+(`backlog.md`, Task 40c): Eq. 7 stays, and item 6 on Sedov is reported,
+not gated (Task 40b, decision 1(b)). The split stays a non-default
+`scheme.limiter` value, as measured.
+
+**Why: the room across u is a disk.** The split bounds the part across u
+by its length, |(I - u u^T) G (x_p - x_c)| <= W, W the largest part across
+u of the controls. That bounds its size, not its direction:
+Barth-Jespersen's property, no corner value beyond the controls, holds
+along u only. A corner may take -W where every control's part across u
+is +W, and in 3D the room the controls give in one direction (y) serves
+another (z), where they have none. SP-V does not bound the part across u
+either, but scales it by chi_V, small exactly where the room is large: at
+cells whose u is not the flow's direction, near rest (u the pressure
+gradient's, or e_x) or just set moving, at the foot of a shock running into
+gas at rest. There the neighbours' velocities are largely across u, so W
+is a large share of the jump, and the split passes the gradient's part
+across u nearly unlimited where chi_V cut it. Traced with a scratch probe
+(each corner's part across u along its own direction e, against the
+largest V' . e over C(P(c)), V_c's included):
+- *Saltzman 50:* corners beyond every control by 0.1 of the stencil's
+  speed or more, over the run: 311410 with the split (260786 at near-rest
+  cells), 35368 with SP-V's chi_V on the same gradients (18534). The
+  entropy limiter (Task 39b) fires in 632 cell-stages (none with SP-V), all
+  at cells whose |V_c| is 1-3% of their stencil's speed, just above the
+  near-rest test (u their own direction); 2641 and 11233 at 100 and 200
+  (SP-V: 186, 2466). The run takes 745 steps (SP-V: 706); its error is up
+  across the whole shocked region, not in one place.
+- *Guderley*, cold gas ahead of a converging shock: 15176, 58383, 174664
+  cell-stages limited at 50, 100, 200 (SP-V: 17, 94, 6).
+- *Sedov 30:* near-rest corners beyond every control by 0.1 of the speed
+  or more, 156998 against SP-V's chi_V's 15818. By radius, against SP-V's
+  dumps: just outside the shock, r in [1.00, 1.05), the split is worse at
+  every resolution (2.67e-2 against 1.55e-2 at 30, 1.86e-2 against 1.33e-2
+  at 60, 1.19e-2 against 9.5e-3 at 120), and the gas ahead moves (r in
+  [1.05, 1.2): 1.5e-4 against 1.5e-5 at 30, 6.6e-11 against 1.6e-14 at
+  120). Behind the shock, the hoop strain the split keeps wins at 30 and 60
+  ([0.8, 1.0): 2.7e-2 against 8.0e-2 at 30); at 120 the shock foot
+  dominates and that band is worse too (9.6e-3 against 6.4e-3).
+No other candidate was tried: the stop condition ends the task at the
+first gated number moved for the worse. A bound that keeps the direction
+(each corner's part across u, along its own e, within the controls'
+range of V' . e, per corner, rotation-invariant) would restore
+Barth-Jespersen's property across u too; whether it keeps the slab and the
+gated numbers is not known.
+
+**Item 6 on the gate's runs with the split** (|v_z| / max |V|, then the
+z layers' spread, at the end; SP-V's, Task 40b's, in brackets):
+Sedov-AMR 4.3e-5, 1.5e-10 (3.9e-5, 1.8e-6), Adiff 2.3e-8, 2.8e-10 (2.9e-8,
+1.8e-6), Sedov Euler-AMR 1.5e-8, 9.1e-6 (1.2e-7, 3.2e-5);
+Woodward-Colella-AMR 2.0e-14, 5.7e-12, within the bound (3.1e-14,
+1.7e-11), Adiff 1.7e-14, 1.3e-11 (1.6e-14, 1.4e-11), Euler-AMR 1.2e-9,
+1.8e-7 (3.5e-8, 8.2e-6); Sod-AMR within the bound in both modes, as
+before.
+- *Sedov-AMR, Lagrange, traced* (a scratch build reporting item 6 after
+  each step and before each regrid): |v_z| crosses 1e-11 at step 45 and is
+  not SP-V's. It is an odd-even mode in z (the four layers +, -, +, -, at
+  equal density: the spread stays below 1e-14 to step 103 and crosses
+  1e-11 at step 167, |v_z| 4e-9 by then), growing in the
+  hydro steps (its largest value the same before and after every regrid
+  to step 2260), about 1.45x a step
+  from 7e-16 at step 19 and 1.15x by step 45. It lives in level-2 cells at
+  rest just ahead of the shock, next to the symmetry walls (x_c = 0.055,
+  y_c = 0.005 and its mirror at step 41, |V| below 1e-3 of the largest; no
+  coarser cell in its stencil). There u is the pressure-gradient
+  fallback, roughly inward, its z component 1e-13 to 1e-9 alternating with
+  the layers; the factor along u is 1e-5 to 1e-2, the factor across u 1
+  (0.71 and 0.20 as the shock arrives). The disk's room, from the shocked
+  neighbours' velocities across that u, passes the z part too. With SP-V
+  the same deck has no such mode (|v_z| at most 1.2e-16 at step 30; its
+  layers part from step 35 on the diagonal, the speed maximum of Task 40b,
+  1.2e-5 by step 80). Why the uniform 60 x 60 x 4 slab does not grow it in
+  its 120 steps was not traced. The mode levels off near 1e-8 (steps
+  109-2260); at step 2261, the step after a regrid, a new site next to the
+  y = 0 wall (x_c = 0.597, y_c = 0.098) jumps to 1.4e-7 and grows linearly,
+  1.2e-7 a step, and |v_z| reaches 1e-5 at step 2848. The largest |v_z| is
+  the same before and after that regrid, but it would hide a smaller
+  disturbance the regrid left at the new site: whether the regrid seeds
+  it was not traced. At t = 1 the largest |v_z| (4.3e-5) is on the
+  diagonal just behind the shock (r 0.89-0.91), the same odd-even pattern.
+  The traced build's final dump is the gate's, bit for bit.
+- *Sedov Euler-AMR* (not traced): the largest spread is in the hot core
+  next to the walls (r = 0.085, density 1e-3), where Task 40b found the
+  remap's FCR amplifying round-off on Woodward-Colella (decision 2).
+
+**Checks.** ctest: 207 of 207 in `build/`; in `build-mpi/`, 5 of 5 (every
+forest deck on 1, 2 and 4 ranks, the retry, entropy-limiter, threads and
+failures test with a split section, Sedov-AMR and Kidder 10 on 1, 2 and 4
+ranks, and the MPI tests on 2, 3 and 4 ranks). The split's ghost sync has
+its power: without it the split section fails (5 of its 24 assertions),
+with it it passes. `benchmark.py`, both producers: every reference dump
+identical (8 of 8, 7 of 7). The frozen build of the re-validation and the
+final one give the same Sedov 30 split dump (SHA-256), the line wrapping in
+between changing nothing. The machine was suspended from Dec 24 23:20 to
+Dec 26 14:23 during the runs, so the runtimes the scripts print for
+Guderley 100 and 200 and the Sedov-AMR runs include it: not measurements.

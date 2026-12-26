@@ -16,9 +16,11 @@ namespace hydro::lagrangian {
 // choice between it and the first-order step. See decisions.md,
 // "Second-order extension".
 
-// Slope limiter of the second-order reconstruction: SP-V (limiter.hpp), or
-// none (unlimited gradients, for convergence tests on smooth flows).
-enum class Limiter { SpV, None };
+// Slope limiter of the second-order reconstruction: SP-V (limiter.hpp), SP-V
+// with one velocity factor along V_c and another across it
+// (split_velocity_limiters, our choice, Task 40c), or none (unlimited
+// gradients, for convergence tests on smooth flows).
+enum class Limiter { SpV, SpVSplit, None };
 
 struct Scheme {
   int order = 1;  // 1: lagrangian_step; 2: predictor_corrector_step
@@ -34,8 +36,8 @@ struct Scheme {
 using EnergySource = std::function<double(const Vec3& x)>;
 
 // The StepTopology (hydro.hpp) of a run with this scheme on this mesh: the
-// node corners, and the SP-V limiters' stencils at order 2 with SP-V. The
-// functions below take it as built here.
+// node corners, and the SP-V limiters' stencils at order 2 with SP-V or its
+// split. The functions below take it as built here.
 StepTopology step_topology(const mesh::Mesh& m, const Scheme& scheme);
 
 // What a step changes in a HydroState: the node positions and the cells'
@@ -77,8 +79,9 @@ long limit_entropy(const HydroState& s, const FaceVectors& faces, const CellTher
 // Nodal velocities V_p and corner forces F_cp (per corner, mesh::Mesh) of
 // one second-order stage at the state s: a first-order nodal solve, Green
 // gradients from its P_cfp and V_p, the limiter, the second-order nodal
-// solve on the reconstructed corner values, with SP-V the entropy limiter
-// (limit_entropy; entropy_limited counts its cells), and the corner forces
+// solve on the reconstructed corner values, with SP-V or its split the
+// entropy limiter (limit_entropy; entropy_limited counts its cells; with the
+// split it sets both velocity factors to 0), and the corner forces
 // with Z at the converged V_p (so they balance at every node), and the
 // source power at the stage's geometry (empty without a source). bcs are
 // the boundaries at the stage's time (bc::at_time). previous_velocity is the

@@ -1642,15 +1642,18 @@ Tasks:
   round-off at its spike), whose fixes change other runs. Sedov's goes to
   Task 40c (Luca, 2026-12-24); Woodward-Colella's are still Luca's
 - **Task 40c — SP-V's velocity factor at a speed maximum (item 6 on
-  Sedov)** — planned (Luca, 2026-12-24; below): where a cell is the
-  fastest of its stencil, Barth-Jespersen sets the factor from its layers'
-  round-off, and Eq. 7 scales the whole velocity gradient by it; try one
-  factor per part of the gradient (along u and across it), each scaling
-  only what its own controls bound, against item 6 and every gated number
+  Sedov)** — stop condition reached (below): one factor per part of the
+  velocity gradient (along u and across it) keeps the uniform slab at
+  round-off, but its bound across u is a disk, blind to direction, and
+  gated numbers get worse (Saltzman, Sedov 120, Guderley, Sedov-AMR).
+  Eq. 7 stays; item 6 on Sedov reported, not gated (`amr_gate.py` still
+  gates it: Luca to confirm the change); the split kept as a non-default
+  limiter value, its removal Luca's
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
   check (v_z and the z layers at round-off) on the AMR runs (gated since
-  Task 40b; on Sedov after Task 40c, on Woodward-Colella after Luca's
-  decisions in Task 40b); the report (`make_report.py`) extended with the
+  Task 40b; on Sedov reported, not gated, after Task 40c; on
+  Woodward-Colella after Luca's decisions in Task 40b); the report
+  (`make_report.py`) extended with the
   v0.4 tables and figures
 - **Task 36b — exact swept-region centroids (optional, not scheduled;
   Luca, 2026-12-21)**: only if Task 39's Euler-AMR comes out clearly more
@@ -2452,7 +2455,7 @@ line: each rank's levels, ghosts included, are the whole mesh's.
      the uniform reference's own spread; (b) 1e-11 kept, failing until
      something lowers it (SP-V's experiment gives 1.0e-11).
 
-## Task 40c — SP-V's velocity factor at a speed maximum (item 6 on Sedov) — planned
+## Task 40c — SP-V's velocity factor at a speed maximum (item 6 on Sedov) — stop condition reached (Eq. 7 stays; item 6 on Sedov reported, not gated)
 Decided by Luca (2026-12-24): option (a) of Task 40b's first decision, as
 its own task before the acceptance, as Tasks 39b, 39c and 40b were split
 off before theirs.
@@ -2560,11 +2563,64 @@ Tests:
   `amr_gate.py` (~3.3 h), every printed number held or the change
   explained.
 
+Files: as expected; none flagged.
+- [x] The split, a third `scheme.limiter` value, `"sp-v-split"`
+      (`decisions.md`, "Limiter: SP-V split"): `split_velocity_limiters`,
+      the reconstruction applying both factors, the ghosts' factors and
+      u synced; at Pressure boundaries the part across u has the same
+      node velocities as controls as the part along u (the open point)
+- [x] The uniform 60 x 60 x 4 slab within item 6's bounds: 1.0e-14 and
+      8.5e-16 at worst over the 120 steps (SP-V: 2.5e-6, 2.3e-7); the
+      diagonal cell's factor across u exactly 1 in its four layers, along
+      u 0 or 3.8e-15 (`NOTES.md`, "Task 40c")
+- [x] Tests: `test_limiter.cpp`, the speed maximum (SP-V's limited corners
+      267 round-offs apart across the layers, the split's 2), a 1D field
+      (SP-V's corners exactly, and to round-off with noise), the part
+      across u and its Pressure-boundary controls; `test_driver.cpp`, the
+      10 x 10 x 2 Sedov slab (red with SP-V, 2.7e-6 and 2.0e-7; green with
+      the split, 5.6e-15 and 2.3e-16), and the split on Sedov-AMR and
+      Kidder 10 on 1, 2 and 4 ranks
+- [x] ctest 207 green in `build/`, 5 of 5 in `build-mpi/` (the split's
+      ghost sync shown needed: without it the ranks section fails);
+      `benchmark.py`, both producers: every reference dump identical
+- [x] Re-validation with the split in place of SP-V: the other checks of
+      both scripts pass, items 1-4 in both modes with no step redone, but
+      **gated numbers are worse beyond their printed digits**: Saltzman
+      (all three), Sedov 120 (1.896e-2 to 2.361e-2), Guderley at 0.6 (all
+      three) and 0.9 at 100, Kidder 10 and 20 (one in the last digit),
+      Sedov-AMR 0.973x to 1.196x (bound 1.2x) (`vv_catalog.md`, "SP-V's
+      split")
+- [x] The change explained (`NOTES.md`, "Task 40c"): the room across u is
+      a disk, bounding the part's length, not its direction; where u is
+      not the flow's direction (near rest, or just set moving, at a shock
+      running into gas at rest) the part across u goes nearly unlimited
+      where chi_V cut it. The entropy limiter fires far more (Saltzman 50:
+      632 cell-stages, none with SP-V), and the gas ahead of Sedov's
+      shock moves
+- [x] Item 6 reported: Woodward-Colella-AMR within the bound with the
+      split (2.0e-14, 5.7e-12); Sedov-AMR 4.3e-5, 1.5e-10, traced in
+      Lagrange mode to an odd-even mode in z of the split's own, at
+      near-rest cells ahead of the shock (none with SP-V); Sedov Euler-AMR
+      1.5e-8, 9.1e-6, not traced (its spread in the hot core, the FCR's
+      place in Task 40b)
+
 **Stop condition:** if 2-3 genuine attempts (the candidate, or another
 that meets its terms) do not keep the uniform slab within 1e-11, or the
 split moves a gated v0.2/v0.3/v0.4 number for the worse beyond its
 printed digits, stop and report: Eq. 7 stays, and item 6 on Sedov is
-reported, not gated (Task 40b, decision 1(b)).
+reported, not gated (Task 40b, decision 1(b)). **Reached** (2026-12-26),
+on the gated numbers: the slab holds, but the split moves Saltzman, Sedov
+120, Guderley, Kidder and Sedov-AMR for the worse. Eq. 7 stays; the split
+stays a non-default limiter value, as measured. Left for Luca:
+- `amr_gate.py` still gates item 6 on Sedov-AMR in both modes: reporting
+  it instead is a one-line change, not made here (the script is not among
+  the task's files);
+- the split itself: kept as measured (as the MM limiter was kept in Task
+  23c until Task 24b removed it), or removed. A bound that keeps the
+  direction of the part across u (along each corner's own direction,
+  within the controls' range) would restore Barth-Jespersen's property
+  there; untried, whether it holds the slab and the gated numbers is not
+  known.
 
 Not in this task: the remap's FCR and Woodward-Colella Lagrange's bound
 (Task 40b, decisions 2 and 3), still Luca's.
