@@ -371,7 +371,9 @@ stop and report rather than deciding to override it.
       rest) the neighbours' parts across u are a large share of the jump,
       and the part across u goes nearly unlimited where chi_V cut it
       (`NOTES.md`, "Task 40c"). So item 6 on Sedov is reported, not gated
-      (Task 40b, decision 1(b)). The value stays, as measured.
+      (Task 40b, decision 1(b)). The value stays, as measured, until
+      Task 43 (after v0.4; Luca, 2026-12-27), which starts from it and
+      adopts a limiter or removes it (`backlog.md`).
   - *Time integration: predictor-corrector* (thesis Sec. 2.6.1, Eqs.
     2.42-2.49, alpha = 1): an Euler predictor to state (1), then the
     corrector averages the predictor's and its own fluxes and nodal

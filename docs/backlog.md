@@ -1649,8 +1649,8 @@ Tasks:
   round-off, but its bound across u is a disk, blind to direction, and
   gated numbers get worse (Saltzman, Sedov 120, Guderley, Sedov-AMR).
   Eq. 7 stays; item 6 on Sedov reported, not gated (in `amr_gate.py`,
-  Luca 2026-12-27); the split kept as a non-default limiter value, its
-  removal Luca's
+  Luca 2026-12-27); the split kept as a non-default limiter value until
+  Task 43 (Luca, 2026-12-27)
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
   check (v_z and the z layers at round-off) on the AMR runs (gated on
   Sod-AMR in both modes; on Sedov and Woodward-Colella reported, Luca's
@@ -1675,6 +1675,33 @@ Tasks:
   round-off is a robustness risk once v0.5 runs Euler mode on 3D flows.
   Its go/no-go and stop condition are set when it starts; item 6 on
   Woodward-Colella Euler-AMR gated again if it holds
+- **Task 43 — The velocity gradient's part across V_c at a speed maximum
+  (after the v0.4 acceptance; Luca, 2026-12-27)**: SP-V (paper Eq. 7)
+  scales the whole velocity gradient by one factor, bounded only along
+  u = V_c / |V_c|. At a cell that is the fastest of its stencil that
+  factor is about 0, so the hoop strain of a radial flow is dropped there
+  too: Task 40c's split, which kept it, had Sedov 30 and 60's L1 40% and
+  22% lower (1.043e-1 to 6.190e-2, 4.842e-2 to 3.762e-2), and SP-V's
+  factor amplifies round-off across a slab's layers (item 6 on Sedov,
+  reported since Task 40c). It matters for implosions (Kidder, Guderley)
+  and for v0.5's spherical Sedov, with hoop strain in two directions. From
+  Task 40c (`NOTES.md`): the split's bound across u is a disk, blind to
+  direction, so at the foot of a shock into gas at rest (u a near-rest
+  fallback, or a velocity just set moving) it passes the part across u
+  nearly unlimited: Saltzman, Sedov 120, Guderley and Sedov-AMR got
+  worse, the entropy limiter fired far more (Saltzman 50: 632
+  cell-stages, none with SP-V), and Sedov-AMR grew an odd-even mode in z
+  of its own at near-rest cells. First candidate, untried: a bound that
+  keeps the direction, each corner's part across u, along its own
+  direction e, within the controls' range of V' . e (V_c's included; per
+  corner, rotation-invariant), which restores Barth-Jespersen's property
+  across u. Screen each candidate in minutes before the ~3.3 h
+  re-validation: Saltzman 50 (its L1 and entropy-limiter count), Sedov
+  30, Guderley 50, the uniform 60 x 60 x 4 slab and ctest's 10 x 10 x 2.
+  It starts from the split's code (`"sp-v-split"`, kept for it) and ends
+  by adopting a limiter (Luca's decision, with the reference hashes) or
+  removing the split, as Task 24b removed the MM limiter. Its go/no-go and
+  stop condition are set when it starts
 - **Task 36b — exact swept-region centroids (optional, not scheduled;
   Luca, 2026-12-21)**: only if Task 39's Euler-AMR comes out clearly more
   diffusive than the paper's (its Fig. 20 plateau ~4.9%), or a regrid's
@@ -2653,7 +2680,9 @@ stays a non-default limiter value, as measured. Left for Luca:
   direction of the part across u (along each corner's own direction,
   within the controls' range) would restore Barth-Jespersen's property
   there; untried, whether it holds the slab and the gated numbers is not
-  known.
+  known. **Decided by Luca (2026-12-27): kept until Task 43**, a limiter
+  task after the v0.4 acceptance that starts from it and ends by adopting
+  a limiter or removing the split.
 
 Not in this task: the remap's FCR and Woodward-Colella Lagrange's bound
 (Task 40b, decisions 2 and 3), still Luca's.

@@ -199,7 +199,10 @@ Woodward-Colella Euler-AMR's, the FCR's fix scheduled as Task 42 after the
 acceptance, and Woodward-Colella-AMR's 1.7e-11 in Lagrange mode, beside
 the uniform reference's 1.0e-11 (Luca, 2026-12-27). On Task 40b's kept
 gate dumps the gate then passes, items 1-4 and 6 in both modes; Task 41
-runs it on the final build (`backlog.md`, Tasks 40b, 40c and 42).
+runs it on the final build (`backlog.md`, Tasks 40b, 40c and 42). After
+the acceptance, *Task 43* takes up SP-V's velocity factor again, for
+accuracy at a speed maximum (the hoop strain it drops there), starting
+from the split.
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).
