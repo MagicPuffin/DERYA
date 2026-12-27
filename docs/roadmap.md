@@ -152,10 +152,13 @@ paper's: it reports curves, not bounds.
    Task 26's hashes after the CSR refactor.
 6. *Thin slab on the forest:* in the AMR runs of items 2-4, v_z stays at
    round-off and the z layers of every refined column are equal to
-   round-off. On Sedov-AMR reported, not gated (Luca, 2026-12-27, after
-   Task 40c: SP-V parts Sedov's layers without AMR too), and on
-   Woodward-Colella Euler-AMR (Luca, 2026-12-27: the remap's FCR does,
-   without AMR too; its fix is Task 42, after the acceptance).
+   round-off. Gated on Sod-AMR in both modes; on Sedov-AMR and
+   Woodward-Colella-AMR reported, not gated (Luca, 2026-12-27, Tasks 40b
+   and 40c), since without AMR too their layers part: on Sedov by SP-V,
+   on Woodward-Colella by the remap's FCR in Euler mode (its fix is Task
+   42, after the acceptance) and by the scheme at the spike in Lagrange
+   mode (the uniform 500 x 4 x 4 reaches 1.0e-11 by itself, reported
+   beside it).
 7. *Threads and ranks:* every forest dump bit-identical at 1, 2 and 4
    threads, from the build without OpenMP, and on 1, 2 and 4 MPI ranks
    (AMR runs included), against the forest reference hashes.
@@ -193,8 +196,10 @@ round-off but makes gated numbers worse (Saltzman, Sedov 120, Guderley,
 Sedov-AMR), so its stop condition is reached: SP-V (Eq. 7) stays, and item
 6 on Sedov is reported, not gated (Luca, 2026-12-27; `amr_gate.py`). So is
 Woodward-Colella Euler-AMR's, the FCR's fix scheduled as Task 42 after the
-acceptance (Luca, 2026-12-27), which leaves Woodward-Colella-AMR's 1.7e-11
-in Lagrange mode failing (`backlog.md`, Tasks 40b, 40c and 42).
+acceptance, and Woodward-Colella-AMR's 1.7e-11 in Lagrange mode, beside
+the uniform reference's 1.0e-11 (Luca, 2026-12-27). On Task 40b's kept
+gate dumps the gate then passes, items 1-4 and 6 in both modes; Task 41
+runs it on the final build (`backlog.md`, Tasks 40b, 40c and 42).
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).

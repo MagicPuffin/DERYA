@@ -1640,9 +1640,9 @@ Tasks:
   On Woodward-Colella and Sedov it fails for reasons that are not AMR's
   (SP-V's velocity factor, the remap's FCR, Woodward-Colella's own
   round-off at its spike), whose fixes change other runs. Sedov's goes to
-  Task 40c (Luca, 2026-12-24), then reported; Woodward-Colella's in Euler
-  mode reported, its fix Task 42 (Luca, 2026-12-27); in Lagrange mode
-  (decision 3) still Luca's
+  Task 40c (Luca, 2026-12-24), then reported; Woodward-Colella's reported
+  in both modes, the FCR's fix Task 42 (Luca, 2026-12-27). Item 6 is
+  gated on Sod-AMR, both modes
 - **Task 40c — SP-V's velocity factor at a speed maximum (item 6 on
   Sedov)** — stop condition reached (below): one factor per part of the
   velocity gradient (along u and across it) keeps the uniform slab at
@@ -1652,11 +1652,11 @@ Tasks:
   Luca 2026-12-27); the split kept as a non-default limiter value, its
   removal Luca's
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
-  check (v_z and the z layers at round-off) on the AMR runs (gated since
-  Task 40b; on Sedov and on Woodward-Colella Euler-AMR reported, not
-  gated, after Tasks 40c and 40b's decision 2; on Woodward-Colella-AMR
-  after Luca's decision 3 in Task 40b); the report (`make_report.py`)
-  extended with the v0.4 tables and figures
+  check (v_z and the z layers at round-off) on the AMR runs (gated on
+  Sod-AMR in both modes; on Sedov and Woodward-Colella reported, Luca's
+  decisions in Tasks 40b and 40c; the gate passes on Task 40b's kept
+  dumps, to be confirmed on the final build); the report
+  (`make_report.py`) extended with the v0.4 tables and figures
 - **Task 42 — Robust FCR coefficients (after the v0.4 acceptance; Luca,
   2026-12-27)**: our FCR coefficients (paper Eqs. 15-18, ours where the
   paper defers to [39]; `decisions.md`, "FCR") amplify round-off between a
@@ -2361,7 +2361,7 @@ for the forest in the MPI build); the order of AMR item 3 (below).
   could not keep one rank's bits, stop and report; the rule is not
   loosened. **Not met:** every operation keeps them
 
-## Task 40b — The thin slab on the AMR runs (gate item 6) — fix in; stop condition reached (Sedov to Task 40c, then reported; Woodward-Colella Euler reported, its fix Task 42; Woodward-Colella Lagrange: Luca to decide)
+## Task 40b — The thin slab on the AMR runs (gate item 6) — fix in; stop condition reached (decided by Luca: Sedov to Task 40c, then reported; Woodward-Colella reported in both modes, the FCR's fix Task 42)
 Decided by Luca (2026-12-24): solve item 6 of the v0.4 gate as its own
 task, before the acceptance task, as Tasks 39b and 39c were split off
 before Task 40.
@@ -2477,7 +2477,13 @@ line: each rank's levels, ghosts included, are the whole mesh's.
      500 x 4 x 4 reference ends at 1.0e-11 by itself, over 7325 steps (the
      bound was sized for Sedov's 5233). Options: (a) a bound relative to
      the uniform reference's own spread; (b) 1e-11 kept, failing until
-     something lowers it (SP-V's experiment gives 1.0e-11).
+     something lowers it (SP-V's experiment gives 1.0e-11). **Decided by
+     Luca (2026-12-27): neither; reported, not gated, as decisions 1 and
+     2**, the uniform reference's spread reported beside it (`amr_gate.py`).
+     (a) passes only with a factor of 1.7 or more, chosen after seeing
+     the result; the check that matters for AMR stays gated on Sod-AMR in
+     both modes. On Task 40b's kept gate dumps the gate then passes, items
+     1-4 and 6 in both modes.
 
 ## Task 40c — SP-V's velocity factor at a speed maximum (item 6 on Sedov) — stop condition reached (Eq. 7 stays; item 6 on Sedov reported, not gated)
 Decided by Luca (2026-12-24): option (a) of Task 40b's first decision, as

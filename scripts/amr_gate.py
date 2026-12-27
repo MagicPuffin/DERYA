@@ -18,10 +18,11 @@ Lagrange mode checks:
      cells outside a window 0.001 wide centred on the reference's spike;
   4. Sedov-AMR: the densest cell's radius within 0.05 of 1, L1 at most 1.2x
      v0.3's uniform 120 at order 2 (1.896e-2, vv_catalog.md);
-  6. the thin slab, on Sod-AMR and Woodward-Colella-AMR: the largest |v_z|
-     at most 1e-11 of the largest speed |V| of any cell, and the densities
-     of the z layers of every x-y column (its cells) within 1e-11 of their
-     least (Task 40b); on Sedov-AMR reported, not gated (Task 40c).
+  6. the thin slab, on Sod-AMR: the largest |v_z| at most 1e-11 of the
+     largest speed |V| of any cell, and the densities of the z layers of
+     every x-y column (its cells) within 1e-11 of their least (Task 40b);
+     on Sedov-AMR and Woodward-Colella-AMR reported, not gated (Tasks 40b,
+     40c), Woodward-Colella's beside the uniform 500 x 4 x 4's.
 Euler mode checks:
   1. conservation, as above;
   2. Sod-AMR: L1 at most 1.2x the uniform 200 x 4 x 4 Euler run's, at most
@@ -29,7 +30,7 @@ Euler mode checks:
   3. Woodward-Colella: L1 against the Lagrangian reference below the uniform
      125 Euler run's;
   6. the thin slab, as above, on Sod Euler-AMR (Woodward-Colella's and
-     Sedov's Euler-AMR reported: the remap's FCR, Task 42).
+     Sedov's reported, as above; Woodward-Colella's FCR fix is Task 42).
 Reported in Euler mode: the uniform Euler run's L1 against the Lagrangian
 one's (the paper's Fig. 19), Woodward-Colella's Euler-AMR against
 Lagrange-AMR, Sedov-AMR (shock radius, L1, symmetry; not gated).
@@ -119,11 +120,13 @@ ORDER = ["sedov_amr_euler", "sedov_amr", "sedov_amr_adiff", "woodward_colella_50
 # The AMR runs of the gate's items 1-4, each mode's three.
 GATED_AMR = ("sod_amr", "woodward_colella_amr", "sedov_amr", "sod_amr_euler",
              "woodward_colella_amr_euler", "sedov_amr_euler")
-# Item 6's: Sedov's is reported (SP-V amplifies its layers' round-off without
-# AMR, and its split was not adopted; backlog.md, Tasks 40b-40c), and so is
-# Woodward-Colella Euler-AMR's (the remap's FCR does, without AMR too; Task
-# 40b, decision 2, its fix Task 42).
-GATED_SLAB = ("sod_amr", "woodward_colella_amr", "sod_amr_euler")
+# Item 6's: Sod's. Sedov's is reported (SP-V amplifies its layers' round-off
+# without AMR, and its split was not adopted; backlog.md, Tasks 40b-40c), and
+# so is Woodward-Colella's: in Euler mode the remap's FCR does, without AMR
+# too (Task 40b, decision 2; its fix Task 42), and in Lagrange mode the
+# scheme reaches the bound at the spike by itself (the uniform 500 x 4 x 4,
+# reported beside it; decision 3).
+GATED_SLAB = ("sod_amr", "sod_amr_euler")
 # The runs each mode's checks read (Euler's compare with Lagrangian runs).
 MODES = {
     "lagrange": {n for n in ORDER if "euler" not in n},
@@ -427,11 +430,15 @@ def main():
     print(f"6. Thin slab: |v_z| at most {SLAB_BOUND:.0e} of the largest speed, the z layers of "
           f"every x-y column within {SLAB_BOUND:.0e} in density")
     for n in names:
-        if n in failed or "amr" not in r[n]:
+        # The uniform 500 x 4 x 4 too: the scheme's own spread at
+        # Woodward-Colella-AMR's finest cells, without AMR.
+        reference = n == "woodward_colella_500"
+        if n in failed or ("amr" not in r[n] and not reference):
             continue
         vz, vy, spread = thin_slab(r[n]["dump"])
         one_d = not n.startswith("sedov")
-        check(f"{n}: |v_z| {vz:.1e}" + (f" (|v_y| {vy:.1e})" if one_d else "") +
+        check(f"{n}" + (" (uniform, no AMR)" if reference else "") + f": |v_z| {vz:.1e}" +
+              (f" (|v_y| {vy:.1e})" if one_d else "") +
               f", z-layer density spread {spread:.1e}",
               vz <= SLAB_BOUND and spread <= SLAB_BOUND, gated=n in GATED_SLAB)
 

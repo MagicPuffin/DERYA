@@ -991,9 +991,11 @@ stop and report rather than deciding to override it.
     on Sedov and Woodward-Colella SP-V's velocity factor and the remap's
     FCR still amplify the layers' round-off, AMR or not (`NOTES.md`,
     "Task 40b"). On Sedov it stays so: Task 40c's split of the factor
-    ("Limiter: SP-V split") was not adopted, and item 6 there is
-    reported, not gated; Woodward-Colella's is open (`backlog.md`, Task
-    40b).
+    ("Limiter: SP-V split") was not adopted. On Woodward-Colella the
+    FCR's is Task 42's, after v0.4, and in Lagrange mode the scheme
+    itself reaches item 6's bound at the spike, without AMR. So item 6 is
+    gated on Sod-AMR (both modes) and reported on the others (Luca,
+    2026-12-27; `backlog.md`, Task 40b).
     It costs 2^l in z where refined, accepted (the paper's way); p6est
     (2D refinement over columns) was not taken, since it would be a
     second mesh path to drop again in v0.5.
