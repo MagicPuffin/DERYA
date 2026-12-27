@@ -153,7 +153,9 @@ paper's: it reports curves, not bounds.
 6. *Thin slab on the forest:* in the AMR runs of items 2-4, v_z stays at
    round-off and the z layers of every refined column are equal to
    round-off. On Sedov-AMR reported, not gated (Luca, 2026-12-27, after
-   Task 40c: SP-V parts Sedov's layers without AMR too).
+   Task 40c: SP-V parts Sedov's layers without AMR too), and on
+   Woodward-Colella Euler-AMR (Luca, 2026-12-27: the remap's FCR does,
+   without AMR too; its fix is Task 42, after the acceptance).
 7. *Threads and ranks:* every forest dump bit-identical at 1, 2 and 4
    threads, from the build without OpenMP, and on 1, 2 and 4 MPI ranks
    (AMR runs included), against the forest reference hashes.
@@ -189,9 +191,10 @@ Sedov's cause went to *Task 40c* (Luca 2026-12-24): one factor per part of
 the velocity gradient (along u and across it) keeps the uniform slab at
 round-off but makes gated numbers worse (Saltzman, Sedov 120, Guderley,
 Sedov-AMR), so its stop condition is reached: SP-V (Eq. 7) stays, and item
-6 on Sedov is reported, not gated (Luca, 2026-12-27; `amr_gate.py`), which
-leaves Woodward-Colella's item 6 failing, in both modes (`backlog.md`,
-Tasks 40b and 40c).
+6 on Sedov is reported, not gated (Luca, 2026-12-27; `amr_gate.py`). So is
+Woodward-Colella Euler-AMR's, the FCR's fix scheduled as Task 42 after the
+acceptance (Luca, 2026-12-27), which leaves Woodward-Colella-AMR's 1.7e-11
+in Lagrange mode failing (`backlog.md`, Tasks 40b, 40c and 42).
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).

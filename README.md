@@ -187,9 +187,10 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   modes. Woodward-Colella-AMR and Sedov-AMR do not yet, for reasons that
   show without AMR (SP-V's velocity factor, the remap's FCR). On Sedov SP-V
   stays (Task 40c: a split of its velocity factor kept a uniform slab at
-  round-off but made gated errors worse) and the check is reported there;
-  Woodward-Colella's is open for Luca's decision
-  ([docs/backlog.md](docs/backlog.md), Tasks 40b and 40c)
+  round-off but made gated errors worse) and the check is reported there,
+  as on Woodward-Colella in Euler mode (the remap's FCR, to be made robust
+  in Task 42); Woodward-Colella-AMR in Lagrange mode is open for Luca's
+  decision ([docs/backlog.md](docs/backlog.md), Tasks 40b, 40c and 42)
 - Numerical failure policy (Task 39): a second-order step that fails
   (tangled cell, negative internal energy, Newton failure), inside it or
   in its own result (Task 39c), is redone at first order with the same

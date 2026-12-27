@@ -28,8 +28,8 @@ Euler mode checks:
      1600 cells after every regrid;
   3. Woodward-Colella: L1 against the Lagrangian reference below the uniform
      125 Euler run's;
-  6. the thin slab, as above, on Sod and Woodward-Colella Euler-AMR (Sedov
-     Euler-AMR's reported).
+  6. the thin slab, as above, on Sod Euler-AMR (Woodward-Colella's and
+     Sedov's Euler-AMR reported: the remap's FCR, Task 42).
 Reported in Euler mode: the uniform Euler run's L1 against the Lagrangian
 one's (the paper's Fig. 19), Woodward-Colella's Euler-AMR against
 Lagrange-AMR, Sedov-AMR (shock radius, L1, symmetry; not gated).
@@ -120,8 +120,10 @@ ORDER = ["sedov_amr_euler", "sedov_amr", "sedov_amr_adiff", "woodward_colella_50
 GATED_AMR = ("sod_amr", "woodward_colella_amr", "sedov_amr", "sod_amr_euler",
              "woodward_colella_amr_euler", "sedov_amr_euler")
 # Item 6's: Sedov's is reported (SP-V amplifies its layers' round-off without
-# AMR, and its split was not adopted; backlog.md, Tasks 40b-40c).
-GATED_SLAB = ("sod_amr", "woodward_colella_amr", "sod_amr_euler", "woodward_colella_amr_euler")
+# AMR, and its split was not adopted; backlog.md, Tasks 40b-40c), and so is
+# Woodward-Colella Euler-AMR's (the remap's FCR does, without AMR too; Task
+# 40b, decision 2, its fix Task 42).
+GATED_SLAB = ("sod_amr", "woodward_colella_amr", "sod_amr_euler")
 # The runs each mode's checks read (Euler's compare with Lagrangian runs).
 MODES = {
     "lagrange": {n for n in ORDER if "euler" not in n},

@@ -854,10 +854,11 @@ The gate's Euler-AMR items (`roadmap.md`, "v0.4 gate", items 1-4), by
 section above with `ale.mode` `"euler"` (remap order 2 every step; the
 regrid follows the step's remap and the regridded mesh becomes the one
 remapped back to, `decisions.md`, "AMR"). Bounds fixed in Task 31; **items
-1-3 pass; item 6, gated since Task 40b (on Sedov reported since Task 40c),
-holds on Sod Euler-AMR only** (the thin slab, below). The table is Task
-40b's re-run. Run at one thread per
-job, 3-4 jobs at once, on a loaded machine: the times are not measurements.
+1-3 pass; item 6, gated since Task 40b (on Sedov reported since Task 40c,
+on Woodward-Colella since Task 40b's decision 2), holds on Sod Euler-AMR
+only** (the thin slab, below). The table is Task 40b's re-run. Run at one
+thread per job, 3-4 jobs at once, on a loaded machine: the times are not
+measurements.
 
 | Problem | Run | L1 density | against | cells after a regrid, at most | steps | regrids |
 |---|---|---|---|---|---|---|
@@ -912,9 +913,10 @@ job, 3-4 jobs at once, on a loaded machine: the times are not measurements.
 - *The paper's RMS metric* (Fig. 20): 1.09% for Sod Euler-AMR, 1.05% for
   the uniform Euler run, against the paper's ~4.9% Euler-AMR plateau (the
   same uncertain normalization as in the Lagrange section).
-- **Thin slab (item 6, gated since Task 40b; on Sedov reported, not gated,
-  since Task 40c): holds on Sod Euler-AMR, not on Woodward-Colella or
-  Sedov.** As in the Lagrange section (|v_z| / max
+- **Thin slab (item 6, gated since Task 40b; reported, not gated, on Sedov
+  since Task 40c and on Woodward-Colella since Task 40b's decision 2, Luca
+  2026-12-27, the FCR's fix Task 42): holds on Sod Euler-AMR, not on
+  Woodward-Colella or Sedov.** As in the Lagrange section (|v_z| / max
   |V|, then the z layers' spread, at the end):
 
   | run | Task 39b | Task 40b |

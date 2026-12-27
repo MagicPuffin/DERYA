@@ -1640,7 +1640,9 @@ Tasks:
   On Woodward-Colella and Sedov it fails for reasons that are not AMR's
   (SP-V's velocity factor, the remap's FCR, Woodward-Colella's own
   round-off at its spike), whose fixes change other runs. Sedov's goes to
-  Task 40c (Luca, 2026-12-24); Woodward-Colella's are still Luca's
+  Task 40c (Luca, 2026-12-24), then reported; Woodward-Colella's in Euler
+  mode reported, its fix Task 42 (Luca, 2026-12-27); in Lagrange mode
+  (decision 3) still Luca's
 - **Task 40c — SP-V's velocity factor at a speed maximum (item 6 on
   Sedov)** — stop condition reached (below): one factor per part of the
   velocity gradient (along u and across it) keeps the uniform slab at
@@ -1651,10 +1653,28 @@ Tasks:
   removal Luca's
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
   check (v_z and the z layers at round-off) on the AMR runs (gated since
-  Task 40b; on Sedov reported, not gated, after Task 40c; on
-  Woodward-Colella after Luca's decisions in Task 40b); the report
-  (`make_report.py`) extended with the
-  v0.4 tables and figures
+  Task 40b; on Sedov and on Woodward-Colella Euler-AMR reported, not
+  gated, after Tasks 40c and 40b's decision 2; on Woodward-Colella-AMR
+  after Luca's decision 3 in Task 40b); the report (`make_report.py`)
+  extended with the v0.4 tables and figures
+- **Task 42 — Robust FCR coefficients (after the v0.4 acceptance; Luca,
+  2026-12-27)**: our FCR coefficients (paper Eqs. 15-18, ours where the
+  paper defers to [39]; `decisions.md`, "FCR") amplify round-off between a
+  slab's z layers in Euler mode, AMR or not (Woodward-Colella Euler-AMR
+  8.2e-6 apart, a uniform 250 x 2 x 2 Euler run 3.6e-5 at the peak;
+  `NOTES.md`, "Task 40b"). Three sensitivities: the upper energy bound
+  (Eq. 18) binding with a round-off margin over a weak slope, so d_c moves
+  by d(margin) / slope (the wall cell as the rarefaction arrives); the
+  upper bound declared failed at first order, where d jumps from ~0 to 1;
+  and the loop that zeroes a cell's coefficient. Counting a margin within
+  the band as the band fixed the uniform slab but made Euler-AMR worse
+  (8.2e-6 to 4.6e-4): a threshold is no fix. A fix changes every Euler
+  run (the gate's Euler runs and uniform comparators, ctest's Euler
+  tests, `decks/sod_euler.json`), no reference dump (none is an Euler
+  run). Why it matters beyond item 6: a coefficient that moves with
+  round-off is a robustness risk once v0.5 runs Euler mode on 3D flows.
+  Its go/no-go and stop condition are set when it starts; item 6 on
+  Woodward-Colella Euler-AMR gated again if it holds
 - **Task 36b — exact swept-region centroids (optional, not scheduled;
   Luca, 2026-12-21)**: only if Task 39's Euler-AMR comes out clearly more
   diffusive than the paper's (its Fig. 20 plateau ~4.9%), or a regrid's
@@ -2341,7 +2361,7 @@ for the forest in the MPI build); the order of AMR item 3 (below).
   could not keep one rank's bits, stop and report; the rule is not
   loosened. **Not met:** every operation keeps them
 
-## Task 40b — The thin slab on the AMR runs (gate item 6) — fix in; stop condition reached (Sedov to Task 40c; Woodward-Colella: Luca to decide)
+## Task 40b — The thin slab on the AMR runs (gate item 6) — fix in; stop condition reached (Sedov to Task 40c, then reported; Woodward-Colella Euler reported, its fix Task 42; Woodward-Colella Lagrange: Luca to decide)
 Decided by Luca (2026-12-24): solve item 6 of the v0.4 gate as its own
 task, before the acceptance task, as Tasks 39b and 39c were split off
 before Task 40.
@@ -2450,7 +2470,9 @@ line: each rank's levels, ghosts included, are the whole mesh's.
      so every Euler run, the gate's uniform comparators included. Options:
      (a) a task to make the coefficients robust (three sensitivities named
      in `NOTES.md`); (b) item 6 on Woodward-Colella Euler-AMR reported,
-     not gated.
+     not gated. **Decided by Luca (2026-12-27): (b) for the acceptance,
+     and (a) as Task 42, after it** (`amr_gate.py`'s `GATED_SLAB`; on Task
+     40b's kept gate dumps the gate then fails on decision 3 only).
   3. *Woodward-Colella, Lagrange mode: 1.7e-11 at the spike.* The uniform
      500 x 4 x 4 reference ends at 1.0e-11 by itself, over 7325 steps (the
      bound was sized for Sedov's 5233). Options: (a) a bound relative to
