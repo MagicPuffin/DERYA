@@ -1646,9 +1646,9 @@ Tasks:
   velocity gradient (along u and across it) keeps the uniform slab at
   round-off, but its bound across u is a disk, blind to direction, and
   gated numbers get worse (Saltzman, Sedov 120, Guderley, Sedov-AMR).
-  Eq. 7 stays; item 6 on Sedov reported, not gated (`amr_gate.py` still
-  gates it: Luca to confirm the change); the split kept as a non-default
-  limiter value, its removal Luca's
+  Eq. 7 stays; item 6 on Sedov reported, not gated (in `amr_gate.py`,
+  Luca 2026-12-27); the split kept as a non-default limiter value, its
+  removal Luca's
 - **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
   check (v_z and the z layers at round-off) on the AMR runs (gated since
   Task 40b; on Sedov reported, not gated, after Task 40c; on
@@ -2443,6 +2443,8 @@ line: each rank's levels, ghosts included, are the whole mesh's.
      threshold), with the reference hashes rewritten on Luca's decision;
      (b) item 6 on Sedov reported, not gated. **Decided by Luca
      (2026-12-24): (a), as Task 40c** (below), before the acceptance.
+     Task 40c reached its stop condition, so **(b)** (Luca, 2026-12-27;
+     `amr_gate.py`).
   2. *Woodward-Colella, Euler mode: the remap's FCR* (a uniform 250 x 2 x 2
      Euler run does it). A fix changes our FCR coefficients (Eqs. 15-18),
      so every Euler run, the gate's uniform comparators included. Options:
@@ -2612,9 +2614,12 @@ reported, not gated (Task 40b, decision 1(b)). **Reached** (2026-12-26),
 on the gated numbers: the slab holds, but the split moves Saltzman, Sedov
 120, Guderley, Kidder and Sedov-AMR for the worse. Eq. 7 stays; the split
 stays a non-default limiter value, as measured. Left for Luca:
-- `amr_gate.py` still gates item 6 on Sedov-AMR in both modes: reporting
+- `amr_gate.py` still gated item 6 on Sedov-AMR in both modes: reporting
   it instead is a one-line change, not made here (the script is not among
-  the task's files);
+  the task's files). **Decided by Luca (2026-12-27): reported**
+  (`amr_gate.py`'s `GATED_SLAB`; on Task 40b's kept gate dumps the four
+  Sedov runs' item 6 shows as reported, and the gate fails on
+  Woodward-Colella's item 6 only, decisions 2 and 3 of Task 40b);
 - the split itself: kept as measured (as the MM limiter was kept in Task
   23c until Task 24b removed it), or removed. A bound that keeps the
   direction of the part across u (along each corner's own direction,

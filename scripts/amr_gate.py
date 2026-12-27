@@ -18,16 +18,18 @@ Lagrange mode checks:
      cells outside a window 0.001 wide centred on the reference's spike;
   4. Sedov-AMR: the densest cell's radius within 0.05 of 1, L1 at most 1.2x
      v0.3's uniform 120 at order 2 (1.896e-2, vv_catalog.md);
-  6. the thin slab, on the three runs above: the largest |v_z| at most 1e-11
-     of the largest speed |V| of any cell, and the densities of the z layers
-     of every x-y column (its cells) within 1e-11 of their least (Task 40b).
+  6. the thin slab, on Sod-AMR and Woodward-Colella-AMR: the largest |v_z|
+     at most 1e-11 of the largest speed |V| of any cell, and the densities
+     of the z layers of every x-y column (its cells) within 1e-11 of their
+     least (Task 40b); on Sedov-AMR reported, not gated (Task 40c).
 Euler mode checks:
   1. conservation, as above;
   2. Sod-AMR: L1 at most 1.2x the uniform 200 x 4 x 4 Euler run's, at most
      1600 cells after every regrid;
   3. Woodward-Colella: L1 against the Lagrangian reference below the uniform
      125 Euler run's;
-  6. the thin slab, as above, on the three Euler-AMR runs.
+  6. the thin slab, as above, on Sod and Woodward-Colella Euler-AMR (Sedov
+     Euler-AMR's reported).
 Reported in Euler mode: the uniform Euler run's L1 against the Lagrangian
 one's (the paper's Fig. 19), Woodward-Colella's Euler-AMR against
 Lagrange-AMR, Sedov-AMR (shock radius, L1, symmetry; not gated).
@@ -114,9 +116,12 @@ ORDER = ["sedov_amr_euler", "sedov_amr", "sedov_amr_adiff", "woodward_colella_50
          "woodward_colella_amr_adiff", "sod_amr_euler_stride1", "sod_amr_stride1", "sod_amr_euler",
          "sod_amr_euler_adiff", "sod_200_euler", "sod_amr", "sod_amr_adiff", "sod_200",
          "woodward_colella_125_euler", "woodward_colella_125"]
-# The AMR runs of the gate's items 1-4 and 6, each mode's three.
+# The AMR runs of the gate's items 1-4, each mode's three.
 GATED_AMR = ("sod_amr", "woodward_colella_amr", "sedov_amr", "sod_amr_euler",
              "woodward_colella_amr_euler", "sedov_amr_euler")
+# Item 6's: Sedov's is reported (SP-V amplifies its layers' round-off without
+# AMR, and its split was not adopted; backlog.md, Tasks 40b-40c).
+GATED_SLAB = ("sod_amr", "woodward_colella_amr", "sod_amr_euler", "woodward_colella_amr_euler")
 # The runs each mode's checks read (Euler's compare with Lagrangian runs).
 MODES = {
     "lagrange": {n for n in ORDER if "euler" not in n},
@@ -426,7 +431,7 @@ def main():
         one_d = not n.startswith("sedov")
         check(f"{n}: |v_z| {vz:.1e}" + (f" (|v_y| {vy:.1e})" if one_d else "") +
               f", z-layer density spread {spread:.1e}",
-              vz <= SLAB_BOUND and spread <= SLAB_BOUND, gated=n in GATED_AMR)
+              vz <= SLAB_BOUND and spread <= SLAB_BOUND, gated=n in GATED_SLAB)
 
     limited = [n for n in names if n not in failed and r[n]["limited"]]
     print("Entropy limiter: cell-stages with the velocity reconstruction set to first order "
