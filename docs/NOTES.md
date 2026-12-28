@@ -1701,3 +1701,89 @@ final one give the same Sedov 30 split dump (SHA-256), the line wrapping in
 between changing nothing. The machine was suspended from Dec 24 23:20 to
 Dec 26 14:23 during the runs, so the runtimes the scripts print for
 Guderley 100 and 200 and the Sedov-AMR runs include it: not measurements.
+
+## Task 41 — v0.4 acceptance (2026-12-27 and 28)
+
+On the final build: the source of Task 40c (f68e467; HEAD 2c065d6 changed
+docs and `amr_gate.py`'s `GATED_SLAB` only), RelWithDebInfo, i7-7500U.
+Three trees rebuilt: `build/` (OpenMP), `build-serial/` (without OpenMP),
+`build-mpi/` (MPI and OpenMP). ctest: 207 of 207 in `build/` and in
+`build-serial/`, 212 of 212 in `build-mpi/` (every forest deck on 1, 2 and
+4 ranks, the retry, entropy-limiter, threads and failures test on 1, 2 and
+4 ranks, the partition tests).
+
+**The gate, items 1-4 and 6.** `amr_gate.py --jobs 3 --threads 1`, both
+modes: PASS. Its 18 dumps (Sedov-AMR Adiff and the 500 x 4 x 4 reference
+included) have the SHA-256 of Task 40b's kept gate dumps, and its output
+is theirs line for line but for the runtimes. No step is redone at first
+order. 2 h 56 min of wall time, 5.6 h of CPU, side by side with the fresh
+report below (6 jobs on 4 hardware threads, so the runtimes it prints are
+not measurements: Sedov Euler-AMR 9.0 ks, Sedov-AMR 7.7 ks, Adiff 8.1 ks,
+the reference 2.9 ks).
+
+**The report, fresh.** `make_report.py --expensive --fresh --jobs 3`
+(started before its v0.4 part was written, so v0.2, v0.3 and
+Taylor-Green only): gates PASS, 2 h 46 min of wall time, 4.9 h of CPU.
+Its 86 convergence dumps have the SHA-256 of Task 39c's, and every number
+of its tables (66) is in `vv_catalog.md`: item 5's "the gated v0.3
+quantities agree to their printed digits" holds as in Task 34. Then
+`make_report.py --expensive` with the v0.4 part, reusing every dump (5 min:
+the two Sod figure scripts run their own decks): gates PASS, the AMR
+tables and checks equal to the gate's, all 16 figures written. Seven of
+the old ones were last drawn in Task 25, from the structured mesh: the
+same curves to the eye, shifted by a few pixels (up to 9% of the pixels
+differ, on Noh and Saltzman, whose legends and ticks moved). The other six
+are the same bytes.
+
+**Item 7, threads and ranks.** Every dump bit-identical. The benchmark
+(`benchmark.py --repeat 1`): the structured producer at one thread gives
+Task 26's hashes (8 of 8), the forest producer its reference hashes (7 of
+7) at 1, 2 and 4 threads, from `build-serial/` and on 1, 2 and 4 ranks
+(`build-mpi/`, one thread per rank). It ran beside the gate and the
+report, so its timings are not measurements (Sedov 60 at 4 threads in
+767 s against 176 s). The AMR runs, by a scratch script on
+`amr_gate.run_all`, in the same six configurations: each run's dump
+SHA-256, and its log's AMR summary, entropy-limiter and redo lines,
+against the one-thread run of `build/`. In full, against the gate's dumps:
+the 14 Sod and Woodward-Colella runs (AMR in both modes with Ao2 and
+Adiff, Sod-AMR without striding, the uniform Sod 200 x 4 x 4 and
+Woodward-Colella 125 in both modes). Sedov-AMR in both modes to t = 0.1
+(752 and 714 steps, 61 and 59 regrids, at most 5093 and 5303 cells),
+against one-thread runs of the cut decks. 16 of 16 identical in each
+configuration: 1 h 04 min of wall time, two configurations side by side
+at up to 2 threads or ranks each, the 4-thread and 4-rank ones alone.
+
+Then Sedov-AMR (Lagrange) in full at 4 threads: identical to the gate's
+dump, in 1559 s (26.0 min), no other job running (load average 3.8-4.0,
+its own threads; one run, the desktop not paused). Against the uniform
+120's 19.5 min at 4 threads (Task 30) that is 1.33x, with up to 24721
+cells against 14400 at the same dt.
+
+Why short: the first plan ran the three Sedov-AMR runs in full in all six
+configurations, ~9 h, and made no progress overnight: the machine
+suspended from 19:43 to 06:01. Luca (2026-12-28): identity checks run
+short. A thread or rank difference shows the first time its code path
+runs, and the Sod and Woodward-Colella runs regrid far more than Sedov's
+first 0.1 (Woodward-Colella Ao2: 730 regrids, 4869 cells refined, 4801
+families coarsened, 308 refined at first order). Not checked across
+configurations: Sedov-AMR after t = 0.1 except Lagrange Ao2 at 4 threads
+(its 8 entropy-limited cell-stages all come after t = 0.1), Sedov-AMR
+Adiff, and the 500 x 4 x 4 reference (a uniform forest deck, as the
+benchmark's). The chain ran under `systemd-inhibit --what=sleep:idle`.
+
+**What `--expensive` costs now.** The two runs above together: ~3 h of
+wall time and ~10.5 h of CPU on 2 cores with 6 jobs. The pool starts the
+three Sedov-AMR runs first (`AMR_COST`): at 2.1-2.5 h each with every core
+busy, they are the longest runs and set the wall time. With 4 jobs the
+same work fits in about the same ~3 h, the 4 hardware threads full either
+way; not measured separately.
+
+**The figures** (`plot_amr.py`). Dumps carry no connectivity and no
+levels. Each cell's level is read from its centroid's z: the base meshes
+are one cell thick and refinement is column-uniform, so a level-l cell
+sits at an odd multiple of 1/2^(l+1) of the slab. The script stops if a
+centroid matches no level. The Euler mesh's cells are squares on their
+lattice, checked to tile the box (to 1e-9 in area). The Lagrangian cells
+have moved, so the map draws the Voronoi cells of their centroids
+(mirrored across the walls), an approximation of the mesh, said in the
+panel's title.

@@ -38,8 +38,17 @@ OpenMP threads (Task 29): every dump still bit-identical at 1, 2 and 4
 threads and from the build without OpenMP; 2 threads (this machine's 2
 cores) run the benchmark 1.7-1.9x faster than serially, 2.3-3.4x faster
 than before v0.3.5. Thread count from `OMP_NUM_THREADS`; build without
-threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
-(was ~2.5 h).
+threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` then took
+1 h 16 min (was ~2.5 h). **v0.4's gate is met** (Task 41; AMR on the
+p4est forest, Lagrange and indirect Euler, MPI): Sod-AMR's L1 1.035x the
+uniform 200 x 4 x 4's with at most 736 of its 3200 cells (Euler-AMR
+1.091x the uniform Euler run's, 925 cells), Woodward-Colella-AMR 0.110x
+the uniform 125's (Euler-AMR 0.395x), Sedov-AMR 0.973x v0.3's uniform
+120; mass, momentum and energy conserved across every regrid to ~1e-14;
+v0.3's tables unchanged with its decks on the forest; every dump
+bit-identical at 1, 2 and 4 threads, without OpenMP and on 1, 2 and 4 MPI
+ranks. Sod-AMR stays 1D to round-off; on Woodward-Colella and Sedov that
+check is reported, not gated, until Tasks 42 and 43.
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)
@@ -94,8 +103,8 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` takes 1 h 16 min
   orders, tabulates L1 density errors and rates, checks the v0.2 and v0.3
   gates and plots error against resolution
 - `scripts/make_report.py`: every V&V table and figure in one command
-  (v0.2, Taylor-Green, v0.3), the expensive runs behind `--expensive`
-  (~2.5 h on 2 cores; ~20 min without). Tables go to
+  (v0.2, Taylor-Green, v0.3, the v0.4 AMR gate), the expensive runs
+  behind `--expensive` (~3 h on 2 cores; ~20 min without). Tables go to
   `build/report/report.md`, figures to `docs/figures/`, and the dumps are
   kept and reused while their decks are unchanged
 - LeBlanc shock tube (`decks/leblanc.json`, v0.3): runs at both orders

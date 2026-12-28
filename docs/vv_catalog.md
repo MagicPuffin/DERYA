@@ -757,8 +757,9 @@ and remap, the mesh first adapted to the initial state (`decisions.md`,
 on Sod-AMR, where it is gated** (since Task 40b; on Woodward-Colella and
 Sedov reported, Luca 2026-12-27; the thin slab, below). The table is
 Task 40b's re-run (the remap's fits without coarser cells, `decisions.md`,
-"Remap"). Run at one thread per job, 3-4 jobs at once, on a loaded machine:
-the times are not measurements.
+"Remap"), its dumps bit-identical on the final build (Task 41, "v0.4
+acceptance" below, with the figures). Run at one thread per job, 3-4 jobs
+at once, on a loaded machine: the times are not measurements.
 
 | Problem | Run | L1 density | against | cells after a regrid, at most | steps | regrids |
 |---|---|---|---|---|---|---|
@@ -796,10 +797,10 @@ the times are not measurements.
   (v0.3's uniform: 1.5e-12); radial-bin spread 0.75 (v0.3: 0.73). The
   mesh grows with the blast: 1467 cells at t = 0.01, 8369 at 0.19, 14613 at
   0.42, 24721 at t = 1. Its refined cells are 4 deep in z (`decisions.md`,
-  "Thin slab on the forest"), so 23853 cells cover less of the plane than
+  "Thin slab on the forest"), so 24721 cells cover less of the plane than
   the uniform 120's 14400. Same steps as the uniform 120: dt is set by the
-  finest cells in both. Runtime against the uniform 120's 19.5 min: not
-  measured on a quiet machine (4430 s at one thread among 7 jobs).
+  finest cells in both. Runtime at 4 threads: 26.0 min against the uniform
+  120's 19.5, 1.33x (Task 41, one run, no other job running).
 - *The stride* (paper: "the results are the same as without striding"):
   no striding gives 4.7% more L1 on Sod, with 9x the regrids. Each regrid
   refines and coarsens a few cells back and forth (2344 refinements
@@ -857,7 +858,8 @@ regrid follows the step's remap and the regridded mesh becomes the one
 remapped back to, `decisions.md`, "AMR"). Bounds fixed in Task 31; **items
 1-3 pass; item 6 holds on Sod Euler-AMR, where it is gated** (since Task
 40b; on Woodward-Colella and Sedov reported, Luca 2026-12-27; the thin
-slab, below). The table is Task 40b's re-run. Run at one
+slab, below). The table is Task 40b's re-run, its dumps bit-identical on
+the final build (Task 41, "v0.4 acceptance" below). Run at one
 thread per job, 3-4 jobs at once, on a loaded machine: the times are not
 measurements.
 
@@ -940,6 +942,72 @@ measurements.
   Euler-AMR has SP-V's mechanism of the Lagrange section; the FCR's was
   not traced there. The paper reports a loss of 1D in its Euler-AMR Sod too
   (Fig. 22), which it puts down to its least squares near boundaries.
+
+## v0.4 acceptance (Task 41)
+
+The v0.4 gate (`roadmap.md`, "v0.4 gate") on the final build: the source
+of Task 40c, as Task 41 changed scripts and docs only. Numbers and costs
+in `NOTES.md`, "Task 41".
+
+- *Items 1-4 and 6* (`amr_gate.py`, both modes): **pass**. Its 18 dumps
+  are bit-identical to Task 40b's kept gate dumps (SHA-256), so the
+  tables of the two sections above stand. No step is redone at first
+  order. Item 6 holds on Sod-AMR in both modes, where it is gated; on
+  Woodward-Colella and Sedov it is reported (Luca, 2026-12-27).
+- *Item 5, the switch to the forest*: **pass**. ctest's "producers"
+  tests (the ctest decks across the switch, Task 34) pass. The tables of
+  `make_report.py --expensive --fresh` are this catalog's, every number,
+  and its 86 convergence dumps are bit-identical to Task 39c's. The
+  hand-rolled mesh still gives Task 26's hashes (`benchmark.py`, all 8
+  decks).
+- *Item 7, threads and ranks*: **pass**. Every dump bit-identical at 1, 2
+  and 4 threads, from the build without OpenMP and on 1, 2 and 4 MPI ranks:
+  the benchmark's 7 forest decks (`benchmark.py`, against their reference
+  hashes), and the AMR gate's runs against the gate's own dumps, with the
+  same AMR summary, entropy-limiter and redo lines in their logs. The
+  gate's Sod and Woodward-Colella runs but the reference (14) ran in full
+  in every configuration. Sedov-AMR, both modes, ran to t = 0.1 (752 and
+  714 steps, 61 and 59 regrids; Luca, 2026-12-28: identity checks run
+  short), against one-thread runs of the same cut decks, and Sedov-AMR in
+  Lagrange mode in full at 4 threads. Not checked across configurations:
+  Sedov-AMR after t = 0.1 other than that run (its 8 entropy-limited
+  cell-stages come after 0.1), Sedov-AMR Adiff, and the 500 x 4 x 4
+  reference (a uniform forest deck, as the benchmark's).
+
+`make_report.py --expensive` now runs the AMR gate as well, and writes its
+tables, its checks and three figures after the paper's (parity pointers,
+not comparisons):
+
+![Sod-AMR in both modes: density and refinement level](figures/profiles_sod_amr.png)
+
+*Sod-AMR at t = 0.2* (paper Figs. 21-22): density against x over the
+whole tube, then close-ups of the rarefaction's tail, the contact and the
+shock, with each column's level beneath; Lagrange-AMR above, Euler-AMR
+below, Ao2 and Adiff against the uniform 200 x 4 x 4 run of the same mode.
+The Euler runs spread the contact over 6 cells of the finest level
+(between 5% and 95% of its jump), the Lagrangian ones over 1, as in the
+paper's Fig. 22. Ao2 (a second difference) leaves stretches of the
+rarefaction fan at level 1, where the profile is nearly linear; Adiff
+keeps them at level 2.
+
+![Woodward-Colella-AMR in both modes: density and refinement level](figures/profiles_woodward_colella_amr.png)
+
+*Woodward-Colella at t = 0.038* (paper Figs. 25-26): against the uniform
+500 x 4 x 4 Lagrangian reference, with the window around its spike that
+L1 excludes shaded. Lagrange-AMR follows the reference through both
+shocked shells. Euler-AMR smears them (its L1 11.6x Lagrange-AMR's, the
+paper's "much higher"), yet stays well ahead of the uniform 125 Euler run.
+
+![Sedov-AMR in both modes: final meshes, density against radius, cells over time](figures/sedov_amr.png)
+
+*Sedov-AMR at t = 1* (paper Figs. 28-29): the final meshes coloured by
+density, Lagrange-AMR as the Voronoi cells of its centroids (the dumps
+carry no connectivity, so its moved cells are approximated) and Euler-AMR
+as its exact lattice squares; density against radius; the cell count over
+time against the uniform 120 x 120 x 1's 14400. Lagrange-AMR's peak
+density matches the uniform 120's (6.179 for both), Euler-AMR's stays at
+4.65: at lmax = 2 the Euler mesh smears the shell, as in the paper's
+Fig. 29.
 
 ## SP-V's split, measured and not adopted (Task 40c)
 

@@ -257,44 +257,34 @@ def mirror_spread(dump):
     return worst, paired
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--work", type=pathlib.Path, default=None,
-                        help="keep the decks, logs and dumps here")
-    parser.add_argument("--reuse", action="store_true",
-                        help="with --work: read a run whose deck is unchanged there")
-    parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--threads", type=int, default=1, help="OMP_NUM_THREADS of each run")
-    parser.add_argument("--modes", default="lagrange,euler",
-                        help="comma-separated: lagrange, euler (each mode's runs and checks)")
-    parser.add_argument("--skip-sedov", action="store_true")
-    parser.add_argument("--hydro-run", type=pathlib.Path,
-                        default=REPO / "build" / "src" / "app" / "hydro_run")
-    args = parser.parse_args()
-    modes = args.modes.split(",")
-    if not modes or not set(modes) <= set(MODES):
-        parser.error(f"--modes: expected a list of {', '.join(MODES)}")
+def selected(modes, skip_sedov=False):
+    """The runs the checks of modes read (MODES), longest first."""
     wanted = set().union(*(MODES[m] for m in modes))
-    names = [n for n in ORDER if n in wanted and not (args.skip_sedov and n.startswith("sedov"))]
-    with tempfile.TemporaryDirectory() as tmp:
-        work = (args.work or pathlib.Path(tmp)).resolve()
-        work.mkdir(parents=True, exist_ok=True)
-        with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-            futures = {n: pool.submit(run_one, args.hydro_run, n, work, args.threads, args.reuse)
-                       for n in names}
-            r = {n: f.result() for n, f in futures.items()}
+    return [n for n in ORDER if n in wanted and not (skip_sedov and n.startswith("sedov"))]
 
+
+def run_all(hydro_run, names, work, jobs, threads, reuse):
+    """{name: run_one's result} for each of names, jobs at a time, in work."""
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        futures = {n: pool.submit(run_one, hydro_run, n, work, threads, reuse) for n in names}
+        return {n: f.result() for n, f in futures.items()}
+
+
+def checks(r, names, modes, skip_sedov=False):
+    """The gate's checks of modes on the results r of names (run_all's):
+    (whether the gated ones pass, the lines that report every check)."""
+    lines = []
     ok = True
 
     def check(label, passed, gated=True):
         nonlocal ok
         if gated:
             ok = ok and passed
-        print(f"  [{'PASS' if passed else 'FAIL'}{'' if gated else ', reported'}] {label}")
+        lines.append(f"  [{'PASS' if passed else 'FAIL'}{'' if gated else ', reported'}] {label}")
 
     failed = [n for n in names if "error" in r[n]]
     for n in failed:
-        print(f"{n}: FAILED: {r[n]['error']}")
+        lines.append(f"{n}: FAILED: {r[n]['error']}")
         ok = False
 
     def stats(n):
@@ -305,7 +295,7 @@ def main():
                 f"{a['refused']} refused, {a['held']} held, {a['first_order']} at first order, "
                 f"at most {a['max_cells']} cells")
 
-    print("1. Conservation across every regrid (relative 1e-12)")
+    lines.append("1. Conservation across every regrid (relative 1e-12)")
     for n in names:
         if n in failed or "amr" not in r[n]:
             continue
@@ -342,7 +332,7 @@ def main():
 
     lagrange, euler = "lagrange" in modes, "euler" in modes
     if lagrange and not {"sod_amr", "sod_200"} & set(failed):
-        print("2. Sod-AMR (base 50 x 1 x 1, finest 200 x 4 x 4)")
+        lines.append("2. Sod-AMR (base 50 x 1 x 1, finest 200 x 4 x 4)")
         u = l1("sod_200", cv.sod_exact)
         a = l1("sod_amr", cv.sod_exact)
         check(f"L1 {a:.4e} against uniform {u:.4e}: {a / u:.3f}x (at most 1.2x)", a <= 1.2 * u)
@@ -360,7 +350,7 @@ def main():
 
     wc = ("woodward_colella_500", "woodward_colella_amr", "woodward_colella_125")
     if lagrange and not set(wc) & set(failed):
-        print("3. Woodward-Colella (reference uniform 500 x 4 x 4)")
+        lines.append("3. Woodward-Colella (reference uniform 500 x 4 x 4)")
         ref = r["woodward_colella_500"]["dump"]
         _, pts = profile(ref)
         spike = max(pts, key=lambda p: p[1])[0]
@@ -377,12 +367,12 @@ def main():
             check(f"Adiff at 0.05: L1 {b:.4e} ({b / u:.3f}x uniform 125); "
                   f"{stats('woodward_colella_amr_adiff')}", True, gated=False)
 
-    if lagrange and not args.skip_sedov and "sedov_amr" not in failed:
-        print("4. Sedov-AMR (base 30 x 30 x 1, finest in-plane 120)")
+    if lagrange and not skip_sedov and "sedov_amr" not in failed:
+        lines.append("4. Sedov-AMR (base 30 x 30 x 1, finest in-plane 120)")
         sedov([("sedov_amr", True), ("sedov_amr_adiff", False)])
 
     if euler and not {"sod_amr_euler", "sod_200_euler", "sod_200"} & set(failed):
-        print("2. Sod Euler-AMR (base 50 x 1 x 1, finest 200 x 4 x 4)")
+        lines.append("2. Sod Euler-AMR (base 50 x 1 x 1, finest 200 x 4 x 4)")
         u = l1("sod_200_euler", cv.sod_exact)
         a = l1("sod_amr_euler", cv.sod_exact)
         lag = l1("sod_200", cv.sod_exact)
@@ -404,7 +394,7 @@ def main():
 
     wc = ("woodward_colella_500", "woodward_colella_amr_euler", "woodward_colella_125_euler")
     if euler and not set(wc) & set(failed):
-        print("3. Woodward-Colella Euler-AMR (reference uniform 500 x 4 x 4 Lagrangian)")
+        lines.append("3. Woodward-Colella Euler-AMR (reference uniform 500 x 4 x 4 Lagrangian)")
         ref = r["woodward_colella_500"]["dump"]
         _, pts = profile(ref)
         spike = max(pts, key=lambda p: p[1])[0]
@@ -423,12 +413,12 @@ def main():
             check(f"Adiff at 0.05: L1 {b:.4e} ({b / u:.3f}x uniform 125 Euler); "
                   f"{stats('woodward_colella_amr_euler_adiff')}", True, gated=False)
 
-    if euler and not args.skip_sedov and "sedov_amr_euler" not in failed:
-        print("4. Sedov Euler-AMR (reported, not gated)")
+    if euler and not skip_sedov and "sedov_amr_euler" not in failed:
+        lines.append("4. Sedov Euler-AMR (reported, not gated)")
         sedov([("sedov_amr_euler", False)])
 
-    print(f"6. Thin slab: |v_z| at most {SLAB_BOUND:.0e} of the largest speed, the z layers of "
-          f"every x-y column within {SLAB_BOUND:.0e} in density")
+    lines.append(f"6. Thin slab: |v_z| at most {SLAB_BOUND:.0e} of the largest speed, the z "
+                 f"layers of every x-y column within {SLAB_BOUND:.0e} in density")
     for n in names:
         # The uniform 500 x 4 x 4 too: the scheme's own spread at
         # Woodward-Colella-AMR's finest cells, without AMR.
@@ -443,22 +433,49 @@ def main():
               vz <= SLAB_BOUND and spread <= SLAB_BOUND, gated=n in GATED_SLAB)
 
     limited = [n for n in names if n not in failed and r[n]["limited"]]
-    print("Entropy limiter: cell-stages with the velocity reconstruction set to first order "
-          "(decisions.md, \"Second-order extension\")")
+    lines.append("Entropy limiter: cell-stages with the velocity reconstruction set to first "
+                 "order (decisions.md, \"Second-order extension\")")
     for n in limited:
         check(f"{n}: {r[n]['limited']}", True, gated=False)
     if not limited:
         check("none in any run", True, gated=False)
     redone = [n for n in names if n not in failed and r[n]["redone"]]
-    print("Second-order steps redone at first order (decisions.md, \"Numerical failure "
-          "policy\": a safety net, no run should need it)")
+    lines.append("Second-order steps redone at first order (decisions.md, \"Numerical "
+                 "failure policy\": a safety net, no run should need it)")
     for n in redone:
         check(f"{n}: {r[n]['redone']}", False, gated=False)
     if not redone:
         check("none in any run", True, gated=False)
+    return ok, lines
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--work", type=pathlib.Path, default=None,
+                        help="keep the decks, logs and dumps here")
+    parser.add_argument("--reuse", action="store_true",
+                        help="with --work: read a run whose deck is unchanged there")
+    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--threads", type=int, default=1, help="OMP_NUM_THREADS of each run")
+    parser.add_argument("--modes", default="lagrange,euler",
+                        help="comma-separated: lagrange, euler (each mode's runs and checks)")
+    parser.add_argument("--skip-sedov", action="store_true")
+    parser.add_argument("--hydro-run", type=pathlib.Path,
+                        default=REPO / "build" / "src" / "app" / "hydro_run")
+    args = parser.parse_args()
+    modes = args.modes.split(",")
+    if not modes or not set(modes) <= set(MODES):
+        parser.error(f"--modes: expected a list of {', '.join(MODES)}")
+    names = selected(modes, args.skip_sedov)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = (args.work or pathlib.Path(tmp)).resolve()
+        work.mkdir(parents=True, exist_ok=True)
+        r = run_all(args.hydro_run, names, work, args.jobs, args.threads, args.reuse)
+    ok, lines = checks(r, names, modes, args.skip_sedov)
+    print("\n".join(lines))
     print("Runtimes (OMP_NUM_THREADS={}, jobs={}): ".format(args.threads, args.jobs) +
           ", ".join(f"{n} {r[n]['time']:.0f} s" for n in names
-                    if n not in failed and r[n].get("time") is not None))
+                    if "error" not in r[n] and r[n].get("time") is not None))
     print(f"gate (items 1-4 and 6, {' and '.join(modes)}):", "PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 

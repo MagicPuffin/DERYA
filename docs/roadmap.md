@@ -29,7 +29,7 @@ process. Single-material remap is in, as part of AMR (v0.4; Task 31,
 | v0.2 | + second-order (MUSCL/SP-V, paper Sec. 2.3) | Sod/Noh/Saltzman at 3 resolutions, second-order errors below first-order ones, rates documented; order ~2 on one smooth problem |
 | v0.3 | + Sedov, Kidder, Guderley, LeBlanc (cylindrical, thin slab) | all pass, convergence documented; "pass" per problem below (proposed in Task 16, not yet agreed). **Met** (Task 25) |
 | v0.3.5 | Performance on one machine: serial hot spots, OpenMP threads (no MPI, no p4est) | dumps bit-identical to Task 26's reference at 1, 2, 4 threads; speedup measured; Sedov 120 order 2 in ~15 min wall (below, agreed 2026-12-14). **Met** (Task 30); Sedov 120 19.5 min, the target missed, reason below |
-| v0.4 | + p4est, single-material remap, Lagrange-AMR, Euler-AMR, thin-slab; MPI through p4est/libsc | Sod-AMR and Woodward-Colella-AMR parity with the paper, cylindrical Sedov-AMR, MPI runs bit-identical to one rank (below; proposed in Task 31, agreed by Luca 2026-12-20). Triple point left the gate (multi-material, Task 31) |
+| v0.4 | + p4est, single-material remap, Lagrange-AMR, Euler-AMR, thin-slab; MPI through p4est/libsc | Sod-AMR and Woodward-Colella-AMR parity with the paper, cylindrical Sedov-AMR, MPI runs bit-identical to one rank (below; proposed in Task 31, agreed by Luca 2026-12-20). Triple point left the gate (multi-material, Task 31). **Met** (Task 41); item 6 gated on Sod-AMR only (Luca, Tasks 40b, 40c) |
 | v0.5 | + genuinely 3D problems, cylindrical geometry; the paper's spherical Sedov on an eighth sphere (Sec. 6.4) | DoD item 2 |
 | v1.0 | + science demo, restart, report generation | DoD fully met |
 
@@ -203,6 +203,20 @@ runs it on the final build (`backlog.md`, Tasks 40b, 40c and 42). After
 the acceptance, *Task 43* takes up SP-V's velocity factor again, for
 accuracy at a speed maximum (the hoop strain it drops there), starting
 from the split.
+
+**Met** (Task 41, on the final build, Task 40c's source; `NOTES.md`,
+"Task 41"; `vv_catalog.md`, "v0.4 acceptance"): items 1-4 and 6 pass in
+both modes (`amr_gate.py`), every gate dump bit-identical to Task 40b's
+kept ones; item 5 holds (ctest's producer tests; the v0.2/v0.3 tables of
+`make_report.py --expensive --fresh` equal, every number, its
+convergence dumps bit-identical to Task 39c's; Task 26's hashes from the
+hand-rolled mesh); item 7 holds: every dump bit-identical at 1, 2 and 4
+threads, from the build without OpenMP and on 1, 2 and 4 ranks, the
+benchmark's forest decks and the AMR gate's runs (Sedov-AMR cut to t =
+0.1, Luca 2026-12-28, and in full once, at 4 threads). Sedov-AMR runs in
+26.0 min at 4 threads against the uniform 120's 19.5. Item 6 stays
+reported on Sedov and Woodward-Colella (Luca's decisions above), until
+Tasks 42 and 43.
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).

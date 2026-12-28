@@ -1651,11 +1651,11 @@ Tasks:
   Eq. 7 stays; item 6 on Sedov reported, not gated (in `amr_gate.py`,
   Luca 2026-12-27); the split kept as a non-default limiter value until
   Task 43 (Luca, 2026-12-27)
-- **Task 41 — v0.4 acceptance**: the gate as agreed; the thin-slab
-  check (v_z and the z layers at round-off) on the AMR runs (gated on
-  Sod-AMR in both modes; on Sedov and Woodward-Colella reported, Luca's
-  decisions in Tasks 40b and 40c; the gate passes on Task 40b's kept
-  dumps, to be confirmed on the final build); the report
+- **Task 41 — v0.4 acceptance** — ✅ DONE, gate met (below): the gate as
+  agreed; the thin-slab check (v_z and the z layers at round-off) on the
+  AMR runs (gated on Sod-AMR in both modes; on Sedov and Woodward-Colella
+  reported, Luca's decisions in Tasks 40b and 40c; the gate passes on
+  Task 40b's kept dumps, confirmed on the final build); the report
   (`make_report.py`) extended with the v0.4 tables and figures
 - **Task 42 — Robust FCR coefficients (after the v0.4 acceptance; Luca,
   2026-12-27)**: our FCR coefficients (paper Eqs. 15-18, ours where the
@@ -2686,3 +2686,46 @@ stays a non-default limiter value, as measured. Left for Luca:
 
 Not in this task: the remap's FCR and Woodward-Colella Lagrange's bound
 (Task 40b, decisions 2 and 3), still Luca's.
+
+## Task 41 — v0.4 acceptance — ✅ DONE (gate met)
+Files: `scripts/make_report.py`, `scripts/plot_amr.py` (new),
+`docs/figures/` (`profiles_sod_amr.png`, `profiles_woodward_colella_amr.png`,
+`sedov_amr.png` new; seven redrawn),
+`docs/{roadmap,vv_catalog,NOTES,backlog}.md`, `README.md`. Also changed,
+flagged: `scripts/amr_gate.py`, its `main` split into `selected`,
+`run_all` and `checks` so `make_report.py` runs the gate's runs in its own
+pool and prints its checks; its output on Task 40b's kept dumps is the
+same bytes before and after. No source change: the final build is Task
+40c's source. Numbers in `NOTES.md`, "Task 41".
+- [x] The gate on the final build, items 1-4 and 6, both modes
+      (`amr_gate.py`): **PASS**. Its 18 dumps have the SHA-256 of Task
+      40b's kept gate dumps, its output is theirs but for the runtimes, and
+      no step is redone at first order. The thin slab (item 6) gated on
+      Sod-AMR in both modes, where it holds (at most 4.1e-14 and 7.7e-13);
+      on Sedov and Woodward-Colella reported (Luca's decisions in Tasks
+      40b and 40c), as are the 500 x 4 x 4 reference's own 1.0e-11
+- [x] Item 5, the switch to the forest: ctest's "producers" tests pass;
+      `make_report.py --expensive --fresh` gives `vv_catalog.md`'s tables,
+      every number (66), gates PASS, its 86 convergence dumps bit-identical
+      to Task 39c's; the hand-rolled mesh still gives Task 26's hashes
+      (`benchmark.py`, 8 of 8)
+- [x] Item 7, threads and ranks: every dump bit-identical at 1, 2 and 4
+      threads, from `build-serial/` and on 1, 2 and 4 ranks. The
+      benchmark's 7 forest decks against their hashes (`benchmark.py`);
+      the AMR gate's runs against its one-thread dumps, dump and log lines
+      (AMR summary, entropy limiter, redone steps): the 14 Sod and
+      Woodward-Colella runs in full, Sedov-AMR in both modes cut to t =
+      0.1 (Luca, 2026-12-28: identity checks run short), 16 of 16 in each
+      configuration. Sedov-AMR in full at 4 threads: identical, in 26.0
+      min against the uniform 120's 19.5 (1.33x, one run, no other job)
+- [x] The report: `make_report.py --expensive` runs the AMR gate's runs in
+      its pool too (OUT/dumps/amr) and writes the Lagrange-AMR, Euler-AMR
+      and thin-slab tables, every check of the gate, and three figures
+      (`plot_amr.py`): Sod-AMR and Woodward-Colella-AMR (density and each
+      column's level, both modes, against the uniform runs; paper Figs.
+      21-22, 25-26) and Sedov-AMR (final meshes, density against radius,
+      cells over time; Figs. 28-29), in `vv_catalog.md`, "v0.4
+      acceptance". `--expensive` now costs ~3 h on 2 cores, ~10.5 h of
+      CPU, the three Sedov-AMR runs started first
+- [x] ctest: 207 of 207 in `build/` and in `build-serial/`, 212 of 212 in
+      `build-mpi/`
