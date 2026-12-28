@@ -1398,8 +1398,9 @@ TEST_CASE("run: the entropy limiter gets Woodward-Colella through in Euler mode"
   // the two blast waves the second-order stage drained the last cold cell
   // between them (cell 85) to a negative internal energy at step 409, and
   // Task 39 redid that step at first order. The entropy limiter sets that
-  // cell's velocity reconstruction to first order in both stages of steps
-  // 405-410 (12 cell-stages), and the run reaches t_end with no step redone,
+  // cell's velocity reconstruction to first order in steps 405-410 (11
+  // cell-stages: both stages of each but step 405's first, since Task 42's
+  // FCR; 12 before), and the run reaches t_end with no step redone,
   // conserving mass and total energy (walls at both ends).
   json j = read_deck_json("amr/woodward_colella_125");
   j["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
@@ -1409,8 +1410,8 @@ TEST_CASE("run: the entropy limiter gets Woodward-Colella through in Euler mode"
   const auto r = hydro::app::run(d, log);
   CHECK(r.t == 0.038);
   CHECK(r.first_order_steps == 0);
-  CHECK(r.entropy_limited == 12);
-  CHECK_THAT(log.str(), ContainsSubstring(", 12 cell-stages with the velocity reconstruction set "
+  CHECK(r.entropy_limited == 11);
+  CHECK_THAT(log.str(), ContainsSubstring(", 11 cell-stages with the velocity reconstruction set "
                                           "to first order by the entropy limiter\n"));
   CHECK_THAT(log.str(), !ContainsSubstring("redone at first order"));
   const HydroState start = hydro::app::initial_state(d);
@@ -1748,14 +1749,14 @@ TEST_CASE("hydro_run: the same dump at 1, 2 and 4 threads", "[app][integration]"
   }
   SECTION("Woodward-Colella in Euler mode, the entropy limiter firing") {
     // Task 39b: the limiter's per-cell rates and flags, its count (an
-    // integer reduction) and the solves it redoes, in all 12 of its stages
-    // by t = 0.026.
+    // integer reduction) and the solves it redoes, in all 11 of its stages
+    // by t = 0.026 (12 before Task 42's FCR).
     json deck = read_deck_json("amr/woodward_colella_125");
     deck["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
     deck["time"]["t_end"] = 0.026;
     deck["output"] = {{"log_every", 0}};
     std::ostringstream log;
-    CHECK(hydro::app::run(parse_deck(deck.dump()), log).entropy_limited == 12);
+    CHECK(hydro::app::run(parse_deck(deck.dump()), log).entropy_limited == 11);
     check_same(run_threads("wc_euler", deck));
   }
   SECTION("a failing run names the same cell") {
@@ -2854,8 +2855,9 @@ TEST_CASE("hydro_run: Sod in Euler mode against the Lagrangian run (paper Fig. 1
   // nothing crosses the outflow ends, at rest by t = 0.2. The paper's
   // ordering (Fig. 19): first-order remap far more diffusive, second-order
   // close to but above the Lagrangian run. Measured: L1 6.85e-3 (Lagrange,
-  // 212 steps), 1.546e-2 (remap order 1, 101 steps), 7.26e-3 (order 2, 108
-  // steps); the 200 x 4 x 4 runs are in vv_catalog.md, "Sod in Euler mode".
+  // 212 steps), 1.546e-2 (remap order 1, 101 steps), 7.25e-3 (order 2, 108
+  // steps; 7.26e-3 before Task 42's FCR); the 200 x 4 x 4 runs are in
+  // vv_catalog.md, "Sod in Euler mode".
   std::ostringstream log;
   json deck = read_deck_json("sod");
   deck["scheme"] = {{"order", 2}};
@@ -3121,6 +3123,47 @@ TEST_CASE("hydro_run: a uniform Sedov slab stays planar with SP-V's split (gate 
   CHECK(spread <= 1e-11);
 }
 
+TEST_CASE("hydro_run: a uniform Woodward-Colella slab stays 1D in Euler mode (gate item 6)",
+          "[app][integration]") {
+  // Task 42: decks/amr/woodward_colella_125.json on 125 x 2 x 2 cubes (y and
+  // z 0.016), no AMR, in Euler mode with the second-order remap, to t =
+  // 0.01. As the rarefaction reaches the left wall, the wall cells are hot,
+  // near rest and the maximum of rho eps over their stencil; their momentum
+  // correction heats them by the kinetic energy the projection loses (H,
+  // Eq. 17). With Eq. 18's upper bound on E + H their FCR coefficient was
+  // their column's round-off over H's weak slope, and each remap fed it
+  // back: 1e-11 crossed at step 65, the layers 4.5e-7 apart in density and
+  // |v_y|, |v_z| 4.0e-9 of the largest speed at t = 0.01. With the FCR's
+  // two coefficients (remap::remap, decisions.md "FCR") item 6's bounds
+  // hold: |v_y|, |v_z| at most 1e-11 of the largest speed, the densities of
+  // each x column (all its layers) within 1e-11. Measured: 3.9e-16 and
+  // 5.4e-15.
+  json deck = read_deck_json("amr/woodward_colella_125");
+  deck["mesh"]["cells"] = {125, 2, 2};
+  deck["mesh"]["max"] = {1.0, 0.016, 0.016};
+  for (json& r : deck["initial"]["regions"]) {
+    r["max"][1] = 0.016;
+    r["max"][2] = 0.016;
+  }
+  deck["time"]["t_end"] = 0.01;
+  deck["ale"] = {{"mode", "euler"}, {"remap_order", 2}};
+  deck["output"] = {{"log_every", 0}};
+  std::ostringstream log;
+  const auto r = hydro::app::run(parse_deck(deck.dump()), log);
+  const HydroState& s = r.state;
+  REQUIRE(r.t == 0.01);
+  double speed = 0.0;
+  for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+    speed = std::max(speed, std::hypot(s.vel_x[c], s.vel_y[c], s.vel_z[c]));
+  }
+  const Columns cols = slab_columns(s);
+  INFO("|v_y|, |v_z| at most " << cols.transverse / speed << " of the largest speed, columns "
+                                << cols.spread);
+  CHECK(cols.x.size() == 125);
+  CHECK(cols.transverse <= 1e-11 * speed);
+  CHECK(cols.spread <= 1e-11);
+}
+
 TEST_CASE("hydro_run: Sod with static AMR regions conserves and stays 1D", "[app][integration]") {
   // Task 37: decks/sod.json (100 x 2 x 2) at order-2 hydro with walls at
   // both ends, so mass and energy are conserved, and AMR from static regions:
@@ -3343,7 +3386,7 @@ TEST_CASE("hydro_run: the retry, the entropy limiter, threads and failures on 1,
     check_same(runs.dumps);
     check_same(runs.logs);
     CHECK_THAT(runs.logs[2],
-               ContainsSubstring(", 12 cell-stages with the velocity reconstruction"));
+               ContainsSubstring(", 11 cell-stages with the velocity reconstruction"));
   }
   SECTION("SP-V's split, AMR and pressure boundaries included") {
     // Task 40c: a ghost's two velocity factors and its direction u_c are its

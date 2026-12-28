@@ -110,11 +110,14 @@ struct RemapStats {
   // Remaps the move was split into (the ALE CFL, below).
   int substeps = 0;
   // Over all substeps: faces with a non-zero second-order correction that
-  // the FCR cut (coefficient below 1), and cells whose upper internal-energy
-  // bound already failed at first order beyond round-off (left unbounded,
-  // see remap).
+  // the FCR cut (a coefficient below 1); cells whose mass, momentum and
+  // kinetic-energy corrections Eq. 18's lower bound cut (the kinetic energy
+  // the momentum projection loses breaking it alone, see remap); and cells
+  // that their neighbors' lesser coefficients still put below that bound,
+  // whose coefficient was zeroed.
   long limited_faces = 0;
-  long unbounded_cells = 0;
+  long energy_limited_cells = 0;
+  long zeroed_cells = 0;
 };
 
 // Remaps s from its mesh's node positions onto `to` (same nodes), at first or
@@ -136,15 +139,19 @@ struct RemapStats {
 //     the surrogate prism (Sec. 3.3): the tetrahedron (p, p+, p*_f, x_c')
 //     cut parallel to the triangle so that the part next to the triangle has
 //     volume |V|.
-//   - Flux correction (Sec. 3.6-3.7): each face's second-order correction
-//     is scaled by a coefficient in [0, 1], the lesser of its two cells'.
-//     A cell's keeps its density within the range of the old densities
-//     over C(P(c)) whatever its neighbors' coefficients are, and its
-//     corrected internal energy per unit volume within the range of the
-//     old ones (Eq. 18's quadratic); a cell that the mixed coefficients
-//     still put out of the energy range gets 0, until none does. A bound
-//     that fails at first order already (only the upper energy bound can:
-//     the correction adds the kinetic energy lost) is not applied.
+//   - Flux correction (Sec. 3.6-3.7): each face's second-order corrections
+//     are scaled by two coefficients in [0, 1], each the lesser of its two
+//     cells' (decisions.md, "FCR"). theta, on the mass, momentum and
+//     kinetic energy, keeps a cell's density within the range of the old
+//     densities over C(P(c)) whatever its neighbors' coefficients are, and
+//     its corrected internal energy E + H at first-order E (H the kinetic
+//     energy the momentum projection loses, Eq. 17) at least the old
+//     values' minimum per unit volume (Eq. 18's quadratic); a cell that the
+//     mixed coefficients still put below it gets 0, until none does. phi,
+//     on the internal energy E, keeps E at most the old values' maximum
+//     (first order always does; E + H need not) and E + H at least their
+//     minimum, whatever the neighbors' coefficients are. Each bound holds
+//     at first order.
 //   - The ALE CFL (Sec. 3.5): a triangle's surrogate prism exists when |V|
 //     is below its tetrahedron's volume, which also keeps every cell's
 //     first-order update convex. Where one is not, the move is split into

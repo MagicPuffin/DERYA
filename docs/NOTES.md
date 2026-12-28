@@ -1787,3 +1787,145 @@ lattice, checked to tile the box (to 1e-9 in area). The Lagrangian cells
 have moved, so the map draws the Voronoi cells of their centroids
 (mirrored across the walls), an approximation of the mesh, said in the
 panel's title.
+
+## Task 42 — robust FCR coefficients (2026-12-28)
+
+**The mechanism, on the uniform 250 x 2 x 2 Euler slab** (Task 40b's: the
+Woodward-Colella deck, cubic cells, no AMR; 19 s). A scratch build with
+switchable variants of the FCR, a per-step trace of item 6's quantities
+(each column's z layers, as `amr_gate.py`'s `thin_slab`) and a per-remap
+report of the columns whose cells got different coefficients, with the
+bound that set each. The baseline (Tasks 36-41's FCR) reproduces Task
+40b: the layers peak 3.6e-5 apart at step 121 next to the left wall, end
+1.7e-7 apart (|v_z| 1.3e-9 of max |V|); 11280 faces limited, 292 cells
+without an upper bound. Every coefficient that differs across a column is
+set by Eq. 18's bounds on the corrected internal energy E + H (E the
+internal energy remapped, H = K - |P|^2 / 2m the kinetic energy the
+momentum projection loses), mostly the upper one, never the density's.
+
+Why: the bound's margin carries E's round-off (eps e: the column's cells
+differ by it), but H moves it on the kinetic scale (v . dP). A cell near
+rest in hot gas whose correction moves H binds at d = margin / slope with
+a slope of order v dP, so d moves by eps e / (v dP), and d scales the
+face's momentum correction dP: the momentum moves by eps e / v, a relative
+eps e / 2K. The hydro step turns a velocity spread back into a pressure
+spread with a factor of about gamma M, so each step multiplies the spread
+by about e / K x M ~ 1 / M. That is Task 40b's wall cell: the rarefaction
+reaches the left wall, the wall cell is a pure donor at the maximum of rho
+eps, near rest, and the minimum of the kinetic energy with its images, so
+Barth-Jespersen keeps E's and K's reconstructions flat there but not the
+momentum's (its image's is reversed): the momentum correction leaves
+without its kinetic energy and heats the cell through H, against the upper
+bound with a margin of round-off.
+
+The variants, each on the slab (layers' spread at worst over the run and
+at the end; faces limited; E + H below its stencil's minimum, at worst,
+relative):
+
+| variant | at worst | at the end | faces | below the minimum |
+|---|---|---|---|---|
+| baseline | 3.6e-5 | 1.7e-7 | 11280 | 0 |
+| 1: the upper bound on E alone | 2.9e-10 | 1.6e-12 | 4109 | 0 |
+| 2: both bounds on E alone, and e >= 0 | 3.7e-14 | 1.6e-14 | 0 | 2.5e-3 |
+| 3: two coefficients, no fallback | 3.7e-14 | 3.5e-14 | 3352 | 1.4e-3 |
+| 4: two coefficients and the fallback (adopted) | 4.1e-12 | 3.9e-13 | 3495 | 1.9e-12 |
+
+(Faces with a correction and a coefficient below 1, as the scratch build
+counted them; the source's summary line counts 2770 for variant 4, leaving
+out a face cut only in quantities it does not correct.)
+
+1. Bounding E above, not E + H (Eq. 16's form, which first order always
+   meets), removes the wall's feedback and every "unbounded" cell, but
+   one-step jumps remain (2.3e-13 to 9.7e-12 at step 567, 1.5e-12 to
+   2.9e-10 at step 596, x = 0.80), through Eq. 18's lower bound: at one
+   such cell K/E = 4.6e-7, E's margin 7.7e-12 of the bound and its
+   correction -7.7e-12 (Barth-Jespersen's extrapolation lands on the
+   minimum), H_L 1.5e-11 and H's slope -1.7e-11, so d = 0.9596 with the
+   column's four cells 8e-5 apart.
+2. Both bounds on E alone limit nothing on this run (Barth-Jespersen keeps
+   rho and rho eps within their bounds; all the baseline's limiting came
+   through H), and the slab stays at round-off, but E + H falls up to
+   2.5e-3 below its stencil's minimum where K ~ E.
+3. Two coefficients: theta (mass, momentum, kinetic energy) from the
+   density, phi (E) with E at most the maximum and E + H at least the
+   minimum given theta's H, Zalesak in/out. Round-off throughout; phi
+   differs across columns (62 remaps) but moves E by round-off. Eq. 18's
+   lower bound is missed where H alone breaks it (284 cell-remaps, whole
+   columns, K/E 0.02 to 1.1), by up to 1.4e-3.
+4. 3 with Eq. 18's lower bound on theta's corrections, E at first order.
+   Eq. 18 holds (1.9e-12 below, the band), the slab within 4.1e-12 at
+   every step (|v_z| at most 5.8e-15 of max |V|), the safety loop never
+   fires. The fallback binds mostly where K/E ~ 1, well conditioned; once
+   at K/E = 6e-5 (x = 0.85, step 1127, d = 0.99167, the column's cells
+   1e-7 apart in d), a single step, no feedback.
+
+Variant 4 was agreed by Luca as the first candidate, with the task's
+go/no-go (`backlog.md`, Task 42), before any gate run; the source's FCR
+reproduces the scratch variant's dump bit for bit.
+
+**Tests.** `test_remap.cpp`: a wall cell's case (a 1D state on 8 x 2 x 2
+cubes, hot and near rest at the wall x = 0, moving away; the mesh as a
+Lagrangian step leaves it, remapped back), one wall cell's internal energy
+raised by 1e-15 relative: the columns' v_x 1.8e-8 of the largest apart
+with the old FCR, 1.5e-16 with the new. The conservation test's bounds now
+reach as far as the move's substeps do (one C(P(c)) per substep: the wavy
+moves take 2, and a cold variant, K > E, which the new FCR needs, meets
+its bounds only that far; the old check held on the others by chance),
+and check E's upper bound at rest, where H = 0. `test_driver.cpp`: the
+uniform Woodward-Colella slab on 125 x 2 x 2 cubes in Euler mode to t =
+0.01: red before (|v_y|, |v_z| 4.0e-9 of the largest speed, columns
+4.5e-7 apart; 1e-11 crossed at step 65), green after (3.9e-16, 5.4e-15).
+The 125 x 1 x 1 Euler run's entropy limiter fires in 11 cell-stages
+instead of 12 (steps 405-410, step 405's first stage no longer), and no
+step is redone: three tests pinned 12 (its own, the threads' and the
+ranks'), now 11.
+
+**The gate** (`amr_gate.py`, both modes, the task's build; 3 jobs at one
+thread each, on a loaded machine; Task 41's printout regenerated from its
+kept dumps, `--reuse`): **passes**, and the go/no-go holds.
+
+| | Task 41 | Task 42 |
+|---|---|---|
+| Sod-AMR, Woodward-Colella-AMR, Sedov-AMR (Lagrange) | 3.6506e-3, 8.5978e-3, 1.8454e-2 | the same |
+| Sod Euler-AMR / uniform 200 x 4 x 4 Euler | 4.0470e-3 / 3.7103e-3, 1.091x | 4.0383e-3 / 3.7021e-3, 1.091x |
+| Woodward-Colella Euler-AMR / uniform 125 Euler | 9.9380e-2 / 2.5172e-1, 0.395x | 9.7110e-2 / 2.4400e-1, 0.398x |
+| Sedov Euler-AMR (reported) | 1.0864e-1, symmetry 3.46e-6 | 1.0872e-1, symmetry 2.43e-12 |
+| item 6, Woodward-Colella Euler-AMR (Ao2 / Adiff) | 3.5e-8, 8.2e-6 / 4.9e-9, 3.8e-7 | 4.2e-14, 2.4e-12 / 5.1e-14, 2.3e-12 |
+| item 6, Woodward-Colella-AMR (Ao2 / Adiff) | 3.1e-14, 1.7e-11 / 1.6e-14, 1.4e-11 | 1.7e-14, 8.5e-12 / 1.5e-14, 1.1e-11 |
+| item 6, Sedov Euler-AMR | 1.2e-7, 3.2e-5 | 2.7e-9, 1.8e-12 |
+
+Every gated Lagrange L1 holds to its printed digits (their preprocessing
+remaps run the FCR too: the dumps differ by round-off), and the Euler ones
+drop, comparators included; each ratio holds its bound. Items 1-4 pass in
+both modes, no step redone, every cell-count bound held (at most 925 and
+1658 cells in Euler mode, as before). Item 6 holds on Woodward-Colella
+Euler-AMR, so it is gated there again (`GATED_SLAB`, as the backlog's
+Task 42 set). Woodward-Colella-AMR Ao2 comes within the bound in Lagrange
+mode, Adiff not quite, as the scheme's own 1.0e-11 at the spike: reported,
+per Luca's decision 3 of Task 40b. Sedov Euler-AMR's layers come to
+round-off in density, but |v_z| stays at 2.7e-9 (SP-V's mechanism; Sedov
+stays reported). The FCR summary in Euler mode: faces limited 2193 (Sod
+Euler-AMR, 3964 before), 8205 (Woodward-Colella Euler-AMR, 50388), 2583
+(Sedov Euler-AMR, 27934); cells whose mass and momentum Eq. 18's fallback
+limited 16-1095 per run; **no cell zeroed in any run**. Entropy limiter:
+Woodward-Colella Euler-AMR 192 cell-stages on each run (208 and 176), the
+uniform 125 Euler 11 (12). The uniform Sod 200 x 4 x 4 Euler run's
+columns end 1.8e-14 apart (1.3e-13).
+
+**Other checks.** ctest: 209/209 (`build/`), 209/209 (`build-serial/`),
+214/214 (`build-mpi/`, the ranks' tests included). `benchmark.py
+--repeat 1 --threads 1`: every structured (8) and forest (7) dump equal to
+its reference hash; none of those decks remaps. Threads and ranks: the
+gate's 12 Sod and Woodward-Colella runs that remap, in full, and Sedov-AMR
+in both modes cut to t = 0.1 (752 steps, 717 in Euler mode, whose 16
+fallback cells all come before 0.1), by a scratch script on
+`amr_gate.RUNS`: dump SHA-256 and summary lines at 2 and 4 threads, from
+`build-serial/` and on 1, 2 and 4 ranks, 14 of 14 identical to `build/`
+at one thread in each configuration, whose full runs give the gate's
+dumps (78 min, the one-thread configurations three at a time, then 2
+threads beside 2 ranks, then 4 threads and 4 ranks alone). Redrawn from the gate's
+dumps: `profiles_sod_amr.png`, `profiles_woodward_colella_amr.png`,
+`sedov_amr.png`, and `profiles_sod_euler.png` (its own run); their
+captions' numbers hold (the contact over 6 cells in Euler mode, 1 in
+Lagrange; Euler-AMR's Sedov peak 4.65) but for Woodward-Colella's 11.3x
+(11.6x).

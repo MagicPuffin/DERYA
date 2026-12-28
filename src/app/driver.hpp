@@ -68,11 +68,13 @@ struct RunResult {
   // kept (cell-stages; a step redone at first order adds none).
   long entropy_limited = 0;
   // Euler mode, summed over the run (remap::RemapStats): remaps done,
-  // substeps included; faces whose second-order correction the FCR cut; and
-  // cells left without their upper internal-energy bound.
+  // substeps included; faces whose second-order correction the FCR cut;
+  // cells whose mass and momentum corrections the corrected internal
+  // energy's lower bound cut; and cells whose coefficient was zeroed.
   long remap_substeps = 0;
   long remap_limited_faces = 0;
-  long remap_unbounded_cells = 0;
+  long remap_energy_limited_cells = 0;
+  long remap_zeroed_cells = 0;
   // AMR (io::Amr), summed over the run (amr::RegridStats): regrids that
   // changed the mesh, cells refined, families coarsened, coarsenings refused
   // (tangled), regrids held off non-star cells (amr::RegridStats::held),

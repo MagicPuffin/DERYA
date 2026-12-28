@@ -528,7 +528,8 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
                                                      deck.ale.remap_order, remap_stencils);
         r.remap_substeps += stats.substeps;
         r.remap_limited_faces += stats.limited_faces;
-        r.remap_unbounded_cells += stats.unbounded_cells;
+        r.remap_energy_limited_cells += stats.energy_limited_cells;
+        r.remap_zeroed_cells += stats.zeroed_cells;
       }
       r.t = last ? target : r.t + dt;
       if (deck.amr && (r.steps + 1) % deck.amr->stride == 0 && r.t < deck.t_end) {
@@ -587,7 +588,9 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
   log << "done: " << r.steps << " steps, t = " << r.t << ", last dt = " << dt;
   if (euler) {
     log << ", " << r.remap_substeps << " remaps (FCR: " << r.remap_limited_faces
-        << " faces limited, " << r.remap_unbounded_cells << " cells without an upper energy bound)";
+        << " faces limited, " << r.remap_energy_limited_cells
+        << " cells' mass and momentum limited by the corrected energy, " << r.remap_zeroed_cells
+        << " zeroed)";
   }
   if (deck.amr) {
     log << ", " << r.regrids << " regrids (" << r.amr_refined << " cells refined, "

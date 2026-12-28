@@ -993,11 +993,12 @@ stop and report rather than deciding to override it.
     on Sedov and Woodward-Colella SP-V's velocity factor and the remap's
     FCR still amplify the layers' round-off, AMR or not (`NOTES.md`,
     "Task 40b"). On Sedov it stays so: Task 40c's split of the factor
-    ("Limiter: SP-V split") was not adopted. On Woodward-Colella the
-    FCR's is Task 42's, after v0.4, and in Lagrange mode the scheme
-    itself reaches item 6's bound at the spike, without AMR. So item 6 is
-    gated on Sod-AMR (both modes) and reported on the others (Luca,
-    2026-12-27; `backlog.md`, Task 40b).
+    ("Limiter: SP-V split") was not adopted. The FCR's was fixed in Task
+    42 ("Remap", *FCR*), and in Lagrange mode the scheme itself reaches
+    item 6's bound at Woodward-Colella's spike, without AMR. So item 6 is
+    gated on Sod-AMR (both modes) and on Woodward-Colella Euler-AMR (since
+    Task 42), and reported on the others (Luca, 2026-12-27; `backlog.md`,
+    Tasks 40b and 42).
     It costs 2^l in z where refined, accepted (the paper's way); p6est
     (2D refinement over columns) was not taken, since it would be a
     second mesh path to drop again in v0.5.
@@ -1169,25 +1170,61 @@ stop and report rather than deciding to override it.
   - *FCR* (Sec. 3.6-3.7). Eq. 15 scales a cell's whole correction by one
     d_c, which would not be conservative (each face's correction is
     shared by two cells); the paper takes the coefficients from [39].
-    *Our choice:* each face's correction is scaled by min(d_c, d_c+), and
-    d_c is the largest value in [0, 1] such that: its density stays within
-    the old densities' range over C(P(c)) for *any* coefficients of its
-    faces up to d_c (the incoming and outgoing corrections bounded
-    separately, as Zalesak); and its corrected internal energy per unit
-    volume (Eq. 17) within the old values' range, by Eq. 18's quadratic
-    in d with d_c on all its faces. After the faces take the lesser of
-    their two cells' coefficients, a cell whose energy is then out of its
-    range gets d_c = 0, until none is (the density bounds cannot fail
-    that way). The upper energy bound can fail at first order (the
-    kinetic energy that the momentum projection loses heats the cell);
-    there it is not applied, and the run counts such cells. Each bound is
-    widened by 1e-12 of its scale (density times volume, energy times
-    mass and volume) and checked after the loop at 1e-11: where a quantity
-    is uniform its bound holds to round-off only. Without the band, where
-    the pressure (so rho eps) is uniform across a contact, d_c followed
-    the sign of the round-off; with the check at the band's own width a
-    cell at its quadratic's root was zeroed or not by round-off, and
-    Sod's columns drifted 3e-4 apart (found on the way, both fixed).
+    *Our choice* (**changed in Task 42**, accepted by Luca 2026-12-28 as
+    the task's candidate): each face's corrections are scaled by two
+    coefficients, each the lesser of its two cells'. Write the corrected
+    internal energy (Eq. 17) as E + H: E the internal energy remapped,
+    H = K - |P|^2 / 2m the kinetic energy the momentum projection loses
+    (H >= 0 at first order, Ref. [40]).
+    - theta, on the mass, momentum and kinetic energy corrections: d_c is
+      the largest value in [0, 1] such that the density stays within the
+      old densities' range over C(P(c)) for *any* coefficients of its
+      faces up to d_c (the incoming and outgoing corrections bounded
+      separately, as Zalesak), and Eq. 18's lower bound holds with E at
+      first order: E_L + H(d) at least the old minimum of rho eps times
+      the volume, d_c on all its faces (Eq. 18's quadratic without the
+      internal energy's correction). That second bound binds only where H
+      alone breaks Eq. 18, which phi cannot mend. A cell that its
+      neighbors' lesser coefficients still put below it gets d_c = 0,
+      until none does (a safety net: the bound was set with d_c on all
+      the faces, and H is not monotone in them).
+    - phi, on the internal energy's correction: g_c is the largest value
+      in [0, 1] such that, for any coefficients of its faces up to g_c, E
+      stays at most the old maximum of rho eps times the volume, and E +
+      H, with theta's H, at least the old minimum (Eq. 18).
+    Every bound holds at first order: E_L is a convex combination of the
+    donors' rho eps, and H_L >= 0. **H is not bounded above**: it heats
+    the cell at first order too, so the upper bound applies to E (Eq.
+    16's form, the paper's "usual FCR condition"), as first order meets
+    it; the paper bounds E + H on both sides and takes [40]'s word that
+    first order bounds it, which holds below only.
+    *Why* (`NOTES.md`, "Task 42"): until Task 42 one coefficient per face
+    scaled every correction, by Eq. 18's bounds on E + H on both sides
+    (the upper one dropped where first order failed it). A bound on E + H
+    has a margin that carries E's round-off (eps e) but moves through H on
+    the kinetic scale (v . dP): in hot gas near rest a coefficient set by
+    it moved by about e / K times the round-off, and scaled the momentum
+    correction with it. At a wall cell, hot, near rest and the maximum of
+    rho eps, whose momentum correction heats it through H, the hydro step
+    fed that back with a gain of about 1 / Mach: a uniform Woodward-Colella
+    Euler slab's z layers parted to 3.6e-5. Each coefficient now compares
+    a margin with a slope of its own scale (densities for d's density
+    bound, internal energies for g), so it moves its corrections by the
+    round-off its inputs move by; only theta's fallback compares an
+    internal-energy margin with H's slope, where H alone breaks Eq. 18
+    (mostly where K ~ E). The same slab stays within 4.1e-12. On the v0.4
+    gate every Lagrange L1 holds to its printed digits, every Euler one
+    drops a little, Woodward-Colella Euler-AMR's z layers end 2.4e-12
+    apart (8.2e-6 before), and the safety net zeroes no cell in any run
+    (`vv_catalog.md`, "Euler-AMR against the v0.4 gate").
+    Each bound is widened by 1e-12 of its scale (density times volume,
+    internal energy times volume, times the mass in Eq. 18's quadratic)
+    and the safety net checks at 1e-11: where a quantity is uniform its
+    bound holds to round-off only. Without the band, where the pressure
+    (so rho eps) is uniform across a contact, d_c followed the sign of the
+    round-off; with the check at the band's own width a cell at its
+    quadratic's root was zeroed or not by round-off, and Sod's columns
+    drifted 3e-4 apart (Task 36, both fixed).
   - *Linear fields.* The surrogate prism has the swept region's volume
     but not its centroid (they differ by O(delta) for a displacement
     delta), so Eq. 11 is not exact for a linear field. The second-order

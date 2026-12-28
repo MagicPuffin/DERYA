@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -141,8 +142,8 @@ HydroState jump_state(Mesh m) {
 }
 
 // A state oscillating on the scale of the cells (local extrema everywhere),
-// so that the second-order corrections need the FCR.
-HydroState wavy_state(Mesh m) {
+// its velocities times speed and its internal energies times heat.
+HydroState wavy_state(Mesh m, double speed = 1.0, double heat = 1.0) {
   const CellGeometry g = cell_geometry(m);
   const auto n = static_cast<std::size_t>(m.num_cells());
   std::vector<double> rho(n), eps(n);
@@ -152,6 +153,8 @@ HydroState wavy_state(Mesh m) {
     rho[c] = 1.0 + 0.6 * std::sin(13.0 * x[0] + 7.0 * x[1] + 29.0 * x[2]);
     eps[c] = 2.0 + 1.5 * std::cos(11.0 * x[0] - 9.0 * x[1] + 17.0 * x[2]);
     u[c] = {0.8 * std::sin(17.0 * x[1] + 5.0 * x[2]), 0.5 * std::cos(9.0 * x[0]), 0.3 * std::sin(21.0 * x[0] * x[1])};
+    eps[c] *= heat;
+    for (double& v : u[c]) v *= speed;
   }
   return state_on(std::move(m), rho, u, eps);
 }
@@ -462,12 +465,15 @@ TEST_CASE("remap: a uniform state is unchanged by a remap", "[remap]") {
 TEST_CASE("remap: mass, momentum and total energy are conserved", "[remap]") {
   // A jump in a closed box; and a state oscillating on the cell scale, moved
   // further, with outflow sides (their nodes stay put, so nothing leaves):
-  // without the walls' ghost cells, the second order needs the FCR there.
+  // without the walls' ghost cells, the second order needs the FCR there,
+  // moving and at rest.
   const Mesh reference = three_level_mesh();
   const NodeNeighborhoods nbr = node_neighborhoods(reference);
   for (const int order : {1, 2}) {
-    for (const bool wavy : {false, true}) {
-      HydroState s = wavy ? wavy_state(distorted(reference, 3.0))
+    for (const auto& [wavy, speed, heat] :
+         {std::tuple{false, 1.0, 1.0}, {true, 1.0, 1.0}, {true, 0.0, 1.0}, {true, 1.0, 0.03}}) {
+      const bool moving = speed > 0.0;
+      HydroState s = wavy ? wavy_state(distorted(reference, 3.0), speed, heat)
                           : jump_state(distorted(reference, 1.0));
       const BoundarySet bcs = wavy ? BoundarySet{kOut, kOut, kOut, kOut, kOut, kOut} : kClosedBox;
       // The old values the FCR bounds come from.
@@ -480,23 +486,39 @@ TEST_CASE("remap: mass, momentum and total energy are conserved", "[remap]") {
       const Totals before = totals(s);
       const RemapStats stats = remap(s, positions(reference), bcs, order, nbr);
       const Totals after = totals(s);
-      INFO("order " << order << (wavy ? ", wavy" : ", jump"));
+      INFO("order " << order << (wavy ? ", wavy" : ", jump") << (moving ? "" : " at rest")
+                    << (heat < 1.0 ? ", cold" : ""));
       CHECK_THAT(after.mass, WithinRel(before.mass, 1e-14));
       for (int d = 0; d < 3; ++d) {
         CHECK_THAT(after.momentum[d], WithinAbs(before.momentum[d], 1e-14 * before.mass));
       }
       CHECK_THAT(after.energy, WithinRel(before.energy, 1e-14));
       if (order != 2) continue;
-      if (wavy) CHECK(stats.limited_faces > 0);
-      // The FCR bounds: density and internal energy per unit volume within
-      // the old values' range over C(P(c)) (the upper energy bound where it
-      // held at first order), to the round-off the FCR allows (1e-12 of
-      // each bound in the coefficients, 1e-11 in its check).
+      // Cold, the kinetic energy the momentum projection loses (H, Eq. 17)
+      // breaks Eq. 18's lower bound by itself in places: the FCR cuts the
+      // mass and momentum corrections there.
+      if (heat < 1.0) {
+        CHECK(stats.limited_faces > 0);
+        CHECK(stats.energy_limited_cells > 0);
+      }
+      CHECK(stats.zeroed_cells == 0);
+      // The FCR bounds, to the round-off it allows (1e-12 of each bound in
+      // the coefficients, 1e-11 in its check): density and the corrected
+      // internal energy per unit volume within the old values' range over
+      // C(P(c)), each substep's; so over the cells a move of that many
+      // substeps reaches from c (the wavy moves take 2). Above, the bound is
+      // on the internal energy remapped, E, not on E + H (H heats the cell
+      // at first order too): the state shows it only at rest, where H = 0.
       const auto v = volumes(s.mesh);
-      Index unbounded = 0;
       for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+        std::vector<Index> reach = {c};
+        for (int k = 0; k < stats.substeps; ++k) {
+          std::vector<Index> next;
+          for (const Index a : reach) next.insert(next.end(), nbr[a].begin(), nbr[a].end());
+          reach = std::move(next);
+        }
         double r_lo = rho0[c], r_hi = rho0[c], e_lo = e0[c], e_hi = e0[c];
-        for (const Index n : nbr[c]) {
+        for (const Index n : reach) {
           r_lo = std::min(r_lo, rho0[n]);
           r_hi = std::max(r_hi, rho0[n]);
           e_lo = std::min(e_lo, e0[n]);
@@ -508,11 +530,66 @@ TEST_CASE("remap: mass, momentum and total energy are conserved", "[remap]") {
         CHECK(rho >= r_lo - 2e-11 * r_hi);
         CHECK(rho <= r_hi * (1.0 + 2e-11));
         CHECK(e >= e_lo - 2e-11 * e_hi);
-        unbounded += e > e_hi * (1.0 + 2e-11);
+        if (!moving) CHECK(e <= e_hi * (1.0 + 2e-11));
       }
-      CHECK(unbounded <= stats.unbounded_cells);
     }
   }
+}
+
+TEST_CASE("remap: the FCR moves a slab's columns apart by round-off only", "[remap]") {
+  // Task 42 (decisions.md, "FCR"): a 1D state on 8 x 2 x 2 cubes in a closed
+  // box, hot and near rest at the wall x = 0, moving away from it; the mesh
+  // as a Lagrangian step leaves it (the nodes moved along x), remapped back.
+  // The wall cells, pure donors, are the maximum of rho eps over their
+  // stencil and the minimum of the kinetic energy (with their images), so
+  // Barth-Jespersen keeps both reconstructions flat there, but not the
+  // momentum's: their momentum correction carries no kinetic energy and
+  // heats them by H, the kinetic energy the projection loses (Eq. 17). One
+  // wall cell's internal energy is raised by a few ulps; each column of the
+  // remapped state must stay together to round-off. With Eq. 18's upper
+  // bound on E + H, the wall cells' coefficient was their round-off margin
+  // over H's weak slope, and the next column's momentum took it.
+  const StructuredMeshSpec spec{8, 2, 2, 0.0, 1.0, 0.0, 0.25, 0.0, 0.25};
+  const Mesh reference = Forest(8, 2, 2).mesh(spec).mesh;
+  const NodeNeighborhoods nbr = node_neighborhoods(reference);
+  Mesh moved = reference;
+  for (Index p = 0; p < moved.num_nodes(); ++p) {
+    const double x = moved.node_x[p];
+    if (x > 0.0 && x < 1.0) moved.node_x[p] += 0.01 * std::sin(3.141592653589793 * x);
+  }
+  const CellGeometry g = cell_geometry(moved);
+  const auto n = static_cast<std::size_t>(moved.num_cells());
+  std::vector<double> rho(n, 1.0), eps(n);
+  std::vector<Vec3> u(n);
+  for (std::size_t c = 0; c < n; ++c) {
+    eps[c] = 2500.0 - 100.0 * g.centroid[c][0];
+    u[c] = {0.05 * g.centroid[c][0], 0.0, 0.0};
+  }
+  HydroState s = state_on(moved, rho, u, eps);
+  Index wall = 0;
+  while (g.centroid[wall][0] > 0.125) ++wall;
+  s.total_energy[wall] *= 1.0 + 1e-15;
+  remap(s, positions(reference), kClosedBox, 2, nbr);
+  // Each column's cells (one centroid x): their largest relative spread.
+  const CellGeometry g1 = cell_geometry(s.mesh);
+  double speed = 0.0;
+  for (Index c = 0; c < s.mesh.num_cells(); ++c) speed = std::max(speed, std::abs(s.vel_x[c]));
+  double density = 0.0, velocity = 0.0, energy = 0.0;
+  for (Index a = 0; a < s.mesh.num_cells(); ++a) {
+    for (Index b = 0; b < s.mesh.num_cells(); ++b) {
+      if (std::abs(g1.centroid[a][0] - g1.centroid[b][0]) > 1e-9) continue;
+      const double ra = s.mass[a] / g1.volume[a], rb = s.mass[b] / g1.volume[b];
+      density = std::max(density, std::abs(ra - rb) / ra);
+      velocity = std::max(velocity, std::abs(s.vel_x[a] - s.vel_x[b]) / speed);
+      energy = std::max(energy, std::abs(internal_energy(s, a) - internal_energy(s, b)) /
+                                    internal_energy(s, a));
+    }
+  }
+  INFO("columns apart: density " << density << ", v_x " << velocity << " of the largest, "
+                                  << "internal energy " << energy);
+  CHECK(density <= 1e-14);
+  CHECK(velocity <= 1e-14);
+  CHECK(energy <= 1e-14);
 }
 
 TEST_CASE("remap: a linear field, error O(delta) at first order and O(delta^2) at second",

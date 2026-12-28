@@ -498,9 +498,27 @@ void remap_once(lagrangian::HydroState& s, const Positions& to, const bc::Bounda
 
   std::vector<Values> result = low;
   if (order == 2) {
-    // FCR (Sec. 3.6-3.7): each cell's coefficient d_c, then each face's.
+    // FCR (Sec. 3.6-3.7), two coefficients per face (our choice,
+    // decisions.md "FCR"): theta on the mass, momentum and kinetic energy
+    // corrections, phi on the internal energy's, each the lesser of its two
+    // cells' (0 on an external face, which only a ghost has: a ghost's state
+    // is its owner's). Bounds over C(P(c)) first, and the cells' d_c for
+    // theta.
+    const auto face_coefficients = [&](std::vector<double>& cell, std::vector<double>& face) {
+      mesh::sync_ghost_cells(m, cell);
+#pragma omp parallel for schedule(static)
+      for (Index f = 0; f < faces; ++f) {
+        const Index n = m.face_neighbor[f];
+        if (m.external_face(f)) {
+          face[f] = 0.0;
+          continue;
+        }
+        face[f] = n == mesh::kNoCell ? cell[m.face_owner[f]]
+                                     : std::min(cell[m.face_owner[f]], cell[n]);
+      }
+    };
     std::vector<double> d(cells, 1.0);
-    std::vector<char> unbounded(cells, 0);
+    std::vector<char> energy_limited(cells, 0);
     std::vector<double> e_lo(cells), e_hi(cells);
 #pragma omp parallel for schedule(static)
     for (Index c = 0; c < cells; ++c) {
@@ -534,51 +552,42 @@ void remap_once(lagrangian::HydroState& s, const Positions& to, const bc::Bounda
       double dc = 1.0;
       if (in > 0.0) dc = std::min(dc, std::max(0.0, (r_hi * V - L[kMass] + r_tol) / in));
       if (out > 0.0) dc = std::min(dc, std::max(0.0, (L[kMass] - r_lo * V + r_tol) / out));
-      // Corrected internal energy (Eq. 18), the same d on all the cell's
-      // faces: m(d) (E(d) + K(d)) - |P(d)|^2 / 2 - e m(d) V, quadratic in d.
+      // The corrected internal energy (Eq. 17) is E + H, H = K - |P|^2 / 2m
+      // the kinetic energy the momentum projection loses. Eq. 18's lower
+      // bound with E at first order, the same d on all the cell's faces:
+      // m(d) (E_L + K(d)) - |P(d)|^2 / 2 - e_lo m(d) V, quadratic in d. It
+      // holds at d = 0 (H >= 0 at first order, Ref. [40]), so a0 < 0 is
+      // beyond round-off only if something else is wrong (d = 0 then); it
+      // binds only where H alone breaks the bound, which phi cannot mend.
       const Vec3 PL = {L[kMomentumX], L[kMomentumY], L[kMomentumZ]};
       const Vec3 dP = {delta[kMomentumX], delta[kMomentumY], delta[kMomentumZ]};
       const double EL = L[kInternal] + L[kKinetic];
-      const double dE = delta[kInternal] + delta[kKinetic];
       const double c0 = L[kMass] * EL - 0.5 * dot(PL, PL);
-      const double c1 = L[kMass] * dE + delta[kMass] * EL - dot(PL, dP);
-      const double c2 = delta[kMass] * dE - 0.5 * dot(dP, dP);
+      const double c1 = L[kMass] * delta[kKinetic] + delta[kMass] * EL - dot(PL, dP);
+      const double c2 = delta[kMass] * delta[kKinetic] - 0.5 * dot(dP, dP);
       const double e_tol = kBoundRoundoff * std::abs(e_hi[c]) * L[kMass] * V;
-      // Lower bound: holds at first order (Ref. [40]), so a0 < 0 is beyond
-      // round-off only if something else is wrong; d = 0 then.
       const double a0 = c0 - e_lo[c] * L[kMass] * V + e_tol;
       const double a1 = c1 - e_lo[c] * delta[kMass] * V;
-      dc = a0 < 0.0 ? 0.0 : std::min(dc, first_crossing(c2, a1, a0));
-      // Upper bound: may fail at first order (the kinetic energy the
-      // momentum projection loses heats the cell); then it is not applied.
-      const double b0 = e_hi[c] * L[kMass] * V - c0 + e_tol;
-      const double b1 = e_hi[c] * delta[kMass] * V - c1;
-      if (b0 < 0.0) {
-        unbounded[c] = 1;
-      } else {
-        dc = std::min(dc, first_crossing(-c2, b1, b0));
+      const double de = a0 < 0.0 ? 0.0 : first_crossing(c2, a1, a0);
+      if (de < dc) {
+        dc = de;
+        energy_limited[c] = 1;
       }
       d[c] = dc;
     }
 
-    // Face coefficients, the lesser of the two cells'; a cell the mixed
-    // coefficients put out of its energy bounds gets 0, until none does. A
+    // theta, and each cell's H with it. Eq. 18's bound above was set with
+    // all the cell's faces at d_c: a cell that the lesser coefficients of
+    // its neighbors put below it gets d_c = 0, until none does (a safety
+    // net; the density bounds hold for any coefficients up to d_c). A
     // ghost's bounds reach beyond this rank's cells: its coefficient is its
     // owner's, each round, and only this rank's cells are judged, over all
     // ranks.
     const mesh::Interval owned = m.owned_cells();
-    std::vector<double> coef(faces);
+    std::vector<double> theta(faces), phi(faces), heat(cells);
+    long zeroed = 0;
     for (;;) {
-      mesh::sync_ghost_cells(m, d);
-#pragma omp parallel for schedule(static)
-      for (Index f = 0; f < faces; ++f) {
-        const Index n = m.face_neighbor[f];
-        if (m.external_face(f)) {
-          coef[f] = 0.0;
-          continue;
-        }
-        coef[f] = n == mesh::kNoCell ? d[m.face_owner[f]] : std::min(d[m.face_owner[f]], d[n]);
-      }
+      face_coefficients(d, theta);
       long violations = 0;
 #pragma omp parallel for schedule(static) reduction(+ : violations)
       for (Index c = 0; c < cells; ++c) {
@@ -586,39 +595,80 @@ void remap_once(lagrangian::HydroState& s, const Positions& to, const bc::Bounda
         r = low[c];
         for (const Index f : m.cell_faces_of(c)) {
           const double sign = m.face_owner[f] == c ? 1.0 : -1.0;
-          for (int q = 0; q < kQuantities; ++q) r[q] += sign * coef[f] * flux.correction[f][q];
+          for (int q = 0; q < kQuantities; ++q) {
+            if (q != kInternal) r[q] += sign * theta[f] * flux.correction[f][q];
+          }
         }
-        if (d[c] == 0.0 || c < owned.first || c >= owned.last) continue;
         const Vec3 P = {r[kMomentumX], r[kMomentumY], r[kMomentumZ]};
-        const double e = r[kInternal] + r[kKinetic] - 0.5 * dot(P, P) / r[kMass];
-        const double V = volume[c];
-        // Wider than the bounds' own round-off band: a cell whose d is the
+        heat[c] = r[kKinetic] - 0.5 * dot(P, P) / r[kMass];
+        if (d[c] == 0.0 || c < owned.first || c >= owned.last) continue;
+        // Wider than the bound's own round-off band: a cell whose d is the
         // root of its quadratic sits on that band's edge, and must not be
         // zeroed by round-off (which differs between mirror cells).
-        const double tol = 10.0 * kBoundRoundoff * std::abs(e_hi[c]) * V;
-        const bool low_ok = e >= e_lo[c] * V - tol;
-        const bool high_ok = unbounded[c] || e <= e_hi[c] * V + tol;
-        if (!(low_ok && high_ok)) {
+        const double tol = 10.0 * kBoundRoundoff * std::abs(e_hi[c]) * volume[c];
+        if (r[kInternal] + heat[c] < e_lo[c] * volume[c] - tol) {
           d[c] = 0.0;
           ++violations;
         }
       }
-      if (mesh::global_sum(m, violations) == 0) break;
+      const long all = mesh::global_sum(m, violations);
+      if (all == 0) break;
+      zeroed += all;
     }
+
+    // phi: the internal energy E within its own bounds, whatever the
+    // neighbors' coefficients (its incoming and outgoing corrections
+    // separately, as the density's). Above, E at most the stencil's maximum
+    // (Eq. 16's form): first order always meets it, while E + H need not
+    // (H heats the cell), and H is left unbounded above, as at first order.
+    // Below, E + H at least the minimum (Eq. 18), H as theta left it. Each
+    // bound's margin and slope are internal energies, so phi moves E by the
+    // round-off its inputs move by.
+    std::vector<double> g(cells, 1.0);
+#pragma omp parallel for schedule(static)
+    for (Index c = 0; c < cells; ++c) {
+      double in = 0.0, out = 0.0;
+      for (const Index f : m.cell_faces_of(c)) {
+        const double sign = m.face_owner[f] == c ? 1.0 : -1.0;
+        const double de = sign * flux.correction[f][kInternal];
+        if (de > 0.0) in += de;
+        if (de < 0.0) out -= de;
+      }
+      const double EL = low[c][kInternal];
+      const double V = volume[c];
+      const double e_tol = kBoundRoundoff * std::abs(e_hi[c]) * V;
+      double gc = 1.0;
+      if (in > 0.0) gc = std::min(gc, std::max(0.0, (e_hi[c] * V - EL + e_tol) / in));
+      if (out > 0.0) {
+        gc = std::min(gc, std::max(0.0, (EL + heat[c] - e_lo[c] * V + e_tol) / out));
+      }
+      g[c] = gc;
+    }
+    face_coefficients(g, phi);
+#pragma omp parallel for schedule(static)
+    for (Index c = 0; c < cells; ++c) {
+      for (const Index f : m.cell_faces_of(c)) {
+        const double sign = m.face_owner[f] == c ? 1.0 : -1.0;
+        result[c][kInternal] += sign * phi[f] * flux.correction[f][kInternal];
+      }
+    }
+
     // Counted once over all ranks: each face by its owner's rank, each cell
     // by its own.
-    long limited = 0, open = 0;
+    long limited = 0, bound = 0;
 #pragma omp parallel for schedule(static) reduction(+ : limited)
     for (Index f = 0; f < faces; ++f) {
       if (m.external_face(f) || !m.owns_cell(m.face_owner[f])) continue;
       const Values& corr = flux.correction[f];
-      const bool corrects = std::any_of(corr.begin(), corr.end(), [](double v) { return v != 0.0; });
-      limited += coef[f] < 1.0 && corrects;
+      bool moves = false;
+      for (int q = 0; q < kQuantities; ++q) moves = moves || (q != kInternal && corr[q] != 0.0);
+      limited += (theta[f] < 1.0 && moves) || (phi[f] < 1.0 && corr[kInternal] != 0.0);
     }
-#pragma omp parallel for schedule(static) reduction(+ : open)
-    for (Index c = owned.first; c < owned.last; ++c) open += unbounded[c];
+#pragma omp parallel for schedule(static) reduction(+ : bound)
+    for (Index c = owned.first; c < owned.last; ++c) bound += energy_limited[c];
     stats.limited_faces += mesh::global_sum(m, limited);
-    stats.unbounded_cells += mesh::global_sum(m, open);
+    stats.energy_limited_cells += mesh::global_sum(m, bound);
+    stats.zeroed_cells += zeroed;
   }
 
   // The new state (Eq. 17: E_corr + |P|^2 / (2 m) = E + K); a ghost's is its

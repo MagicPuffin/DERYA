@@ -43,12 +43,13 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` then took
 p4est forest, Lagrange and indirect Euler, MPI): Sod-AMR's L1 1.035x the
 uniform 200 x 4 x 4's with at most 736 of its 3200 cells (Euler-AMR
 1.091x the uniform Euler run's, 925 cells), Woodward-Colella-AMR 0.110x
-the uniform 125's (Euler-AMR 0.395x), Sedov-AMR 0.973x v0.3's uniform
+the uniform 125's (Euler-AMR 0.398x), Sedov-AMR 0.973x v0.3's uniform
 120; mass, momentum and energy conserved across every regrid to ~1e-14;
 v0.3's tables unchanged with its decks on the forest; every dump
 bit-identical at 1, 2 and 4 threads, without OpenMP and on 1, 2 and 4 MPI
-ranks. Sod-AMR stays 1D to round-off; on Woodward-Colella and Sedov that
-check is reported, not gated, until Tasks 42 and 43.
+ranks. Sod-AMR stays 1D to round-off, and Woodward-Colella Euler-AMR too
+since Task 42's remap fix; on Sedov and on Woodward-Colella-AMR in
+Lagrange mode that check is reported, not gated (Sedov's until Task 43).
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)
@@ -164,7 +165,7 @@ check is reported, not gated, until Tasks 42 and 43.
   large. `"ale": {"mode": "euler"}` remaps every step back to the initial
   mesh. Mass, momentum and total energy are conserved to round-off, and a
   uniform state is unchanged. Sod 200x4x4 in Euler mode
-  (`decks/sod_euler.json`) gives the paper's Fig. 19: L1 3.71e-3 with the
+  (`decks/sod_euler.json`) gives the paper's Fig. 19: L1 3.70e-3 with the
   second-order remap, 9.69e-3 with the first, against 3.53e-3 in Lagrange
   mode, the flow 1D to round-off (see
   [docs/vv_catalog.md](docs/vv_catalog.md))
@@ -193,13 +194,15 @@ check is reported, not gated, until Tasks 42 and 43.
 - The thin slab through AMR (Task 40b, gate item 6, gated): the remap's
   least squares leave a cell's coarser neighbors out, so a regrid no longer
   parts the layers of a slab, and Sod-AMR stays 1D to round-off in both
-  modes. Woodward-Colella-AMR and Sedov-AMR do not yet, for reasons that
-  show without AMR (SP-V's velocity factor, the remap's FCR). On Sedov SP-V
-  stays (Task 40c: a split of its velocity factor kept a uniform slab at
-  round-off but made gated errors worse) and the check is reported there,
-  as on Woodward-Colella: in Euler mode the remap's FCR, to be made robust
-  in Task 42; in Lagrange mode the scheme's own round-off at the density
-  spike, 1.7e-11 apart against the uniform run's 1.0e-11
+  modes. Since Task 42 Woodward-Colella Euler-AMR does too, gated again:
+  the remap's flux correction scales each face's mass, momentum and
+  kinetic energy by one coefficient and its internal energy by another,
+  so round-off in the internal energy no longer moves the momentum
+  ([docs/decisions.md](docs/decisions.md), "FCR"). Sedov-AMR does not
+  (SP-V's velocity factor; Task 40c: a split of it kept a uniform slab at
+  round-off but made gated errors worse), nor quite Woodward-Colella-AMR
+  in Lagrange mode (the scheme's own round-off at the density spike, 8.5e-12
+  apart, Adiff 1.1e-11, against the uniform run's 1.0e-11): reported there
   ([docs/backlog.md](docs/backlog.md), Tasks 40b, 40c and 42)
 - Numerical failure policy (Task 39): a second-order step that fails
   (tangled cell, negative internal energy, Newton failure), inside it or

@@ -1674,7 +1674,9 @@ Tasks:
   run). Why it matters beyond item 6: a coefficient that moves with
   round-off is a robustness risk once v0.5 runs Euler mode on 3D flows.
   Its go/no-go and stop condition are set when it starts; item 6 on
-  Woodward-Colella Euler-AMR gated again if it holds
+  Woodward-Colella Euler-AMR gated again if it holds — ✅ DONE (below):
+  two coefficients per face, the first candidate; the go/no-go met, and
+  item 6 gated on Woodward-Colella Euler-AMR (2.4e-12, 8.2e-6 before)
 - **Task 43 — The velocity gradient's part across V_c at a speed maximum
   (after the v0.4 acceptance; Luca, 2026-12-27)**: SP-V (paper Eq. 7)
   scales the whole velocity gradient by one factor, bounded only along
@@ -2729,3 +2731,138 @@ same bytes before and after. No source change: the final build is Task
       CPU, the three Sedov-AMR runs started first
 - [x] ctest: 207 of 207 in `build/` and in `build-serial/`, 212 of 212 in
       `build-mpi/`
+
+## Task 42 — Robust FCR coefficients — ✅ DONE (go/no-go met; item 6 gated on Woodward-Colella Euler-AMR)
+Decided by Luca (2026-12-27): after the v0.4 acceptance, the fix of Task
+40b's second decision, (a). Its go/no-go, stop condition and first
+candidate agreed by Luca (2026-12-28), as proposed, before any gate run.
+
+**The problem.** Our FCR coefficients (paper Eqs. 15-18, `decisions.md`,
+"FCR") amplify round-off between a slab's z layers in Euler mode, AMR or
+not: Woodward-Colella Euler-AMR ends 8.2e-6 apart, and a uniform 250 x 2 x
+2 Euler run without AMR peaks at 3.6e-5 (1.7e-7 at the end; `NOTES.md`,
+"Task 40b").
+
+**Found before the plan** (`NOTES.md`, "Task 42"; the uniform 250 x 2 x 2
+slab only, in a scratch build). Eq. 18 bounds the corrected internal
+energy E_corr = E + H, H = K - |P|^2 / 2m the kinetic energy the momentum
+projection loses (Eq. 17). Its margin carries the internal energy's
+round-off (of order eps e), but H moves on the kinetic scale (v . dP): in
+hot gas near rest the coefficient moves by e / K times the round-off, and
+the hydro step feeds it back with a gain of about 1 / Mach. That is the
+wall cell of Task 40b (the upper bound, a near-rest maximum of rho eps,
+heated by H). Both sides of Eq. 18 do it: every face the baseline limits
+on the slab is limited through H; bounding only E above (Eq. 16's form)
+leaves one-step jumps (2.9e-10) through Eq. 18's lower bound.
+
+**The candidate** (agreed first): two coefficients per face, each limiting
+only what its bound can resolve.
+- Mass, momentum and kinetic energy: the density bounds as now, and Eq.
+  18's lower bound with the internal energy at first order (a fallback: it
+  binds only where H alone breaks the bound).
+- The internal energy E: Zalesak in/out on its own corrections; E at or
+  below its stencil's maximum (Eq. 16's form, which first order always
+  meets: no "unbounded" cells), and E_corr = E + H at or above its
+  stencil's minimum given the first coefficient's H (Eq. 18's lower bound).
+- Each bound then holds for any mixed face coefficients; the loop that
+  zeroes a cell stays only as the fallback's safety net. The conversion's
+  heating stays unbounded above, as at first order.
+The alternative, without the fallback, is robust by construction but gives
+up Eq. 18's lower bound where H alone breaks it (1.4e-3 below the stencil's
+minimum on the slab).
+
+**Go/no-go** (agreed by Luca, 2026-12-28, before any gate run; not changed
+after seeing results):
+- the uniform 250 x 2 x 2 Woodward-Colella Euler slab within item 6's
+  bounds at every step (|v_z| <= 1e-11 x max |V|, the z layers of every
+  column within 1e-11 in density, relative). Seen before the terms were
+  set, on the scratch build: 4.1e-12 at worst;
+- each gated v0.4 L1 within its printed digits or smaller: Sod-AMR,
+  Woodward-Colella-AMR and Sedov-AMR in Lagrange mode (their regrids'
+  preprocessing remaps go through the FCR), Sod and Woodward-Colella
+  Euler-AMR, and the uniform Euler comparators (Sod 200 x 4 x 4,
+  Woodward-Colella 125). A ratio whose comparator moved too (Euler mode)
+  holds its bound and is reported with both L1s. Items 1-4 pass in both
+  modes with no step redone; cell counts, conservation and the shock
+  radius within their bounds;
+- every reference dump unchanged (`benchmark.py`, both producers; no
+  reference deck remaps), ctest green in `build/` and `build-mpi/`, ranks
+  and threads bit-identical;
+- no threshold and no new parameter.
+Reported: item 6 on Woodward-Colella Euler-AMR (gated again if it holds)
+and on the other Euler-AMR runs; Sedov Euler-AMR's L1;
+`decks/sod_euler.json`'s numbers; how often the fallback binds and whether
+the safety loop fires. Unchanged by construction: v0.2/v0.3 numbers
+(`convergence.py`'s runs use no remap) and the uniform Lagrangian runs.
+
+**Stop condition:** if 2-3 genuine attempts (the candidate, or another that
+meets its terms) do not keep the slab within the bound at every step, or
+move a gated v0.4 number for the worse beyond its printed digits, stop and
+report: the FCR stays, and item 6 on Woodward-Colella Euler-AMR stays
+reported.
+
+Files (expected; any other is flagged): `src/remap/{remap.hpp,remap.cpp}`
+(the coefficients, `RemapStats`), `src/app/driver.cpp` and
+`docs/deck_format.md` (the summary line's FCR counts),
+`tests/unit/{test_remap,test_driver}.cpp`, `scripts/amr_gate.py`
+(`GATED_SLAB`, if item 6 holds on Woodward-Colella Euler-AMR),
+`docs/{decisions,NOTES,vv_catalog,roadmap,backlog}.md`, `README.md` if a
+reported number changes.
+
+**Done** (2026-12-28; numbers in `NOTES.md`, "Task 42"). The first
+candidate, as agreed: no second attempt was needed.
+Files: as expected. Also changed, flagged: `src/app/driver.hpp` (the
+`RunResult` counters the summary line prints) and four figures redrawn
+from the gate's new dumps (`docs/figures/profiles_sod_amr.png`,
+`profiles_woodward_colella_amr.png`, `sedov_amr.png`, and
+`profiles_sod_euler.png` from its own run); their captions hold but for
+Woodward-Colella's ratio to Lagrange-AMR (11.6x to 11.3x).
+- [x] Two coefficients per face in `remap_once` (`decisions.md`, "FCR"):
+      theta (mass, momentum, kinetic energy) from the density's Zalesak
+      bounds and Eq. 18's lower bound with E at first order; phi (E) from
+      E's upper bound and E + H's lower bound given theta's H. The zeroing
+      loop only as the fallback's safety net. `RemapStats` and the summary
+      line count the faces limited, the cells the fallback limited and the
+      cells zeroed (`deck_format.md`).
+- [x] The uniform 250 x 2 x 2 Woodward-Colella Euler slab within item 6's
+      bounds at every step: 4.1e-12 at worst, 3.9e-13 at the end, |v_z| at
+      most 5.8e-15 of max |V| (baseline 3.6e-5, 1.7e-7). The source
+      reproduces the scratch variant's dump bit for bit.
+- [x] Tests: `test_remap.cpp`, the wall cell's case (columns 1.8e-8 apart
+      in v_x with the old FCR, 1.5e-16 with the new), a cold state (K > E)
+      in the conservation test, whose bounds now reach as far as the
+      move's substeps; `test_driver.cpp`, the uniform Woodward-Colella slab
+      on 125 x 2 x 2 in Euler mode within item 6's bounds to t = 0.01 (red
+      before: 4.0e-9, 4.5e-7). Three tests pinned the 125 x 1 x 1 Euler
+      run's entropy-limited cell-stages at 12, now 11 (steps 405-410).
+- [x] The gate (`amr_gate.py`, both modes): **PASS**, the go/no-go met.
+      Lagrange L1s the same to the printed digits (Sod-AMR 3.6506e-3,
+      Woodward-Colella-AMR 8.5978e-3, Sedov-AMR 1.8454e-2); Euler lower,
+      comparators too: Sod Euler-AMR 4.0470e-3 to 4.0383e-3 against the
+      uniform Euler run's 3.7103e-3 to 3.7021e-3 (1.091x both),
+      Woodward-Colella Euler-AMR 9.9380e-2 to 9.7110e-2 against the
+      uniform 125 Euler run's 2.5172e-1 to 2.4400e-1 (0.395x to 0.398x,
+      bound 1x). Items 1-4 pass in both modes, no step redone, cell counts
+      and conservation within bounds, shock radius 0.9992.
+- [x] Item 6 on Woodward-Colella Euler-AMR: 4.2e-14, 2.4e-12 (Adiff
+      5.1e-14, 2.3e-12): **gated again** (`GATED_SLAB`). Reported: Sedov
+      Euler-AMR 2.7e-9, 1.8e-12 (1.2e-7, 3.2e-5; |v_z| SP-V's, Sedov stays
+      reported), Woodward-Colella-AMR in Lagrange mode 8.5e-12 (Adiff
+      1.1e-11, just over; reported per Task 40b's decision 3). Sedov
+      Euler-AMR's L1 1.0864e-1 to 1.0872e-1, its symmetry 3.46e-6 to
+      2.43e-12. `decks/sod_euler.json`: 3.710e-3 to 3.702e-3, columns 2e-14
+      apart. The fallback limits 16-1095 cells per Euler run; the safety
+      loop zeroes none in any run.
+- [x] Every reference dump unchanged (`benchmark.py --repeat 1 --threads
+      1`: structured 8 of 8, forest 7 of 7).
+- [x] ctest: 209 of 209 in `build/` and in `build-serial/`, 214 of 214 in
+      `build-mpi/`, on the final source.
+- [x] Threads and ranks bit-identical: the gate's 12 Sod and
+      Woodward-Colella runs that remap in full, Sedov-AMR in both modes to
+      t = 0.1 (Luca's short runs); dump SHA-256 and summary lines at 2 and
+      4 threads, from `build-serial/` and on 1, 2 and 4 ranks against
+      `build/` at one thread: 14 of 14 in each, and the full runs equal to
+      the gate's dumps. The cut Sedov Euler-AMR run reaches all 16 of its
+      full run's fallback cells. Not checked across configurations:
+      Sedov-AMR after t = 0.1, its Adiff run, the 500 x 4 x 4 reference
+      and the uniform Lagrangian runs (no remap in those last two).

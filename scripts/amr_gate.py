@@ -29,8 +29,8 @@ Euler mode checks:
      1600 cells after every regrid;
   3. Woodward-Colella: L1 against the Lagrangian reference below the uniform
      125 Euler run's;
-  6. the thin slab, as above, on Sod Euler-AMR (Woodward-Colella's and
-     Sedov's reported, as above; Woodward-Colella's FCR fix is Task 42).
+  6. the thin slab, as above, on Sod and Woodward-Colella Euler-AMR (the
+     latter since Task 42's FCR fix; Sedov's reported, as above).
 Reported in Euler mode: the uniform Euler run's L1 against the Lagrangian
 one's (the paper's Fig. 19), Woodward-Colella's Euler-AMR against
 Lagrange-AMR, Sedov-AMR (shock radius, L1, symmetry; not gated).
@@ -120,13 +120,13 @@ ORDER = ["sedov_amr_euler", "sedov_amr", "sedov_amr_adiff", "woodward_colella_50
 # The AMR runs of the gate's items 1-4, each mode's three.
 GATED_AMR = ("sod_amr", "woodward_colella_amr", "sedov_amr", "sod_amr_euler",
              "woodward_colella_amr_euler", "sedov_amr_euler")
-# Item 6's: Sod's. Sedov's is reported (SP-V amplifies its layers' round-off
-# without AMR, and its split was not adopted; backlog.md, Tasks 40b-40c), and
-# so is Woodward-Colella's: in Euler mode the remap's FCR does, without AMR
-# too (Task 40b, decision 2; its fix Task 42), and in Lagrange mode the
-# scheme reaches the bound at the spike by itself (the uniform 500 x 4 x 4,
-# reported beside it; decision 3).
-GATED_SLAB = ("sod_amr", "sod_amr_euler")
+# Item 6's: Sod's, and Woodward-Colella Euler-AMR's since Task 42 fixed the
+# remap's FCR, which parted its layers without AMR too (Task 40b, decision
+# 2). Sedov's is reported (SP-V amplifies its layers' round-off without AMR,
+# and its split was not adopted; backlog.md, Tasks 40b-40c), and so is
+# Woodward-Colella's in Lagrange mode: the scheme reaches the bound at the
+# spike by itself (the uniform 500 x 4 x 4, reported beside it; decision 3).
+GATED_SLAB = ("sod_amr", "sod_amr_euler", "woodward_colella_amr_euler")
 # The runs each mode's checks read (Euler's compare with Lagrangian runs).
 MODES = {
     "lagrange": {n for n in ORDER if "euler" not in n},

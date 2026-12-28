@@ -152,13 +152,13 @@ paper's: it reports curves, not bounds.
    Task 26's hashes after the CSR refactor.
 6. *Thin slab on the forest:* in the AMR runs of items 2-4, v_z stays at
    round-off and the z layers of every refined column are equal to
-   round-off. Gated on Sod-AMR in both modes; on Sedov-AMR and
-   Woodward-Colella-AMR reported, not gated (Luca, 2026-12-27, Tasks 40b
-   and 40c), since without AMR too their layers part: on Sedov by SP-V,
-   on Woodward-Colella by the remap's FCR in Euler mode (its fix is Task
-   42, after the acceptance) and by the scheme at the spike in Lagrange
-   mode (the uniform 500 x 4 x 4 reaches 1.0e-11 by itself, reported
-   beside it).
+   round-off. Gated on Sod-AMR in both modes, and on Woodward-Colella
+   Euler-AMR since Task 42 fixed the remap's FCR, which parted its layers
+   without AMR too; on Sedov-AMR (both modes) and Woodward-Colella-AMR in
+   Lagrange mode reported, not gated (Luca, 2026-12-27, Tasks 40b and
+   40c): on Sedov SP-V parts the layers without AMR too, and on
+   Woodward-Colella the scheme at the spike (the uniform 500 x 4 x 4
+   reaches 1.0e-11 by itself, reported beside it).
 7. *Threads and ranks:* every forest dump bit-identical at 1, 2 and 4
    threads, from the build without OpenMP, and on 1, 2 and 4 MPI ranks
    (AMR runs included), against the forest reference hashes.
@@ -217,6 +217,15 @@ benchmark's forest decks and the AMR gate's runs (Sedov-AMR cut to t =
 26.0 min at 4 threads against the uniform 120's 19.5. Item 6 stays
 reported on Sedov and Woodward-Colella (Luca's decisions above), until
 Tasks 42 and 43.
+
+*Task 42* (after the acceptance; `backlog.md`, Task 42): the remap's FCR
+made robust, two coefficients per face (`decisions.md`, "FCR"). Item 6 is
+gated again on Woodward-Colella Euler-AMR, its z layers 2.4e-12 apart
+(8.2e-6 before), and the gate passes in both modes on its build: every
+Lagrange L1 to its printed digits, every Euler one a little lower (Sod
+Euler-AMR 1.091x held, Woodward-Colella Euler-AMR 0.398x against a
+uniform Euler run that drops too; `vv_catalog.md`). Item 6 stays reported
+on Sedov, both modes, and on Woodward-Colella-AMR in Lagrange mode.
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).
