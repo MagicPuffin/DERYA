@@ -1703,7 +1703,12 @@ Tasks:
   It starts from the split's code (`"sp-v-split"`, kept for it) and ends
   by adopting a limiter (Luca's decision, with the reference hashes) or
   removing the split, as Task 24b removed the MM limiter. Its go/no-go and
-  stop condition are set when it starts
+  stop condition are set when it starts — stop condition reached (below):
+  the per-corner bound along each corner's direction, with mirror images
+  at symmetry faces and Eq. 7 near rest, holds the slab and makes Saltzman
+  and Sedov 30-60 more accurate, but Sedov 120 39% less and Sedov-AMR over
+  its bound (1.324x). The split removed; Eq. 7 stays, item 6 on Sedov
+  reported
 - **Task 36b — exact swept-region centroids (optional, not scheduled;
   Luca, 2026-12-21)**: only if Task 39's Euler-AMR comes out clearly more
   diffusive than the paper's (its Fig. 20 plateau ~4.9%), or a regrid's
@@ -2866,3 +2871,95 @@ Woodward-Colella's ratio to Lagrange-AMR (11.6x to 11.3x).
       full run's fallback cells. Not checked across configurations:
       Sedov-AMR after t = 0.1, its Adiff run, the 500 x 4 x 4 reference
       and the uniform Lagrangian runs (no remap in those last two).
+
+## Task 43 — The velocity gradient's part across V_c at a speed maximum — stop condition reached (the split removed; Eq. 7 stays)
+Decided by Luca (2026-12-27): a limiter task after the v0.4 acceptance,
+starting from Task 40c's split (`"sp-v-split"`, kept for it) and ending by
+adopting a limiter or removing the split. Its go/no-go and stop condition
+agreed by Luca (2026-12-28), after the screen and before the
+re-validation.
+
+**The problem.** SP-V (paper Eq. 7) scales the whole velocity gradient by
+one factor, bounded only along u = V_c / |V_c|. At a cell that is the
+fastest of its stencil that factor is about 0, so the hoop strain of a
+radial flow is dropped there too, and the factor amplifies round-off
+across a slab's layers (item 6 on Sedov, reported since Task 40c). Task
+40c's split bounded the part across u by a disk, blind to direction, and
+made gated numbers worse.
+
+**The screen** (`NOTES.md`, "Task 43"; each candidate as `"sp-v-split"` in
+a scratch build: Saltzman 50 with its entropy-limiter count, Sedov 30,
+Guderley 50, Kidder 10 and 20, the uniform 60 x 60 x 4 slab and ctest's
+10 x 10 x 2). Five candidates, each fixing what the previous one showed:
+1. each corner's part across u along its own direction e, within the
+   controls' max (V' - V_c) . e, the cell's factor the least over its
+   corners: the slabs part (round-off over round-off where the hoop
+   strain is zero);
+2. one factor per corner: the slabs hold, but the entropy limiter fires
+   in 1195 cell-stages on Saltzman 50 (near-rest cells ahead of the shock,
+   u a fallback), Guderley 50 50% worse;
+3. Eq. 7 at near-rest cells: Kidder fails its entropy bound (0.18 at 20),
+   the hoop strain cut at its sector walls, where no control lies beyond;
+4. the cell's own mirror image across each Symmetry face among the
+   controls: Kidder as SP-V, but Guderley's rays part (3e-5);
+5. the mirror images of every cell of C(P(c)) with a node on the face:
+   Guderley's rays 1.7e-16 apart, the slabs at round-off, Saltzman 50
+   22% and Sedov 30 47% below SP-V; Guderley at 0.6 3.6% above at 50,
+   1.2% at 100 (traced to the shock cell keeping its hoop strain; no
+   defect found).
+
+**Go/no-go** (agreed by Luca, 2026-12-28, for candidate 5, with
+Guderley's loss in view; not changed after seeing results), a bounded
+trade:
+- every gate bound met: the v0.2/v0.3 gates (`convergence.py`), v0.4's
+  items 1-4 in both modes (`amr_gate.py`), no step redone;
+- the uniform 60 x 60 x 4 slab within item 6's bounds at every step;
+- no threshold and no new parameter; every reference dump unchanged;
+- no gated L1 more than 5% above SP-V's.
+If met, Luca decides adoption on the full table; item 6 on Sedov-AMR
+reported, gated again if it holds.
+
+**Stop condition:** if the go/no-go is not met, the split is removed (as
+Task 24b removed MM) and Eq. 7 stays; item 6 on Sedov stays reported.
+
+**Done** (2026-12-29; numbers in `NOTES.md`, "Task 43", and
+`vv_catalog.md`, "SP-V's split"). **The stop condition is reached**:
+candidate 5 fails the go/no-go on Sedov, and the split is removed.
+- [x] Candidate 5 re-validated in place of SP-V (`convergence.py`, `amr_gate.py
+      --threads 1`, the frozen binary, logs kept): no step redone in any
+      run; `convergence.py`'s gate passes; Sod, Noh, LeBlanc (both
+      meshes) and Kidder at their printed digits but Kidder 20 (8.277e-4,
+      SP-V 8.276e-4); Saltzman 5.506e-2, 2.777e-2, 1.376e-2 (SP-V
+      7.041e-2, 3.104e-2, 1.557e-2); Guderley as Task 40c's to four
+      digits; Sedov 30 and 60 5.564e-2 and 3.979e-2 (SP-V 1.043e-1,
+      4.842e-2). **Not met:** Sedov 120 2.630e-2 (SP-V 1.896e-2), 39%
+      above, its rate from 60 0.60 (SP-V 1.35); and `amr_gate.py` fails
+      on Sedov-AMR in Lagrange mode, 2.5096e-2, 1.324x of uniform 120's
+      (bound 1.2x; SP-V 0.973x), its only failure: every Sod and
+      Woodward-Colella L1 and cell count SP-V's to the printed digits in
+      both modes, items 1 and 6 holding where gated (Woodward-Colella
+      Euler-AMR 4.5e-14, 2.1e-12). Reported: item 6 on Sedov-AMR 4.1e-5,
+      1.8e-11 (SP-V 3.9e-5, 1.8e-6; the layers held, |v_z| did not),
+      Sedov Euler-AMR's L1 1.1257e-1 (SP-V 1.0872e-1)
+- [x] Sedov 120's loss located: at and behind the shock at every angle
+      (mass ahead of r = 1, a deficit over [0.8, 0.98]), against SP-V's
+      kept dump of Task 39c; not at the symmetry walls (the mirror
+      images), and not a defect found in the code
+- [x] The split removed: `src/hydro/{limiter,gradients,scheme}.{hpp,cpp}`
+      and `src/io/deck.cpp` as before Task 40c (commit f68e467's parent;
+      none changed since), its tests (`test_limiter.cpp`'s split cases,
+      `test_driver.cpp`'s split slab and ranks section), `"sp-v-split"`
+      rejected by `parse_deck` (tested, as `"mm"`); `scripts/amr_gate.py`'s
+      comment, `docs/deck_format.md`, `README.md`, `docs/{decisions,
+      vv_catalog,roadmap,NOTES}.md`
+- [x] Every SP-V dump byte-identical to the Task 42 build: 14 short runs
+      at one thread, 16 dumps and their summary lines (`NOTES.md`, "Task
+      43"); every reference dump unchanged (`benchmark.py --repeat 1
+      --threads 1`: structured 8 of 8, forest 7 of 7)
+- [x] ctest: 204 of 204 in `build/` and `build-serial/`, 209 of 209 in
+      `build-mpi/` (Task 40c's four split limiter cases and its slab test
+      gone)
+- [x] Threads and ranks bit-identical (short runs): Sedov-AMR to t = 0.1,
+      Kidder 10 and Woodward-Colella Euler-AMR at 2 and 4 threads, from
+      `build-serial/`, on 1, 2 and 4 ranks: 18 of 18 against `build/` at
+      one thread

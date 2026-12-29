@@ -49,7 +49,7 @@ v0.3's tables unchanged with its decks on the forest; every dump
 bit-identical at 1, 2 and 4 threads, without OpenMP and on 1, 2 and 4 MPI
 ranks. Sod-AMR stays 1D to round-off, and Woodward-Colella Euler-AMR too
 since Task 42's remap fix; on Sedov and on Woodward-Colella-AMR in
-Lagrange mode that check is reported, not gated (Sedov's until Task 43).
+Lagrange mode that check is reported, not gated (Sedov's: Tasks 40c and 43).
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)
@@ -199,11 +199,12 @@ Lagrange mode that check is reported, not gated (Sedov's until Task 43).
   kinetic energy by one coefficient and its internal energy by another,
   so round-off in the internal energy no longer moves the momentum
   ([docs/decisions.md](docs/decisions.md), "FCR"). Sedov-AMR does not
-  (SP-V's velocity factor; Task 40c: a split of it kept a uniform slab at
-  round-off but made gated errors worse), nor quite Woodward-Colella-AMR
+  (SP-V's velocity factor; Tasks 40c and 43: two splits of it kept a
+  uniform slab at round-off but made gated errors worse, Sedov 120's by 25%
+  and 39%; removed in Task 43), nor quite Woodward-Colella-AMR
   in Lagrange mode (the scheme's own round-off at the density spike, 8.5e-12
   apart, Adiff 1.1e-11, against the uniform run's 1.0e-11): reported there
-  ([docs/backlog.md](docs/backlog.md), Tasks 40b, 40c and 42)
+  ([docs/backlog.md](docs/backlog.md), Tasks 40b, 40c, 42 and 43)
 - Numerical failure policy (Task 39): a second-order step that fails
   (tangled cell, negative internal energy, Newton failure), inside it or
   in its own result (Task 39c), is redone at first order with the same

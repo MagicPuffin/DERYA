@@ -1929,3 +1929,170 @@ dumps: `profiles_sod_amr.png`, `profiles_woodward_colella_amr.png`,
 captions' numbers hold (the contact over 6 cells in Euler mode, 1 in
 Lagrange; Euler-AMR's Sedov peak 4.65) but for Woodward-Colella's 11.3x
 (11.6x).
+
+## Task 43 — the velocity gradient's part across V_c at a speed maximum (2026-12-28)
+
+**The screen** (before the go/no-go was set; each candidate as `"sp-v-split"`
+in a scratch build with Task 40c's per-step trace of item 6, the decks
+copied with `"sp-v-split"` wherever they run order 2 with `"sp-v"`, logs
+kept). Item 6 on the two slabs as the worst over the run (the z layers'
+relative density spread, then |v_z| over the largest |V|); L1 as
+`convergence.py`'s, with the entropy limiter's cell-stages in brackets:
+
+| run | SP-V | Task 40c (disk) | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|---|
+| 10 x 10 x 2 slab | 1.3e-6, 2.0e-7 | 8.0e-15, 4.1e-16 | **9.7e-7, 1.2e-4** | 5.6e-15, 5.4e-16 | 6.9e-15, 5.3e-16 | 7.1e-15, 4.7e-16 | 5.5e-15, 4.4e-16 |
+| 60 x 60 x 4 slab | 2.5e-6, 2.3e-7 | 1.0e-14, 8.5e-16 | **2.4e-3, 5.3e-3** | 1.0e-14, 5.5e-16 | 1.3e-14, 7.3e-16 | 8.4e-15, 5.4e-16 | 1.0e-14, 9.5e-16 |
+| Saltzman 50 | 7.041e-2 (0) | 7.435e-2 (632) | 6.331e-2 (0) | 5.575e-2 (**1195**) | 5.556e-2 (0) | 5.528e-2 (0) | 5.506e-2 (0) |
+| Sedov 30 | 1.043e-1 (0) | 6.190e-2 | **1.358e-1** | 9.395e-2 (160) | 9.490e-2 (0) | 5.518e-2 (0) | 5.564e-2 (1) |
+| Guderley 50 at 0.6, 0.9 | 8.511e-2, 1.209e-1 (17) | 8.817e-2, 1.203e-1 | | **1.277e-1, 2.154e-1** (5251) | **1.277e-1, 2.151e-1** (52) | 8.818e-2, 1.203e-1 (124) | 8.817e-2, 1.203e-1 (14) |
+| Kidder 10, 20 | 2.836e-3, 8.276e-4 | 2.837e-3, 8.277e-4 | | | **4.222e-3, 2.967e-3** | 2.836e-3, 8.277e-4 | 2.836e-3, 8.277e-4 |
+
+1. *The first candidate as written:* each corner's part across u, along
+   its own direction e = w / |w| (w = (I - u u^T)(grad V)_c (x_p - x_c)),
+   within the controls' room max (V' - V_c) . e, the cell's factor the
+   least over its corners (Barth-Jespersen's form). Saltzman is better than
+   SP-V, but the slabs part within two steps: the blast cell (the diagonal
+   cell at the origin) goes from |v_z| 3e-13 after step 2 to 1.2e-5 after
+   step 3. On the diagonal the hoop strain is zero at two of the cell's four
+   corner columns, so there w is round-off, partly along z, where the
+   controls have only round-off room: the ratio is round-off over
+   round-off, any number in [0, 1], and the least over the corners puts it
+   on the hoop strain of the other corners. Barth-Jespersen has the same
+   weakness at an extremum, where SP-V's own came from (Task 40b).
+2. *One factor per corner:* each corner's part across u limited on its
+   own, so its limited value, min(|w|, room) e, depends on that corner
+   alone and is round-off where w is. The slabs hold. But the entropy
+   limiter fires in 1195 cell-stages on Saltzman 50 (none with SP-V), all
+   (traced) at cells whose |V_c| is at most 1e-2 of their stencil's speed,
+   2 to 4 cells ahead of the shock, in cold gas (P 1e-20 to 5e-8): there u
+   is the pressure-gradient fallback, a direction set by round-off
+   pressures, and the corners keeping their part across u where SP-V's
+   factor cut the part along it make entropy. Guderley 50, whose cold gas
+   ahead of the converging shock is the same, is 50% worse (5251).
+3. *Eq. 7 near rest:* where u is a fallback (SP-V's near-rest test, Task
+   22b), every corner takes chi_c(V). Saltzman's and Sedov's firings go to
+   0, but Kidder fails its gate (entropy 7.95e-2 and 0.178 at 10 and 20,
+   bound 1e-2; L1 2.967e-3 against 8.276e-4 at 20) and Guderley is
+   unchanged. Kidder's worst cells are next to its sector walls (theta
+   below 5 or above 85 degrees). A symmetry wall has no cells beyond it,
+   so at a wall cell's corner on the wall the part across u (the hoop
+   strain, which brings the velocity's normal component from V_c's to the
+   wall's zero) points where no control has room, and is cut: the corner
+   keeps V_c's normal velocity, a first-order error at every wall corner,
+   every step. SP-V never cut it there (the projected controls of a radial
+   flow are symmetric about the wall), nor did the disk.
+4. *The cell's own mirror image across each symmetry face* among the
+   controls (its face neighbour in the mirrored flow): Kidder back to
+   SP-V's (2.836431e-3 against 2.836137e-3 at 10, 8.276648e-4 against
+   8.276486e-4 at 20, entropy 1.948105e-2 and 9.966426e-3 against
+   1.948102e-2 and 9.966422e-3), Sedov 30 47% below SP-V. But Guderley's
+   rays part (3.0e-5 at 0.6, 2.2e-16 with SP-V; 4379 steps against 3930): a
+   wall cell's room lacks the mirrors of its wall-column neighbours, which
+   an interior cell's room has in its ring neighbours, so where the bound
+   binds the wall cells differ from the interior.
+5. *The mirrored stencil:* the mirror images of every cell of C(P(c)) with
+   a node on the symmetry face (c's neighbours in the mirrored flow).
+   Guderley's rays 1.7e-16 apart, 3978 steps, the entropy limiter in 14
+   cell-stages (SP-V 17); Kidder as candidate 4; the slabs hold.
+   Candidate 5 also screened: Sod 50 and Noh 50 as SP-V (1.241e-2,
+   3.098e-2), Saltzman 100 2.777e-2 (SP-V 3.104e-2; 159 cell-stages, SP-V
+   186), Sedov 60 3.979e-2 (SP-V 4.842e-2; 4, SP-V 3; shock 0.9956, SP-V
+   0.991), Guderley 100 to t = 0.6 5.026e-2 (SP-V 4.968e-2, shock 0.2583,
+   SP-V 0.2584).
+
+**Guderley at t = 0.6**, the one loss of candidate 5 in the screen: +3.6% at
+50, +1.2% at 100, the disk's numbers to four digits (Task 40c had +0.5% at
+200), while at t = 0.9 it is 0.5% better (1.203e-1). By band at 0.6 the
+error is up everywhere behind the shock (r in [0.28, 1]), not at it.
+Against SP-V's run the density differs by 1.2e-3 (L1) at t = 0.1 and by
+5.5e-3 at 0.6, the part within 0.04 of the shock staying about 3e-4: the
+shock cell, the speed maximum behind a converging shock, keeps its hoop
+strain where SP-V drops the whole gradient, and leaves a slightly
+different state behind it. No defect was found there; Luca set the
+go/no-go with this trade in view (`backlog.md`, Task 43).
+
+**Tests red on the variants they guard against** (`test_limiter.cpp`,
+the source's limiter with one change at a time, in a scratch build): with
+no near-rest rule only "near rest, Eq. 7 on the whole gradient" fails; with
+no mirror images only "a symmetry face's mirror images are controls"; with
+the least over the corners (candidate 1) or the disk (Task 40c), "a corner
+whose part across u is round-off limits only itself", "each corner within
+the controls along its own direction", the mirror test and the
+pressure-boundary test. The per-corner ghost sync is needed: without the
+corners' factors in it the ranks section of the split fails 5 of its 24
+assertions, with them it passes.
+
+**The re-validation** (candidate 5 in place of SP-V: the source build,
+frozen, `convergence.py --jobs 3` beside `amr_gate.py --jobs 3 --threads
+1`, both through a wrapper that writes each deck's `"sp-v-split"` copy and
+keeps its log; 19:34 to 09:22, the laptop asleep 20:11 to 06:56). No step
+redone in any run. `convergence.py`'s gate passes. Against SP-V's printed
+numbers (`vv_catalog.md`), order 2:
+
+| run | SP-V | candidate 5 | |
+|---|---|---|---|
+| Sod, Noh, LeBlanc (both meshes), 3 sizes each | | the same digits | shocks too |
+| Saltzman 50 / 100 / 200 | 7.041e-2, 3.104e-2, 1.557e-2 | 5.506e-2, 2.777e-2, 1.376e-2 | -22%, -10.5%, -12% |
+| Sedov 30 / 60 / 120 | 1.043e-1, 4.842e-2, 1.896e-2 | 5.564e-2, 3.979e-2, **2.630e-2** | -47%, -18%, **+39%** |
+| Kidder 10 / 20 / 40 | 2.836e-3, 8.276e-4, 2.315e-4 | 2.836e-3, 8.277e-4, 2.315e-4 | entropy at 40 5.01e-3 |
+| Guderley at 0.6, 50 / 100 / 200 | 8.511e-2, 4.968e-2, 2.573e-2 | 8.817e-2, 5.025e-2, 2.586e-2 | +3.6%, +1.1%, +0.5% |
+| Guderley at 0.9, 50 / 100 | 1.209e-1, 6.155e-2 | 1.203e-1, 6.169e-2 | -0.5%, +0.2% |
+| Sedov-AMR, Ao2 / Adiff | 1.8454e-2 (0.973x) | **2.5096e-2 (1.324x)**, 2.6305e-2 (1.387x) | bound 1.2x |
+| Sedov Euler-AMR (reported) | 1.0872e-1 | 1.1257e-1 | +3.5% |
+
+Order 1 is SP-V's to every digit (no limiter). Sedov 120 has 4959 steps
+(SP-V 5233), shock 0.9994, peak 6.175 (6.179); the entropy limiter fires in
+33 cell-stages there, 130 on Guderley 100 (SP-V 94), 666 on Saltzman 200.
+Sedov-AMR's Adiff run refines the whole quarter plane and gives the
+uniform 120 run's L1 to five digits.
+
+**Where Sedov 120 loses** (`tools/sedov_bands.py` in the scratchpad,
+against Task 39c's kept SP-V dump and Task 40c's split dump): by radius
+band, |rho - rho_exact| V / L_z, SP-V, Task 40c, candidate 5:
+[0.8, 0.98) 3.4e-3, 6.0e-3, 7.1e-3 (a deficit, SP-V's mostly); [0.98, 1) 3.0e-3,
+3.7e-3, 4.0e-3; [1, 1.02) 9.5e-3, 1.18e-2, 1.32e-2 (all an excess, mass
+ahead of the exact shock); inside 0.8 below SP-V's. By angle the loss is
+everywhere, near the axes (behind the shock, per degree, 2.3 to 6.6;
+ahead 8.9 to 14.9) and on the diagonal (6.7 to 9.2; 14.3 to 17.4): not
+the walls' mirror images. At 60 candidate 5's error is largest near the
+axes behind the shock (21 per degree against 2.4 on the diagonal), but
+below SP-V's overall. Keeping the shock cell's hoop strain, the change
+that helps at 30 and 60, leaves a broader shock foot and a lighter shell
+at 120; no defect was found.
+
+`amr_gate.py`, diffed against Task 42's output (SP-V, the same gate):
+only Sedov's lines differ, beyond round-off in the conservation figures
+and item 6. Its one failure is Sedov-AMR's L1 (above). Every Sod and
+Woodward-Colella L1, cell count and regrid count is SP-V's. Item 6:
+Sedov-AMR's layers within the bound (1.8e-11, SP-V 1.8e-6) but |v_z|
+4.1e-5 (SP-V 3.9e-5), not traced; its Adiff run 1.9e-9, 1.7e-11 (2.9e-8,
+1.8e-6); Sedov Euler-AMR 3.5e-9, 1.8e-12 (2.7e-9, 1.8e-12);
+Woodward-Colella-AMR in Lagrange mode 2.1e-14, 1.2e-11 (8.5e-12), the
+uniform 500's 2.2e-11 (1.0e-11), both reported; Woodward-Colella
+Euler-AMR 4.5e-14, 2.1e-12, within the bound (gated).
+
+**The go/no-go is not met** (Sedov 120 +39% where 5% was the bound, and
+Sedov-AMR over its gate bound), so by the stop condition the split is
+removed and Eq. 7 stays. Candidate 5's code was never committed; this
+section and `decisions.md` ("Limiter: SP-V split") describe it. The removal:
+`src/hydro/{limiter,gradients,scheme}.{hpp,cpp}`, `src/io/deck.cpp` and
+`tests/unit/test_limiter.cpp` as at f68e467's parent (no later commit
+touched them); `tests/unit/test_driver.cpp` without Task 40c's slab test
+and ranks section, `"sp-v-split"` now rejected. Checked:
+- SP-V dumps byte-identical to the Task 42 build (HEAD, built in a
+  scratch tree), with the same summary lines, in 14 runs at one thread (16
+  dumps): Sod 100, Noh 100, Saltzman 50, Sedov 30 and Kidder 10 at order
+  2, Sedov 30 at order 1, LeBlanc layered 225, Guderley 50 to t = 0.3 (its
+  dumps at 0.1 and 0.2 too), Taylor-Green unlimited, Sod and
+  Woodward-Colella Euler-AMR, Woodward-Colella-AMR to t = 0.019, Sedov-AMR
+  in both modes to t = 0.1;
+- `benchmark.py --repeat 1 --threads 1`: structured 8 of 8 identical,
+  forest 7 of 7;
+- ctest 204 of 204 in `build/` and `build-serial/`, 209 of 209 in
+  `build-mpi/` (Task 42's 209 and 214 less Task 40c's four limiter
+  cases and its slab test);
+- threads and ranks: Sedov-AMR to t = 0.1, Kidder 10 and
+  Woodward-Colella Euler-AMR at 2 and 4 threads, from `build-serial/`
+  and on 1, 2 and 4 ranks (`build-mpi/`), against `build/` at one thread:
+  dump and summary line the same in 18 of 18.

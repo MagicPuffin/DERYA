@@ -123,7 +123,8 @@ GATED_AMR = ("sod_amr", "woodward_colella_amr", "sedov_amr", "sod_amr_euler",
 # Item 6's: Sod's, and Woodward-Colella Euler-AMR's since Task 42 fixed the
 # remap's FCR, which parted its layers without AMR too (Task 40b, decision
 # 2). Sedov's is reported (SP-V amplifies its layers' round-off without AMR,
-# and its split was not adopted; backlog.md, Tasks 40b-40c), and so is
+# and neither split of its velocity factor was adopted; backlog.md, Tasks
+# 40b-40c and 43), and so is
 # Woodward-Colella's in Lagrange mode: the scheme reaches the bound at the
 # spike by itself (the uniform 500 x 4 x 4, reported beside it; decision 3).
 GATED_SLAB = ("sod_amr", "sod_amr_euler", "woodward_colella_amr_euler")

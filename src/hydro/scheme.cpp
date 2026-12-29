@@ -14,7 +14,7 @@ namespace hydro::lagrangian {
 StepTopology step_topology(const mesh::Mesh& m, const Scheme& scheme) {
   StepTopology topology;
   topology.corners = mesh::node_corners(m);
-  if (scheme.order == 2 && scheme.limiter != Limiter::None) {
+  if (scheme.order == 2 && scheme.limiter == Limiter::SpV) {
     topology.neighborhoods = node_neighborhoods(m);
   }
   return topology;
@@ -112,54 +112,31 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
     const CellGradients g = cell_gradients(m, faces, P1, V1);
 
     std::vector<double> chi_P(m.num_cells(), 1.0);
-    if (limiter == Limiter::SpVSplit) {
+    std::vector<double> chi_V(m.num_cells(), 1.0);
+    if (limiter == Limiter::SpV) {
       const NodeNeighborhoods& nbr = topology->neighborhoods;
       chi_P = pressure_limiters(m, thermo.pressure, g.pressure, P1, bcs, nbr);
-      SplitVelocityLimiters chi_V = split_velocity_limiters(
-          m, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure, V1, bcs, previous_velocity, nbr);
-      // A ghost's factors and direction are its owner's, as with SP-V below.
+      chi_V = velocity_limiters(m, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure, V1, bcs,
+                                previous_velocity, nbr);
+      // A ghost's C(P(c)) reaches beyond this rank's cells: its factors are
+      // its owner's (its gradients, from the synced V_p, are already).
       if (m.partition) {
-        std::vector<std::array<double, 6>> chi(m.num_cells());
-        for (mesh::Index c = 0; c < m.num_cells(); ++c) {
-          const Vec3& u = chi_V.direction[c];
-          chi[c] = {chi_P[c], chi_V.along[c], chi_V.across[c], u[0], u[1], u[2]};
-        }
+        std::vector<std::array<double, 2>> chi(m.num_cells());
+        for (mesh::Index c = 0; c < m.num_cells(); ++c) chi[c] = {chi_P[c], chi_V[c]};
         mesh::sync_ghost_cells(m, chi);
         for (mesh::Index c = 0; c < m.num_cells(); ++c) {
           chi_P[c] = chi[c][0];
-          chi_V.along[c] = chi[c][1];
-          chi_V.across[c] = chi[c][2];
-          chi_V.direction[c] = {chi[c][3], chi[c][4], chi[c][5]};
+          chi_V[c] = chi[c][1];
         }
       }
-      corners = reconstructed_corners(s, thermo, g, chi_P, chi_V);
-    } else {
-      std::vector<double> chi_V(m.num_cells(), 1.0);
-      if (limiter == Limiter::SpV) {
-        const NodeNeighborhoods& nbr = topology->neighborhoods;
-        chi_P = pressure_limiters(m, thermo.pressure, g.pressure, P1, bcs, nbr);
-        chi_V = velocity_limiters(m, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure, V1, bcs,
-                                  previous_velocity, nbr);
-        // A ghost's C(P(c)) reaches beyond this rank's cells: its factors are
-        // its owner's (its gradients, from the synced V_p, are already).
-        if (m.partition) {
-          std::vector<std::array<double, 2>> chi(m.num_cells());
-          for (mesh::Index c = 0; c < m.num_cells(); ++c) chi[c] = {chi_P[c], chi_V[c]};
-          mesh::sync_ghost_cells(m, chi);
-          for (mesh::Index c = 0; c < m.num_cells(); ++c) {
-            chi_P[c] = chi[c][0];
-            chi_V[c] = chi[c][1];
-          }
-        }
-      }
-      corners = reconstructed_corners(s, thermo, g, chi_P, chi_V);
     }
+    corners = reconstructed_corners(s, thermo, g, chi_P, chi_V);
   }
 
   StageFluxes result;
   result.node_velocity = nodal_velocities(s, faces, thermo, corners, boundary, topology);
   auto Z = corner_impedances(s, faces, thermo, corners, result.node_velocity);
-  if (limiter != Limiter::None) {
+  if (limiter == Limiter::SpV) {
     result.entropy_limited =
         limit_entropy(s, faces, thermo, boundary, corners, result.node_velocity, Z, topology);
   }

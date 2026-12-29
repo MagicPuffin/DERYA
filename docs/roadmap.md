@@ -200,9 +200,12 @@ acceptance, and Woodward-Colella-AMR's 1.7e-11 in Lagrange mode, beside
 the uniform reference's 1.0e-11 (Luca, 2026-12-27). On Task 40b's kept
 gate dumps the gate then passes, items 1-4 and 6 in both modes; Task 41
 runs it on the final build (`backlog.md`, Tasks 40b, 40c and 42). After
-the acceptance, *Task 43* takes up SP-V's velocity factor again, for
+the acceptance, *Task 43* took up SP-V's velocity factor again, for
 accuracy at a speed maximum (the hoop strain it drops there), starting
-from the split.
+from the split: a bound across V_c that keeps each corner's direction
+held the slab at round-off and made Saltzman and Sedov 30-60 more
+accurate, but Sedov 120 39% less, beyond its go/no-go. The split was
+removed; Eq. 7 stays, and item 6 on Sedov stays reported.
 
 **Met** (Task 41, on the final build, Task 40c's source; `NOTES.md`,
 "Task 41"; `vv_catalog.md`, "v0.4 acceptance"): items 1-4 and 6 pass in
