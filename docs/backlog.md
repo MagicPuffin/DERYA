@@ -14,7 +14,12 @@ Update the checkboxes as tasks land.
   (Task 30); Sedov 120's ~15 min target missed (19.5 min), reason in
   `roadmap.md`.
 - **v0.4** (Tasks 31-41, below; setups decided and gate agreed in Task 31):
-  p4est, single-material remap, Lagrange-AMR and Euler-AMR, MPI.
+  p4est, single-material remap, Lagrange-AMR and Euler-AMR, MPI. Met
+  (Task 41); Tasks 42 and 43 after it.
+- **v0.5** (Tasks 44-52, below; setups decided and gate agreed in Task
+  44): genuinely 3D problems, cylindrical geometry, the
+  paper's spherical Sedov on an eighth sphere, a multi-block forest
+  (`roadmap.md`).
 
 ## Task 0 — Repo & toolchain bootstrap — ✅ DONE
 - [x] CMake skeleton, Catch2 v3.7.1 + nlohmann::json v3.11.3 via FetchContent
@@ -1709,6 +1714,22 @@ Tasks:
   and Sedov 30-60 more accurate, but Sedov 120 39% less and Sedov-AMR over
   its bound (1.324x). The split removed; Eq. 7 stays, item 6 on Sedov
   reported
+- **Task 44 — Decide the v0.5 setups (Luca, 2026-12-29)**: a planning
+  task as Task 31 was for v0.4, no code. Propose, for Luca's agreement,
+  v0.5's gate (DoD item 2: Guderley or Kidder verified in 3D on
+  cylindrical geometry; the paper's spherical Sedov on its eighth sphere,
+  Sec. 6.4, Figs. 3 and 27-29), the setups (meshes, resolutions, oracles,
+  bounds, cost on this machine) and the task breakdown. Read: paper Sec.
+  6.4 and the eighth-sphere mesh (Sec. 4, Fig. 3: refined to level 3 at t
+  = 0, 64 or 256 cells per great circle), and what v0.3/v0.4 already
+  verify in 2D. To settle there: whether item 6's symmetry check (thin
+  slab, Tasks 40b-43) has a 3D counterpart and is gated under SP-V, whose
+  layer round-off amplification stays reported (Task 43); and how Euler
+  mode's FCR (Task 42) is checked on a 3D flow. Known limits carried in:
+  the paper's own SP-V caveat at mesh-block junctions (Sec. 2.3, Part
+  II's spherical implosion), Guderley's polar axis on the structured mesh
+  only (`benchmark.py`) — ✅ DONE (below): the four questions settled by
+  Luca, the gate agreed (`roadmap.md`), Tasks 45-52 there
 - **Task 36b — exact swept-region centroids (optional, not scheduled;
   Luca, 2026-12-21)**: only if Task 39's Euler-AMR comes out clearly more
   diffusive than the paper's (its Fig. 20 plateau ~4.9%), or a regrid's
@@ -2963,3 +2984,102 @@ candidate 5 fails the go/no-go on Sedov, and the split is removed.
       Kidder 10 and Woodward-Colella Euler-AMR at 2 and 4 threads, from
       `build-serial/`, on 1, 2 and 4 ranks: 18 of 18 against `build/` at
       one thread
+
+## Task 44 — Decide the v0.5 setups — ✅ DONE
+Files: `docs/{decisions,roadmap,vv_catalog,backlog,NOTES}.md`. No code.
+Read: paper Secs. 2.3, 4 and 5.1 (the junction caveat, the forest,
+spherical hexahedra) and 6.4 in full, Figs. 3 and 27-29 off the rendered
+pages; Georges' thesis Secs. 3.5-3.6 (its cube Sedov and eighth-shell
+Kidder); `forest.hpp`, `amr.hpp`, the driver's Euler and regrid loop,
+`deck_format.md`. Measured: a 3D step's cost and memory, and the cube
+Sedov at 20^3 to t = 1 (`NOTES.md`, "Task 44").
+- [x] Four questions, settled by Luca (2026-12-29), each the recommended
+      option (`decisions.md`, "v0.5 setups"):
+  - *DoD item 2:* Kidder on 4 z layers, gated on the slab's numbers to
+    their printed digits (so v0.3's bounds hold in 3D); Guderley on 4
+    layers at 50 and 100 to t = 0.9, reported.
+  - *Genuinely 3D problems:* the thesis's Kidder on the eighth shell
+    (gamma = 5/3), gated with v0.3's Kidder bounds; the thesis's Sedov on
+    the cube, reported.
+  - *Item 6 in 3D:* not gated at round-off; the outcome gated instead
+    (item 2's runs equal the slab's to the printed digits); the z layers
+    and the eighth sphere's permutation error reported.
+  - *Euler's FCR in 3D:* the eighth sphere's Euler-AMR (conservation and
+    no step redone gated) and the cube at 40^3 in Euler mode, each
+    permutation error beside the Lagrangian run's; more than 10x opens a
+    task.
+- [x] The eighth sphere: the paper's four blocks (a cube and three
+      sectors, Fig. 3), radial tree layers at levels 0-3 at t = 0 (Fig.
+      27(a)), resolutions 20 x 64 (the AMR base), 40 x 128, 80 x 256 (the
+      paper's Lagrangian mesh); E = 0.106384, r <= 1.2, outflow there;
+      each tree's maximum level its initial + 2 (ours: an absolute 5
+      would refine around the spike past the comparator); pure Euler not
+      run
+- [x] The multi-block forest: blocks, each a brick of trees, glued in
+      any orientation; a brick stays bit-identical; its own reference
+      hashes, written once
+- [x] Cost on this machine: a 3D step costs per cell what a slab's does
+      (18.6 us at 4 threads, ~3 KB per cell); the gate's runs ~12-15 h at 4
+      threads
+- [x] Gate wording (`roadmap.md`, "v0.5 gate"): **agreed** by Luca
+      (2026-12-29), as proposed. The factors are v0.3's and v0.4's; fixed
+      now, before any run, and not changed after seeing results
+
+Tasks (Tasks 45 and 46 need no mesh work, so they come first; 46 brings
+the 3D point spike, oracle and metrics that 49-51 reuse):
+- **Task 45 — Cylindrical problems in 3D (DoD item 2)**: Kidder 10/20/40
+  (forest) and Guderley 50/100 (structured, to t = 0.9) on 4 z layers of
+  dr, both orders, decks beside v0.3's; a script (or `convergence.py`
+  family) that compares each run's gated numbers with the slab's printed
+  digits and reports item 6's two quantities against 1e-11. Kidder
+  gated, Guderley reported. No solver change expected: a 3D run that
+  differs from its slab beyond the printed digits is a defect in z, traced
+  with `--probe` (stop condition as usual). ~2 h of runs, Guderley 100 the
+  most
+- **Task 46 — Sedov on the cube (thesis Sec. 3.5)**: an energy spike at a
+  point in 3D (a deck form: a total energy into the cells with a node at
+  the point); the spherical Sedov oracle (`gen_oracle_data.py`, ExactPack
+  `Sedov(geometry=3)`, E = 0.851072 for the full sphere); the 3D metrics
+  in a script (r = |x_c|, L1 over the volume, the densest cell's radius,
+  the radial-bin spread, the permutation error by centroid match); 20^3
+  and 40^3 at both orders and 40^3 in Euler mode, 80^3 once (~5 h);
+  reported against the thesis's Figs. 3.13-3.14 (node crossing on the
+  axes, looked for with a connectivity-aware dump or probes)
+- **Task 47 — Multi-block forest**: `Forest` from blocks, each a brick of
+  trees, glued conformally in any orientation (a p8est connectivity from
+  vertices and tree-to-vertex lists, `p8est_connectivity_complete`); nodes
+  found across blocks through p4est's face, edge and corner transforms,
+  edges with 3 trees included; a mapping and boundary tags per block
+  side; MPI ghosts across blocks. The brick as one block, every forest
+  reference dump bit-identical. Tests: two bricks glued with a rotation
+  against one brick of the same box (matched by centroid, 1e-10, both
+  orders); a three-block quarter disc (the 2D analogue of the eighth
+  sphere): a uniform state at rest stays at rest, the GCL, conservation
+  across block faces; refinement across a rotated block face; ranks
+- **Task 48 — The eighth-sphere and eighth-shell meshes**: the paper's
+  four blocks with our mapping (decided there, symmetric under the six
+  permutations of x, y, z), the radial tree layers refined at t = 0
+  (levels 0-3), 20 x 64, 40 x 128, 80 x 256; the shell (three sectors, r
+  in [0.9, 1], n x 2n x 2n per sector); the deck format. Tests: the
+  volumes converging to pi R^3 / 6 and the shell's, the node set mapped
+  onto itself by the permutations (to round-off), 3-cell edges only on
+  the ray x = y = z, a uniform state at rest staying at rest, the GCL.
+  The multi-block reference hashes written once
+- **Task 49 — Kidder on the eighth shell (thesis Sec. 3.6)**: `initial.
+  kidder` at r = |x_c|, gamma = 5/3, the pressure laws on the spheres;
+  10/20/40 at both orders against the gate (item 2), tau_2 reported, the
+  junction looked at. If SP-V misses the entropy bound, the task stops
+  and reports: its own task, the gate not loosened. ~3.5 h of runs
+- **Task 50 — Sedov on the eighth sphere, uniform**: 20 x 64, 40 x 128,
+  80 x 256 at both orders against the gate (item 3); Fig. 29's left
+  panel for parity. ~1.5 h of runs
+- **Task 51 — Sedov-AMR on the eighth sphere**, both modes: each tree's
+  maximum level its initial + 2 (a deck key), coarsening down to level 0;
+  Lagrange-AMR Ao2 gated, Adiff reported; Euler-AMR with both criteria
+  reported, conservation and no redo gated, the FCR's counters and
+  permutation error. ~3-6 h of runs
+- **Task 52 — v0.5 acceptance**: the gate on the final build; threads,
+  the build without OpenMP and ranks bit-identical on short runs; the
+  brick decks' hashes unchanged (forest and structured); `make_report.py`
+  extended with the v0.5 tables and figures (after the paper's Figs.
+  28-29 and the thesis's 3.13-3.19); README and roadmap

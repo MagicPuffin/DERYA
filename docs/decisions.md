@@ -1541,6 +1541,171 @@ stop and report rather than deciding to override it.
     run's bad step, which has no retry to fall back to (the next step's
     timestep controller sees it).
 
+- **v0.5 setups**, decided in Task 44 from paper Secs. 4 and 6.4 (Figs. 3
+  and 27-29, read off the rendered pages), Georges' thesis Secs. 3.5-3.6
+  and what v0.3/v0.4 verify. The four questions marked "Luca" were his
+  choices on 2026-12-29, each the recommended option; the rest are ours.
+  The gate is in `roadmap.md` ("v0.5 gate"), proposed here and agreed
+  by Luca the same day.
+  - *DoD item 2 (Luca).* "Guderley or Kidder verified in 3D on cylindrical
+    geometry": the v0.3 problems on **4 z layers** of the radial cell
+    size (thickness 4 dr), symmetry walls on z. A cylindrical flow is
+    z-invariant, so in exact arithmetic the 3D run is the slab run: the
+    same stencil values, zero net z-face terms, v_z = 0 by symmetry. What
+    the layers add is what a slab one cell thick never exercises: nodes
+    with no z wall (three node levels of them), whose v_z = 0 must come
+    from the nodal solve, and stencils across z. So the check is that
+    the 3D run gives the slab's gated numbers. **Kidder gated**
+    (`decks/convergence/kidder_{10,20,40}` with 4 layers, the forest, both
+    orders): every gated v0.3 number equal to the slab's to the digits
+    `vv_catalog.md` prints, so v0.3's Kidder bounds hold in 3D.
+    **Guderley reported** the same way, at 50 and 100 to t = 0.9 (on the
+    structured mesh, for its axis, so on one rank). Why 4 layers: the v0.4
+    finest slabs' count (Sod 200 x 4 x 4), enough for interior nodes;
+    more would add cost and nothing else for a z-invariant flow.
+  - *Genuinely 3D problems (Luca).* Beyond item 2 and the paper's Sedov:
+    the thesis's **Kidder on the eighth shell** (Sec. 3.6), gated, the
+    only smooth 3D check of order 2 and the one that meets the block
+    junction (below); and the thesis's **Sedov on the cube** (Sec. 3.5),
+    reported, the first 3D runs, on today's brick. Not in v0.5: a
+    spherical Guderley (ExactPack has it, `geometry=3`), and Guderley on
+    a three-block quarter disc of the forest (the 2D analogue of the
+    eighth sphere, which would lift its axis off the structured mesh),
+    both possible once the multi-block forest exists; neither scheduled.
+  - *The symmetry checks, item 6's 3D counterparts (Luca).* v0.4's item 6
+    (the z layers within 1e-11) is not gated in v0.5: SP-V amplifies
+    round-off at a speed maximum (the uniform Sedov slab 2.5e-6, Task
+    43, which closed the limiter question), and Kidder's outer ring and
+    the gas behind Guderley's shock are speed maxima. What is gated is
+    the outcome: the cylindrical 3D runs' gated numbers equal the slab's
+    to their printed digits, which catches any growth to the
+    discretization level. Reported: |v_z| over max |V| and the z layers'
+    density spread, worst over the dumps, against 1e-11; and on the
+    eighth sphere, shell and cube, the **permutation error**: those
+    meshes map onto themselves under the six permutations of (x, y, z),
+    so each cell is matched by centroid (to 1e-8 of the radius) with its
+    images and the largest relative density difference is reported
+    (cells without an image, after an AMR regrid, counted), with v0.3's
+    spread over radial bins of one cell's width.
+  - *Euler mode's FCR on a 3D flow (Luca).* Task 42's coefficients were
+    made robust because one that moves with round-off is a risk in 3D.
+    Checked twice, reported: the eighth sphere's Euler-AMR (below), gated
+    only on conservation and no step redone, its FCR counters and
+    permutation error reported beside Lagrange-AMR's; and the **cube
+    Sedov at 40^3 in Euler mode** (remap order 2), whose mesh is exactly
+    symmetric, so the remap is isolated from the AMR: its permutation
+    error beside the Lagrangian 40^3's. An Euler error more than 10x the
+    Lagrangian one opens a task, as Task 42 was.
+  - *Sedov on the eighth sphere* (paper Sec. 6.4): gamma = 1.4, rho = 1,
+    P = 1e-6, at rest, t = 1, r <= 1.2 (Fig. 29's axes). The paper's
+    E0 = 0.851072 is the full sphere's: with it ExactPack's spherical
+    Sedov (`Sedov(geometry=3)`) puts the shock at r = 1 at t = 1, peak
+    density 6 (checked), so the eighth gets **E = 0.106384** (the thesis's
+    eps0, Sec. 3.5), as internal energy in the cells with a node at the
+    origin, split by mass (`energy_spike`'s rule, at a point). Symmetry
+    walls on the planes x, y, z = 0; outflow on the sphere r = 1.2 (a
+    curved boundary is only ever a pressure boundary), where the gas is
+    at rest until after t = 1. Metrics: v0.3's, with r = |x_c| and the
+    L1 over the domain's volume, `sum_c |rho_c - rho(r_c)| V_c` (not per
+    unit length, so not comparable with the 2D tables); shock radius the
+    densest cell's radius. Oracle: ExactPack's profile at t = 1, fine
+    sampled with its jump, in `tests/oracle_data/` (as the cylindrical).
+  - *The eighth-sphere mesh:* the paper's four mesh blocks (Fig. 3, left):
+    a cube at the origin and three shell sectors on its outer faces,
+    meeting along the ray x = y = z, where an edge has 3 cells, not 4
+    (the "triple-point-like topological junction" of the paper's SP-V
+    caveat, Sec. 2.3, and the thesis's Kidder "triple point"). Each sector
+    is a radial stack of trees refined at t = 0 by layer, from level 0
+    at the origin to level 3 outward (Fig. 27(a)), so cells stay near
+    cubic, the nodes placed by the mapping (the forest's rule at t = 0).
+    The mapping is ours, decided in the mesh task, under one constraint:
+    the mesh maps onto itself under the six permutations of (x, y, z).
+    Resolutions are named as the paper's, cells along a radius x cells
+    per great circle: the AMR base **20 x 64** (level 3 is 8 cells per
+    sector side, as the paper's), the uniform family **20 x 64, 40 x 128,
+    80 x 256** (every level +1, +2; 80 x 256 is the paper's Lagrangian
+    mesh). One layout with these counts, to be confirmed there: the cube
+    one cell, sector layers at levels 0, 1, 2, 2, 3 (1 + 1 + 2 + 4 + 4 + 8
+    = 20 cells along a radius), 1948 cells; 15,584 and 124,672 at 40 and
+    80. The paper's text says "about 55 x 55 cells in the angular
+    direction" at 256 per great circle: 3 sectors of 32 x 32 is 3072,
+    about 55^2, consistent.
+  - *Sedov's runs on it:* the uniform family at both orders, gated as
+    v0.3's Sedov (the shock within 0.05 of 1 at 80 x 256). Lagrange-AMR on
+    the base 20 x 64 with v0.4's parameters (Ao2 at T = 0.02, Adiff at
+    0.05 reported, eps_T = 1/5, a 1-cell buffer, stride 10, second-order
+    remap), each tree's **maximum level its initial level + 2**, coarsening
+    allowed down to level 0 (Fig. 29's depth reaches 0 behind the shock).
+    The + 2 is ours: the paper's lmax = 5 is that for its level-3 trees,
+    where the shock is at late times; an absolute 5 would let the initial
+    adaptation refine the cube and the inner layers, around the energy
+    spike, 2-5 levels finer than the uniform 80 x 256, a smaller spike
+    cell and a far smaller dt than the comparator's. Gated: the shock and
+    L1 at most 1.2x the uniform 80 x 256's at order 2 (v0.4's factor).
+    Euler-AMR with both criteria, reported (the paper's own under-resolves
+    the shock at lmax 2, Fig. 29). The paper's pure Euler run (its tau =
+    7.4 of the Lagrangian) is not run: its result is the under-resolved
+    one the Euler-AMR runs already show, for ~8 h here.
+  - *Kidder on the eighth shell* (thesis Sec. 3.6): r in [0.9, 1], the
+    eighth sphere's three sectors without the cube (the thesis's "three
+    identically deformed cubes"), gamma = **5/3** (gamma = 1 + 2/d, d = 3;
+    "v0.3 test problems" above), thesis Eq. 3.10 at r = |x_c| with rho_inn
+    = 1, rho_out = 2, P = rho^gamma, at rest; the pressure laws on the
+    inner and outer spheres with P0 = 1 and 2^(5/3) = 3.174802, t_foc =
+    0.254346 (Eq. 3.12; the thesis's 0.254345), exponent -5. Final time
+    **tau_1 = (sqrt 3 / 2) t_foc = 0.220270** (the thesis prints 0.220263,
+    which its own t_foc does not give), radii 0.45 and 0.5; tau_2 = 0.99
+    t_foc = 0.251802 reported if it runs (where the thesis's jet forms).
+    Symmetry walls on the three planes. Resolution n cells along a radius
+    and 2n per sector side (4n along a quarter great circle, as v0.3's 4n
+    over 90 degrees; the thesis's 10 x 40 read so) at **n = 10, 20, 40**:
+    12 n^3 cells, 12,000 to 768,000. Gated with v0.3's Kidder bounds.
+  - *Sedov on the cube* (thesis Sec. 3.5): [0, 1.2]^3 on the brick, n^3
+    at 20 and 40, both orders, and 40 in Euler mode; 80^3 once, in its
+    task. E = 0.106384 in the origin cell, symmetry walls on all six
+    sides, t = 1. Reported against the thesis: its SP limiter (and order
+    1) showed node crossing along the axes and non-convex cells at 45
+    degrees, which 2D EUCCLHYD does not. Measured in Task 44 (`NOTES.md`):
+    at 20^3 both orders reach t = 1, the shock at 0.989 and 0.993.
+  - *The multi-block forest.* The eighth sphere is not a brick: its blocks
+    have different orientations, while today's forest finds every node by
+    its lattice point in one lattice ("The forest behind Mesh"). So the
+    forest generalizes to **blocks, each a brick of trees, glued
+    conformally in any orientation**, a mapping and boundary tags per
+    block side; nodes across blocks found through p4est's inter-tree
+    transforms (face, edge, corner), including edges with 3 trees. A brick
+    is one block, and its dumps stay bit-identical (the forest reference
+    hashes): node and face numbering is first-reach order, which does not
+    depend on how a node is found. The multi-block decks get their own
+    reference hashes, written once when the eighth-sphere mesh task is
+    done, never rewritten. AMR's node placement (Alg. 1, means of
+    corners) is unchanged, so a refined cell on the sphere r = 1.2 has
+    its new boundary nodes on chords (Sec. 5.1: those constraints "would
+    not be met for ... spherical hexahedra"): volume conserved, the
+    boundary faceted where refined, at rest in Sedov.
+  - *Cost on this machine* (`NOTES.md`, "Task 44"): a 3D step costs per
+    cell what a slab's does (29.5 us serial and 18.6 at 4 threads at
+    order 2 on the 40^3 cube, against 29.3 and 17.5 on the Sedov 120
+    slab), ~3 KB of memory per cell; the cube's steps (340 at 20^3)
+    scaled as 1/h. Estimates at 4 threads: Kidder in 3D ~10 min, Guderley
+    in 3D ~2 h, the cube ~1 h (80^3 once ~5 h, 1.5 GB), the shell Kidder
+    ~3.5 h (2.3 GB at 40), the uniform eighth sphere ~1.5 h, its four AMR
+    runs ~3-6 h (2D's Sedov-AMR cost more than its uniform comparator,
+    26.0 against 19.5 min, so this is the least certain). The acceptance
+    ~12-15 h, beside v0.4's re-validation; measured again in each task.
+  - *Known risks*, to report, not tune: the cube's node crossing along the
+    axes (a run that fails is a finding); the junction, where the paper's
+    SP-V "shows some limits" (Part II's spherical implosion, defects
+    "amplified along a triple-point-like topological junction") and the
+    thesis's shell Kidder grew a jet at order 1 by tau_2 and, with its SP
+    limiter, inner-face oscillations at order 2 by tau_1 (our SP-V has
+    Task 23d's boundary controls; if it fails the entropy bound, that is
+    its own task and the gate is not loosened); Kidder's exponential
+    growth of mesh defects at the outer face; Lagrange-AMR's coarsening,
+    which the paper takes to level 0 with its disentangler where our
+    guard may refuse (counted); SP-V's round-off amplification in 3D;
+    Euler-AMR's under-resolution at lmax 2.
+
 ## Testing
 - **Tier 1 — unit tests (Catch2):** one function/equation at a time, test
   written before or alongside implementation, never after.

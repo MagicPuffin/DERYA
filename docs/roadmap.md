@@ -30,7 +30,7 @@ process. Single-material remap is in, as part of AMR (v0.4; Task 31,
 | v0.3 | + Sedov, Kidder, Guderley, LeBlanc (cylindrical, thin slab) | all pass, convergence documented; "pass" per problem below (proposed in Task 16, not yet agreed). **Met** (Task 25) |
 | v0.3.5 | Performance on one machine: serial hot spots, OpenMP threads (no MPI, no p4est) | dumps bit-identical to Task 26's reference at 1, 2, 4 threads; speedup measured; Sedov 120 order 2 in ~15 min wall (below, agreed 2026-12-14). **Met** (Task 30); Sedov 120 19.5 min, the target missed, reason below |
 | v0.4 | + p4est, single-material remap, Lagrange-AMR, Euler-AMR, thin-slab; MPI through p4est/libsc | Sod-AMR and Woodward-Colella-AMR parity with the paper, cylindrical Sedov-AMR, MPI runs bit-identical to one rank (below; proposed in Task 31, agreed by Luca 2026-12-20). Triple point left the gate (multi-material, Task 31). **Met** (Task 41); item 6 gated on Sod-AMR only (Luca, Tasks 40b, 40c) |
-| v0.5 | + genuinely 3D problems, cylindrical geometry; the paper's spherical Sedov on an eighth sphere (Sec. 6.4) | DoD item 2 |
+| v0.5 | + genuinely 3D problems, cylindrical geometry; the paper's spherical Sedov on an eighth sphere (Sec. 6.4); a multi-block forest | DoD item 2 (Kidder on 4 z layers, the slab's numbers), the thesis's Kidder on the eighth shell, the paper's Sedov on its eighth sphere uniform and in Lagrange-AMR (below; proposed in Task 44, agreed by Luca 2026-12-29) |
 | v1.0 | + science demo, restart, report generation | DoD fully met |
 
 ## v0.3 gate (proposed in Task 16, awaiting Luca's agreement)
@@ -229,6 +229,70 @@ Lagrange L1 to its printed digits, every Euler one a little lower (Sod
 Euler-AMR 1.091x held, Woodward-Colella Euler-AMR 0.398x against a
 uniform Euler run that drops too; `vv_catalog.md`). Item 6 stays reported
 on Sedov, both modes, and on Woodward-Colella-AMR in Lagrange mode.
+
+## v0.5 gate (proposed in Task 44, agreed by Luca 2026-12-29)
+Setups, meshes and the reasons for them in `decisions.md` ("v0.5
+setups"). Order 2 with SP-V, both orders where a family is run. Bounds
+are set before any run and not changed after seeing results; the
+factors (0.05, 1%, 1e-2, 1.2x) are v0.3's and v0.4's.
+1. *DoD item 2, cylindrical in 3D:* Kidder at 10, 20 and 40, both
+   orders, on 4 z layers of the radial cell size (the forest): every
+   gated v0.3 Kidder number (the L1 and its rates, the radii, order 2's
+   entropy) equal to the slab run's to the digits `vv_catalog.md`
+   prints, so v0.3's Kidder bounds hold in 3D. Reported: Guderley at 50
+   and 100 to t = 0.9 on 4 layers (the structured mesh, for its axis),
+   compared the same way; for both, |v_z| over max |V| and the z layers'
+   density spread, worst over the dumps, against v0.4's 1e-11 (SP-V
+   amplifies round-off at a speed maximum, Task 43).
+2. *Kidder on the eighth shell* (thesis Sec. 3.6; gamma = 5/3, tau_1 =
+   0.220270), at 10, 20 and 40 cells along a radius, both orders: every
+   run reaches tau_1; the L1 density error falls with resolution and
+   order 2's is below order 1's at every resolution; at 40, the inner
+   and outer radii within 1% of 0.45 and 0.5 at both orders, order 2's
+   max |P / rho^gamma - 1| <= 1e-2 (order 1's reported with its rate),
+   and order 2's rate above order 1's. Reported: the radial scatter
+   (thesis Fig. 3.19), the cells along the junction x = y = z, tau_2 if
+   it runs. If SP-V cannot meet this, that is a finding for its own
+   task; the gate is not loosened.
+3. *Sedov on the eighth sphere* (paper Sec. 6.4; E = 0.106384, t = 1),
+   uniform 20 x 64, 40 x 128 and 80 x 256 (cells along a radius x per
+   great circle), both orders: every run reaches t = 1; the L1 falls
+   with resolution and order 2's is below order 1's at every resolution;
+   at 80 x 256 the shock radius (the densest cell's) within 0.05 of 1 at
+   both orders. Reported: the rates, the peak density against Fig. 29,
+   the spread over radial bins, the permutation error (`decisions.md`),
+   the junction.
+4. *Sedov-AMR on the eighth sphere*, base 20 x 64, each tree's maximum
+   level its initial level + 2, v0.4's AMR parameters:
+   - Lagrange-AMR (Ao2, T = 0.02): shock within 0.05 of 1; L1 at most
+     1.2x the uniform 80 x 256's at order 2. Reported: Adiff (T = 0.05),
+     the cell count over time, the runtime against the uniform run's
+     (the paper's tau = 0.2), refused coarsenings, the permutation error.
+   - Euler-AMR (Ao2 and Adiff): no step redone at first order. Reported:
+     L1, shock and peak density (the paper's own under-resolves at lmax
+     2, Fig. 29), the FCR's counters, the permutation error beside
+     Lagrange-AMR's (more than 10x it opens a task, as Task 42).
+5. *Conservation:* in every AMR run, total mass, momentum and total
+   energy conserved to 1e-12 across every regrid, the mesh volume
+   unchanged by every refinement and coarsening.
+6. *Sedov on the cube* (thesis Sec. 3.5), reported: 20^3 and 40^3, both
+   orders, and 40^3 in Euler mode (80^3 once, in its task): shock, L1,
+   peak density, the axis rows against the diagonal (the thesis's node
+   crossing), the permutation error, Euler's beside the Lagrangian one's
+   (more than 10x opens a task).
+7. *The brick unchanged:* every brick forest dump bit-identical to the
+   forest reference hashes, and the structured mesh's to Task 26's,
+   after the multi-block forest.
+8. *Threads and ranks:* every new deck's dumps bit-identical at 1, 2
+   and 4 threads, from the build without OpenMP, and on 1, 2 and 4 MPI
+   ranks (forest decks), on short runs (long decks cut, Luca 2026-12-28);
+   the multi-block decks against their own reference hashes, written
+   once.
+
+Cost on this machine, estimated from Task 44's measurement (a 3D step
+costs per cell what a slab's does, ~3 KB per cell): items 1-6 ~12-15 h
+of wall time at 4 threads, the eighth sphere's AMR runs the least
+certain (`decisions.md`, "v0.5 setups").
 
 ## v0.3.5 and parallelism (decided by Luca, 2026-11-30)
 Speed comes after the physics: not before v0.3 is accepted (Task 25).

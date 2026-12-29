@@ -2096,3 +2096,54 @@ and ranks section, `"sp-v-split"` now rejected. Checked:
   Woodward-Colella Euler-AMR at 2 and 4 threads, from `build-serial/`
   and on 1, 2 and 4 ranks (`build-mpi/`), against `build/` at one thread:
   dump and summary line the same in 18 of 18.
+
+## Task 44 — v0.5 planning measurements (2026-12-29)
+
+A planning task, no code: these runs used the HEAD build (`build/`,
+Task 43's source) on scratch decks, kept in the scratchpad, not the repo.
+
+**What a 3D step costs.** Sedov at order 2 (SP-V) on the forest, run to
+20 and to 60 steps (`time.max_steps`), the difference over 40 steps, so
+start-up is excluded. The slab is v0.3's Sedov 120 (120 x 120 x 1,
+14,400 cells); the 3D run is the thesis's cube (Sec. 3.5), 40^3 on
+[0, 1.2]^3 (64,000 cells), the energy 0.106384 in the origin cell as a
+pressure region, `(gamma - 1) E / V`:
+
+| Run | Cells | 1 thread, us per cell-step | 4 threads | Peak RSS |
+|---|---|---|---|---|
+| Sedov 120 slab | 14,400 | 29.3 | 17.5 | 57 MB |
+| Cube 40^3 | 64,000 | 29.5 | 18.6 | 205 MB |
+
+So a cell costs the same in 3D as in a slab, though a slab has ~2 nodes
+per cell and 3D ~1, each node then with 8 cells around it instead of 4.
+Memory: (205 - 57) MB over (64,000 - 14,400) cells, ~3.0 KB per cell
+(Task 28's live heap was 2.6 KB per cell on the slab). The desktop's
+load (~1.3) may put the 4-thread numbers a few percent high, within
+Task 26's ~5% noise; the comparison holds, both measured alike.
+
+**The cube at 20^3 to t = 1** (one thread each, the two orders side by
+side): both reach t = 1, no step redone, no entropy-limited stage logged:
+
+| Order | Steps | Wall | Shock (densest cell) | Peak density | L1 over the octant |
+|---|---|---|---|---|---|
+| 1 | 332 | 24.5 s | 0.989 | 4.13 | 1.381e-1 |
+| 2 | 340 | 83.8 s | 0.993 | 4.95 | 1.242e-1 |
+
+L1 against ExactPack's `Sedov(geometry=3, eblast=0.851072)` at t = 1
+(its shock at r = 1, peak 6.000, the mass inside r = 1 within 2e-5 of
+4/3 pi, checked), at each centroid's radius |x_c|. The axis row's peak
+density (4.00, 4.75) above the diagonal's (3.88, 4.23) at both orders,
+one cell's width from the axes and the diagonal. Order 2's last dt,
+3.7e-4 against order 1's 5.3e-3, looked like a squeezed cell: it is the
+final step cut to land on t = 1 (dt 6.9e-3 just before). The dumps carry
+no connectivity, so the thesis's node crossing on the axes is not
+looked for here; Task 46's.
+
+**Constants derived** for `decisions.md`: the eighth sphere's E =
+0.851072 / 8 = 0.106384; the shell Kidder's t_foc = 0.2543457 (thesis Eq.
+3.12, gamma = 5/3, its 0.254345), tau_1 = 0.2202699 (the thesis prints
+0.220263), tau_2 = 0.2518023, P0 = 2^(5/3) = 3.174802 outside, the
+boundary law's exponent -5. The eighth-sphere layout of `decisions.md`
+(the cube one cell, sector layers at levels 0, 1, 2, 2, 3) has 1948
+cells at 20 x 64, 15,584 at 40 x 128, 124,672 at 80 x 256; the shell
+12 n^3 cells.
