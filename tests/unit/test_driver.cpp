@@ -2301,6 +2301,74 @@ TEST_CASE("hydro_run: Kidder's shell to tau_1, 10x40", "[app][integration]") {
   CHECK_THAT(l1[1], WithinRel(l1[2], 2e-3));
 }
 
+TEST_CASE("hydro_run: Kidder 10 on 4 z layers is its slab (v0.5 gate item 1)",
+          "[app][integration]") {
+  // decks/convergence/kidder_z4_10.json: kidder_10's slab with 4 cells in z,
+  // each the slab's thickness (DoD item 2; decisions.md, "v0.5 setups"). A
+  // cylindrical flow is z-invariant, so in exact arithmetic the layers are
+  // the slab: the same steps, each cell the slab cell of its (x, y), v_z =
+  // 0. What the layers add are nodes with no z wall, whose v_z = 0 must come
+  // from the nodal solve, and stencils across z. Measured (Task 45), orders
+  // 1 and 2: density 8.4e-14 and 1.4e-13 from the slab's, velocity 4.9e-15
+  // and 4.1e-14 of the largest speed, |v_z| 1.1e-15 and 3.8e-14 of it. The
+  // gate's comparison (10/20/40, and Guderley on 4 layers):
+  // scripts/cylindrical_3d.py.
+  const hydro::eos::IdealGasEOS eos(2.0);
+  for (const int order : {1, 2}) {
+    INFO("order " << order);
+    std::ostringstream log;
+    const auto run = [&](const std::string& name) {
+      json deck = read_deck_json(name);
+      deck["scheme"] = {{"order", order}};
+      deck["output"] = {{"log_every", 0}};
+      return hydro::app::run(parse_deck(deck.dump()), log);
+    };
+    const hydro::app::RunResult slab = run("convergence/kidder_10");
+    const hydro::app::RunResult layers = run("convergence/kidder_z4_10");
+    CHECK(layers.steps == slab.steps);
+    CHECK(layers.t == slab.t);
+    const HydroState &a = slab.state, &b = layers.state;
+    REQUIRE(b.mesh.num_cells() == 4 * a.mesh.num_cells());
+    const auto density = [&](const HydroState& s) {
+      return hydro::lagrangian::cell_thermo(s, hydro::lagrangian::cell_face_vectors(s.mesh), eos)
+          .density;
+    };
+    const std::vector<double> rho_a = density(a), rho_b = density(b);
+    const std::vector<Vec3> xa = hydro::lagrangian::cell_centers(a.mesh),
+                            xb = hydro::lagrangian::cell_centers(b.mesh);
+    double speed = 0.0;
+    for (Index c = 0; c < a.mesh.num_cells(); ++c) {
+      speed = std::max(speed, std::hypot(a.vel_x[c], a.vel_y[c], a.vel_z[c]));
+    }
+    // Each layer cell against the slab cell nearest it in x-y.
+    std::vector<int> layers_of(a.mesh.num_cells(), 0);
+    double off = 0.0, drho = 0.0, dv = 0.0, vz = 0.0;
+    for (Index c = 0; c < b.mesh.num_cells(); ++c) {
+      Index s = 0;
+      double best = std::numeric_limits<double>::infinity();
+      for (Index q = 0; q < a.mesh.num_cells(); ++q) {
+        const double d = std::hypot(xb[c][0] - xa[q][0], xb[c][1] - xa[q][1]);
+        if (d < best) {
+          best = d;
+          s = q;
+        }
+      }
+      ++layers_of[s];
+      off = std::max(off, best);
+      drho = std::max(drho, std::abs(rho_b[c] - rho_a[s]) / rho_a[s]);
+      dv = std::max(dv, std::hypot(b.vel_x[c] - a.vel_x[s], b.vel_y[c] - a.vel_y[s]));
+      vz = std::max(vz, std::abs(b.vel_z[c]));
+    }
+    INFO("centroids " << off << " apart in x-y, density " << drho << ", velocity " << dv / speed
+                      << " and |v_z| " << vz / speed << " of the largest speed");
+    CHECK(std::all_of(layers_of.begin(), layers_of.end(), [](int n) { return n == 4; }));
+    CHECK(off <= 1e-12);
+    CHECK(drho <= 1e-11);
+    CHECK(dv <= 1e-11 * speed);
+    CHECK(vz <= 1e-11 * speed);
+  }
+}
+
 TEST_CASE("hydro_run: Guderley's converging shock to t = 0.6, 75x20", "[app][integration]") {
   // decks/convergence/guderley_50.json: the quarter disc r in [0, 3], 75 x
   // 20 cells (50 on r in [0, 2]), gamma = 1.4, from the t = 0 profile of

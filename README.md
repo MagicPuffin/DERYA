@@ -50,6 +50,8 @@ bit-identical at 1, 2 and 4 threads, without OpenMP and on 1, 2 and 4 MPI
 ranks. Sod-AMR stays 1D to round-off, and Woodward-Colella Euler-AMR too
 since Task 42's remap fix; on Sedov and on Woodward-Colella-AMR in
 Lagrange mode that check is reported, not gated (Sedov's: Tasks 40c and 43).
+**v0.5** (genuinely 3D problems; gate agreed in Task 44): item 1, Kidder
+on 4 z layers equal to its slab, is met (Task 45).
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)
@@ -139,6 +141,14 @@ Lagrange mode that check is reported, not gated (Sedov's: Tasks 40c and 43).
   t = 0.6, order 2 below order 1 at 0.6 and after the reflection (t =
   0.9). The finest mesh is 100 cells on r in [0, 2]: after the collapse the
   axis cells set dt, so 200 to t = 0.9 would take hours (see
+  [docs/vv_catalog.md](docs/vv_catalog.md))
+- Kidder and Guderley in 3D (Task 45, DoD item 2): on 4 z layers
+  (`decks/convergence/{kidder,guderley}_z4_*.json`) beside their slabs,
+  compared by `python3 scripts/cylindrical_3d.py` (~2.5 h). Kidder's
+  numbers equal the slab's to the printed digits at both orders (within
+  4e-11), so v0.3's Kidder bounds hold in 3D; Guderley's too, but at 100,
+  order 2, where SP-V's factor at a speed maximum amplifies the layers'
+  round-off (L1 at t = 0.9 0.08% apart; see
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - p4est and libsc (v2.8.8) in the build, single rank (Task 33): the
   `forest` module builds a brick of trees, refines, 2:1 balances and

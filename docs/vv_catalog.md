@@ -19,8 +19,8 @@ and the **Kamm-Timmes Sedov solver** (their method, LA-UR-07-2849). Generate via
 |---|---|---|
 | Saltzman piston | mesh-misalignment robustness | High — v0.2: 3 resolutions, both orders (table below) |
 | Taylor-Green vortex (Dobrev et al.; Georges' thesis Sec. 3.2) | smooth convergence order, distorted cells; needs an energy source | Done (v0.2, Task 14) — order 2 unlimited: L1 pressure 5.98e-4 at 160×160, order 1.95 (thesis 1.94), within 25% of the thesis's Table 3.1(b); ctest 10-40, full table `scripts/taylor_green_convergence.py` |
-| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. **Gate met** (Task 23d): with the pressure boundaries' nodal values as SP-V's controls, the first-order V_p and the previous step's (Tasks 23b, 23d), order 2's entropy is 0.0050 at 40 (bound 1e-2), radii within 0.02%, rate 1.84, symmetric to round-off. The thesis's MM limiter (Task 23c, removed in Task 24b) failed (0.033, less accurate than SP-V) (section below). v0.5 (Task 44): on 4 z layers, gated on the slab's numbers (DoD item 2), and the thesis's own spherical Kidder on the eighth shell (gamma = 5/3), gated with the v0.3 bounds |
-| **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry. Cylindrical, v0.3 (Task 24): from ExactPack's profile (rescaled to Caramana-Whalen time) on a polar quarter disc to r = 3; finest mesh 100 (Luca, 2026-12-12: 200 to t = 0.9 would take ~31 h of CPU), the shock within 0.004 of r_s(t) at 100 and 0.003 of the gate's 0.2607 at t = 0.6, order 2 below order 1 at 50 and 100; the MM limiter worse than SP-V and order 1, so removed (Task 24b; section below). v0.5 (Task 44): on 4 z layers at 50 and 100 to t = 0.9, reported against the slab's numbers |
+| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. **Gate met** (Task 23d): with the pressure boundaries' nodal values as SP-V's controls, the first-order V_p and the previous step's (Tasks 23b, 23d), order 2's entropy is 0.0050 at 40 (bound 1e-2), radii within 0.02%, rate 1.84, symmetric to round-off. The thesis's MM limiter (Task 23c, removed in Task 24b) failed (0.033, less accurate than SP-V) (section below). v0.5 (Task 44): on 4 z layers, gated on the slab's numbers (DoD item 2): **met** (Task 45), every number at its printed digits, within 4e-11 unrounded (section below); and the thesis's own spherical Kidder on the eighth shell (gamma = 5/3), gated with the v0.3 bounds |
+| **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry. Cylindrical, v0.3 (Task 24): from ExactPack's profile (rescaled to Caramana-Whalen time) on a polar quarter disc to r = 3; finest mesh 100 (Luca, 2026-12-12: 200 to t = 0.9 would take ~31 h of CPU), the shock within 0.004 of r_s(t) at 100 and 0.003 of the gate's 0.2607 at t = 0.6, order 2 below order 1 at 50 and 100; the MM limiter worse than SP-V and order 1, so removed (Task 24b; section below). v0.5 (Task 44): on 4 z layers at 50 and 100 to t = 0.9, reported against the slab's numbers (Task 45): equal at their printed digits but order 2 at 100, its L1 at 0.9 6.160e-2 against 6.155e-2 (SP-V's factor at a speed maximum, section below) |
 | LeBlanc | severe density/pressure jump, Riemann robustness | v0.3 (Tasks 19-19c): gate met on the layered meshes (shock +0.013 at order 2, 900 base); the uniform meshes are reported (shock 0.3-0.4 ahead, start-up entropy) |
 | Coggeshall (pure-hydro subset) | adiabatic self-similar compression | Low — Kidder covers similar ground |
 | Gresho vortex | low-Mach vorticity preservation | Low for v1.0 |
@@ -1098,7 +1098,84 @@ their uniform comparators). Item 6 with it: Sedov-AMR 4.1e-5, 1.8e-11
 Euler-AMR 4.5e-14, 2.1e-12, within the bound as SP-V's; Woodward-Colella-AMR
 in Lagrange mode 2.1e-14, 1.2e-11 (SP-V 8.5e-12, reported).
 
-## Methodology (run alongside every test, not a test itself)
+## Cylindrical problems in 3D (Task 45, v0.5 gate item 1)
+
+`python3 scripts/cylindrical_3d.py` runs Kidder at 10, 20 and 40 (the
+forest) and Guderley at 50 and 100 to t = 0.9 (the structured mesh, for
+its axis), both orders (order 2 with SP-V), each on its v0.3 slab and on
+4 z layers, `decks/convergence/<problem>_z4_<n>.json` (the slab's deck
+with 4 cells in z, each as thick as the slab: the radial cell size),
+measured by `convergence.py` as the slabs are. A cylindrical flow is
+z-invariant, so in exact arithmetic the 4-layer run is the slab run. One
+build (Task 44's source), each run at one thread but Guderley 100 at
+order 2 on 4 layers at two; costs and the trace in `NOTES.md`, "Task 45".
+
+**Kidder (gated): met.** Every gated number of each 4-layer run (the L1
+and its rate, the inner and outer radii, order 2's entropy) equals the
+slab run's at the digits the Kidder section prints, and the slab runs
+give those digits, so v0.3's Kidder bounds hold in 3D; `convergence.py`'s
+v0.3 Kidder gate passes on the 4-layer runs too. Each number below is the
+slab's and the 4 layers' alike; the difference is the largest over the
+L1, rate, radii and entropy, relative and unrounded; item 6's two
+quantities (reported) at the final dump, t = tau_1:
+
+| n, order | L1 (rate) | radii | entropy | steps | 4 layers - slab | \|v_z\| / max \|V\| | z-layer density spread |
+|---|---|---|---|---|---|---|---|
+| 10, 1 | 6.780e-03 | 0.43938, 0.49651 | 0.360 | 221 | 1.2e-13 | 1.1e-15 | 4.0e-14 |
+| 20, 1 | 3.842e-03 (0.82) | 0.44478, 0.49834 | 0.180 | 450 | 1.3e-13 | 3.2e-15 | 1.0e-13 |
+| 40, 1 | 2.090e-03 (0.88) | 0.44741, 0.49919 | 0.090 | 910 | 2.7e-12 | 6.9e-15 | 2.8e-13 |
+| 10, 2 | 2.836e-03 | 0.44907, 0.49913 | 0.0195 | 227 | 7.9e-13 | 3.8e-14 | 8.8e-14 |
+| 20, 2 | 8.276e-04 (1.78) | 0.44977, 0.49978 | 0.0100 | 456 | 1.2e-11 | 4.2e-13 | 3.5e-13 |
+| 40, 2 | 2.315e-04 (1.84) | 0.44994, 0.49995 | 0.0050 | 915 | 3.6e-11 | 9.6e-12 | 6.1e-12 |
+
+Item 6 is within v0.4's 1e-11 on every Kidder run, closest at 40, order
+2. ctest's "Kidder 10 on 4 z layers is its slab" checks the 10 runs cell
+by cell at both orders (density within 1.4e-13 of the slab's).
+
+**Guderley (reported).** Order 1 at 50 and 100 and order 2 at 50: every
+number equal to the slab's at its printed digits (the L1 at 0.6 and 0.9,
+their rates, the shock at 0.6, the steps; the trajectory, peak density
+and ring spread too), within 6.4e-11 unrounded (the ring spread at order
+2, 50: 4.9e-9 of 3.15). Order 2 at 100 is not:
+
+| Guderley 100, order 2 | slab (printed) | 4 layers | relative difference |
+|---|---|---|---|
+| L1 at 0.6 (rate) | 4.968e-02 (0.78) | 4.968e-02 (0.78) | 4.7e-5 |
+| L1 at 0.9 (rate) | 6.155e-02 (0.97) | **6.160e-02** (0.97) | 8.0e-4 |
+| shock at 0.6 | 0.2584 | 0.2584 | 6.6e-6 |
+| peak density at 0.9 | 75.48 | **75.50** | 2.6e-4 |
+| ring spread at 0.9 | 2.33 | **2.68** | 0.15 |
+| steps | 15044 | **15431** | 2.6e-2 |
+
+Item 6, worst over the 8 dumps (t = 0.1, ..., 0.7 and 0.9): order 1
+2.4e-15 and 1.8e-14 at 50, 6.7e-15 and 6.2e-14 at 100, within 1e-11;
+order 2 7.7e-12 and 5.2e-10 at 50, 3.7e-5 and 1.8e-3 at 100 (t = 0.5),
+above it. Order 2 below order 1 at 0.9 still holds on 4 layers (6.160e-2
+against 1.041e-1).
+
+**Why Guderley 100 at order 2 departs: SP-V's factor at a speed maximum,
+no defect in z.** Its layers stay at round-off to t = 0.17, then part in
+jumps: in a column behind the converging shock, from 1.5e-13 to 2e-12 at
+step 145 and from 3e-12 to 6.6e-10 at step 161, with no entropy-limited
+cell before t = 0.2; layers 0 and 3 (at the z walls) go one way, 1 and 2
+the other. A diagnostic build printing Eq. 7's factors there: at step
+161 the column's cells are the fastest of their stencil in x-y, so the
+slab's chi_V is exactly 0 (Barth-Jespersen's max a_i - d is 0, the cell's
+own value among the controls); on 4 layers its z neighbours, as fast as
+it but for round-off, can be faster, and chi_V = eps / max_j (b_j - d)
+becomes 2e-8 to 6.7e-6, different in each layer (chi_P 1e-8 to 1e-7,
+the slab's ~1e-11). That factor scales the whole velocity gradient, the
+hoop strain included: SP-V's amplification of round-off across layers,
+known since Task 40b, that Task 43 could not remove without losing
+accuracy (Eq. 7 stays). Controls, the slab with its round-off moved:
+shifted in z (to [0.06, 0.08] at 100, [0.12, 0.16] at 50) it gives every
+printed number and the same steps, its density within 1.6e-13 of the
+slab's to t = 0.7 and 5.5e-10 at 0.9; on its sector rotated by 30
+degrees, to t = 0.2, within 2.8e-13. And planar Noh at order 2 behaves
+alike on 4 layers in y and in z (`NOTES.md`): the order-2 path treats z
+as it treats y.
+
+
 - **Grid Convergence Index / Richardson extrapolation** (Roache) — run every
   test at ≥3 resolutions, assert observed order matches formal order, not
   just "passes at one resolution."

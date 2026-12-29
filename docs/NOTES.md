@@ -2147,3 +2147,95 @@ boundary law's exponent -5. The eighth-sphere layout of `decisions.md`
 (the cube one cell, sector layers at levels 0, 1, 2, 2, 3) has 1948
 cells at 20 x 64, 15,584 at 40 x 128, 124,672 at 80 x 256; the shell
 12 n^3 cells.
+
+## Task 45 — cylindrical problems in 3D (2026-12-29)
+
+**The runs.** `scripts/cylindrical_3d.py` (new) on `build/`'s binary,
+frozen to the scratchpad (Task 44's source), with `--work` and the
+decks, dumps and logs kept there. 20 runs from 11:56 to 14:28 (2 h 32
+min of wall), in three chains side by side on this 2-core machine (the
+desktop's load ~1.5 besides): Guderley 100 at order 2 on 4 layers at 2
+threads (2 h 32 min); the other runs at one thread each. Wall times (one
+thread, slowed by the contention):
+
+| Run | Slab | 4 layers |
+|---|---|---|
+| Kidder 10 / 20 / 40, order 1 | 1 / 9 / 58 s | 3 / 32 / 235 s |
+| Kidder 10 / 20 / 40, order 2 | 3 / 30 / 198 s | 10 / 103 / 858 s |
+| Guderley 50 / 100, order 1 | 74 / 1096 s | 278 / 4215 s |
+| Guderley 50 / 100, order 2 | 299 / 4637 s | 1199 / 9120 s (2 threads) |
+
+A 4-layer run costs 3.3-4.3x its slab's at one thread, the cells 4x.
+No step redone at first order in any run. Entropy-limited cell-stages:
+none on Kidder or at order 1; Guderley 50 and 100 at order 2, 17 and 94
+on the slab, 95 and 288 on 4 layers (4 identical layers would give 68
+and 376). The script's first full read failed on Guderley 100's z
+columns, grouped by centroid to 1e-7 when the layers had drifted 7e-6
+apart: on the structured mesh they are grouped by index now (`i + nx (j
++ ny k)`). Results in `vv_catalog.md`, "Cylindrical problems in 3D";
+Kidder's gate passes, and every Guderley number equals the slab's but
+order 2 at 100.
+
+**`convergence.py`** keeps each fresh run's log beside its dump (the
+redone-step and entropy-limiter counts were lost before), and `run_one`
+takes a deck family, `<problem>_z4` measured as `<problem>`.
+
+**Tracing Guderley 100 at order 2** (scratch decks in the scratchpad,
+not the repo; one thread):
+- *Where and when.* The z-layer density spread over the dumps: 5.6e-14
+  (t = 0.1), 2.6e-10, 3.7e-8, 2.8e-8, 1.8e-3 (0.5), 1.5e-3, 1.2e-4,
+  1.1e-4 (0.9). At t = 0.2 the layers differ from the slab only at i =
+  39-51 of 150, behind the converging shock (at i = 38), most
+  at i = 45-46 (1.4e-9), the sign alternating with j, layers 0 and 3 (at
+  the walls) against 1 and 2: symmetric about the mid-plane, as the
+  round-off is (V_p's z component exactly 0 on a wall, round-off on an
+  interior face).
+- *Probes* (`--probe`, the 4 cells of column (45, 20) and the slab's
+  cell, to t = 0.2): 1.5e-13 to 2.0e-12 at step 145 (t = 0.173), 3.4e-12
+  to 6.6e-10 at step 161 (t = 0.1905), level between; each layer ~3e-10
+  from the slab at once. Discrete events, not a growing mode. Cut runs to
+  t = 0.17, 0.18 and 0.2: 143, 152 and 170 steps on both meshes, no
+  entropy-limited cell-stage. The slab's cells fastest of their 3 x 3
+  stencil (moving ones) are at i = 42 and 45 at t = 0.17, 43 at 0.18,
+  40 and 43 at 0.2.
+- *Eq. 7's factors* (a scratch build of HEAD printing chi_P and chi_V
+  for i = 40-50, j = 18-22, every stage; its dumps byte-identical to the
+  frozen binary's): at step 161's second stage the slab's chi_V at i =
+  45, j = 18-22 is exactly 0 and the layers' 0 to 6.7e-6, each layer its
+  own (j = 20: 3.7e-6, 3.5e-8, 0, 3.7e-6), chi_P ~1e-11 against 1e-8 to
+  1e-7; at step 162 the neighbours (i = 44) follow in chi_P. The earlier
+  0-or-1 mismatches (steps 5-21, i = 40-41) are at near-rest cells ahead
+  of the shock, where the gradient is ~0 and the factor changes nothing.
+  So at a speed maximum Barth-Jespersen's max a_i - d is exactly 0 on the
+  slab (the cell's own value among the controls) and the round-off eps
+  of a z neighbour's speed on 4 layers, and chi_V = eps / max_j (b_j - d)
+  scales the whole velocity gradient, the hoop strain with it: Task
+  40b's amplification, which Task 43 could not remove at an acceptable
+  cost.
+- *Controls* (the slab with its round-off moved, nothing in z to
+  couple): shifted to z in [0.06, 0.08], Guderley 100 at order 2 in full
+  (2 threads, 37 min): 15044 steps, every printed number (L1 at 0.9
+  within 3e-11, relative), density within 1.6e-13 of the slab's up to t
+  = 0.7 and 5.5e-10 at 0.9, 76 entropy-limited cell-stages (94); the same
+  at 50 (z in [0.12, 0.16]): 6.2e-14 at 0.9, 21 cell-stages (17), every
+  printed number. Rotated to theta in [30, 120] degrees, to t = 0.2:
+  2.8e-13 at both limiters. The entropy limiter's count moves with
+  round-off (near-rest cells, D_c and W_c both ~0) without consequence.
+- *Unlimited gradients* (`"limiter": "none"`, to t = 0.2): Guderley 100 on
+  4 layers parts from its slab by 6.0e-7 (spread 1.1e-6), more than with
+  SP-V, while the shifted and rotated slabs stay at 1.2e-13 and 2.8e-13.
+  Planar Noh 100 (structured, order 2, to t = 0.6) on 4 layers in y and
+  in z: with SP-V both at round-off (layer spread 4.7e-14 in y, 2.7e-14
+  in z), unlimited both 6.0e-6 and 7.0e-6. So the order-2 path treats z as
+  y; in Guderley the z layers and the sector's theta are not alike (the
+  cells shrink in r and theta, not in z).
+
+No defect in z, so no solver change: Guderley stays reported, its
+departure at 100 explained. The Kidder runs show nothing of it (9.6e-12
+at 40, order 2, the closest to the 1e-11 bound).
+
+**ctest** adds "Kidder 10 on 4 z layers is its slab": both orders, each
+layer's cells matched to the slab's by centroid (within 1e-12), density
+within 1e-11 relative and velocity within 1e-11 of the largest speed
+(measured 8.4e-14 and 1.4e-13, 4.9e-15 and 4.1e-14; |v_z| 1.1e-15 and
+3.8e-14); 32 s at one thread under load.

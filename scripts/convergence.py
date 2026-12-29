@@ -367,9 +367,13 @@ def shock_position(dump, level=2.5e-3):
     return x0 + (r0 - level) / (r0 - r1) * (x1 - x0)
 
 
-def run_one(hydro_run, problem, n, order, work, limiter="sp-v", reuse=False):
+def run_one(hydro_run, problem, n, order, work, limiter="sp-v", reuse=False, family=None):
+    """One run of decks/convergence/<family>_<n>.json (family defaults to
+    problem; another family is the problem's on another mesh, measured as
+    problem's), its deck, dump and log (stdout and stderr) kept in work."""
     work = pathlib.Path(work).resolve()  # the deck's dump paths, the same from any cwd
-    deck = json.loads((DECKS / f"{problem}_{n}.json").read_text())
+    family = family or problem
+    deck = json.loads((DECKS / f"{family}_{n}.json").read_text())
     if problem == "guderley" and n in GUDERLEY_SHORT:
         deck["time"]["t_end"] = GUDERLEY_TIMES[0]
         deck["output"]["dumps"] = [d for d in deck["output"]["dumps"]
@@ -377,15 +381,15 @@ def run_one(hydro_run, problem, n, order, work, limiter="sp-v", reuse=False):
     deck.setdefault("scheme", {})["order"] = order
     if order == 2:
         deck["scheme"]["limiter"] = limiter
-    deck_path = work / f"{problem}_{n}_o{order}.json"
-    dump_path = work / f"{problem}_{n}_o{order}_dump.json"
+    deck_path = work / f"{family}_{n}_o{order}.json"
+    dump_path = work / f"{family}_{n}_o{order}_dump.json"
     # The deck moves to work: its input files by absolute path, its
-    # intermediate dumps into work (<problem>_<n>_o<order>_t<t>_dump.json).
+    # intermediate dumps into work (<family>_<n>_o<order>_t<t>_dump.json).
     initial = deck["initial"]
     if "radial_profile" in initial:
         initial["radial_profile"] = str((DECKS / initial["radial_profile"]).resolve())
     for d in deck.get("output", {}).get("dumps", []):
-        d["path"] = str(work / f"{problem}_{n}_o{order}_t{d['t']}_dump.json")
+        d["path"] = str(work / f"{family}_{n}_o{order}_t{d['t']}_dump.json")
     text = json.dumps(deck)
     if (reuse and dump_path.exists() and deck_path.exists()
             and deck_path.read_text() == text):
@@ -397,6 +401,7 @@ def run_one(hydro_run, problem, n, order, work, limiter="sp-v", reuse=False):
         proc = subprocess.run([str(hydro_run), str(deck_path), str(dump_path)],
                               capture_output=True, text=True)
         elapsed = time.time() - start
+        (work / f"{family}_{n}_o{order}.log").write_text(proc.stdout + proc.stderr)
         if proc.returncode != 0:
             return {"error": proc.stderr.strip() or proc.stdout.strip(), "time": elapsed}
     dump = json.loads(dump_path.read_text())
@@ -696,8 +701,9 @@ def main():
     parser.add_argument("--markdown", action="store_true",
                         help="print the table as Markdown (for vv_catalog.md)")
     parser.add_argument("--keep-dumps", type=pathlib.Path, default=None,
-                        help="write the decks and dumps here (<problem>_<n>_o<order>_dump.json) "
-                             "instead of a temporary directory, e.g. for plot_comparison.py")
+                        help="write the decks, dumps and logs here (<problem>_<n>_o<order>_dump"
+                             ".json, .log) instead of a temporary directory, e.g. for "
+                             "plot_comparison.py")
     parser.add_argument("--reuse", action="store_true",
                         help="with --keep-dumps: read the dump of a run whose deck is "
                              "unchanged there instead of running it again")

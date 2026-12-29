@@ -243,7 +243,15 @@ factors (0.05, 1%, 1e-2, 1.2x) are v0.3's and v0.4's.
    and 100 to t = 0.9 on 4 layers (the structured mesh, for its axis),
    compared the same way; for both, |v_z| over max |V| and the z layers'
    density spread, worst over the dumps, against v0.4's 1e-11 (SP-V
-   amplifies round-off at a speed maximum, Task 43).
+   amplifies round-off at a speed maximum, Task 43). **Met** (Task 45,
+   `scripts/cylindrical_3d.py`; `vv_catalog.md`, "Cylindrical problems
+   in 3D"): every gated Kidder number of the 4-layer runs equal to the
+   slab's at its printed digits (within 4e-11 unrounded), `convergence.py`'s
+   Kidder gate passing on them, item 6 within 1e-11 on every Kidder run
+   (worst 9.6e-12 and 6.1e-12, at 40, order 2). Guderley equal at its
+   printed digits but order 2 at 100 (L1 at 0.9 6.160e-2 against
+   6.155e-2, 15431 steps against 15044; item 6 3.7e-5 and 1.8e-3, at 50
+   5.2e-10), traced to SP-V's factor at a speed maximum, no defect in z.
 2. *Kidder on the eighth shell* (thesis Sec. 3.6; gamma = 5/3, tau_1 =
    0.220270), at 10, 20 and 40 cells along a radius, both orders: every
    run reaches tau_1; the L1 density error falls with resolution and

@@ -21,8 +21,11 @@ a refined layer at the contact; Sedov 30/60/120; Kidder 10/20/40 in r;
 Guderley 50/100, the cells on r in [0, 2], of a mesh to r = 3, and 200,
 measured to t = 0.6 only) are in
 [decks/convergence/](../decks/convergence/); run them with
-`python3 scripts/convergence.py` (`--keep-dumps DIR` keeps the dumps for
-plotting).
+`python3 scripts/convergence.py` (`--keep-dumps DIR` keeps the dumps and
+logs, for plotting). Kidder and Guderley also come on 4 z layers,
+`kidder_z4_<n>` and `guderley_z4_<n>` (the slab decks with 4 cells in z,
+each the slab's thickness; v0.5's DoD item 2), run beside their slabs by
+`python3 scripts/cylindrical_3d.py`, which compares the two.
 
 The reader rejects unknown keys, so a misspelled key is an error, not a
 silently ignored setting. The parser is in `src/io/deck.cpp`.

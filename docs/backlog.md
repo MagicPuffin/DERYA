@@ -3035,7 +3035,10 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   gated, Guderley reported. No solver change expected: a 3D run that
   differs from its slab beyond the printed digits is a defect in z, traced
   with `--probe` (stop condition as usual). ~2 h of runs, Guderley 100 the
-  most
+  most — ✅ DONE (below): Kidder's gate met, every number at its printed
+  digits (within 4e-11); Guderley equal but order 2 at 100 (L1 at 0.9
+  6.160e-2 against 6.155e-2), traced to SP-V's factor at a speed maximum,
+  no defect in z, no solver change
 - **Task 46 — Sedov on the cube (thesis Sec. 3.5)**: an energy spike at a
   point in 3D (a deck form: a total energy into the cells with a node at
   the point); the spherical Sedov oracle (`gen_oracle_data.py`, ExactPack
@@ -3083,3 +3086,47 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   brick decks' hashes unchanged (forest and structured); `make_report.py`
   extended with the v0.5 tables and figures (after the paper's Figs.
   28-29 and the thesis's 3.13-3.19); README and roadmap
+
+## Task 45 — Cylindrical problems in 3D (DoD item 2) — ✅ DONE
+Files: `decks/convergence/{kidder_z4_{10,20,40},guderley_z4_{50,100}}.json`
+and `scripts/cylindrical_3d.py` (new); `scripts/convergence.py` (`run_one`
+takes a deck family and keeps each run's log); `tests/unit/test_driver.cpp`
+(a new ctest); `docs/{deck_format,vv_catalog,roadmap,backlog,NOTES}.md`,
+`README.md`. No solver change.
+- [x] Decks: the slab decks with 4 cells in z, each the slab's thickness
+      (dr), the dumps and outputs renamed; Kidder on the forest, Guderley
+      on the structured mesh, as their slabs
+- [x] `scripts/cylindrical_3d.py`: runs each family on its slab and on 4
+      layers (`--meshes`, `--problems`, `--sizes`, `--orders`, `--work
+      --reuse` to run selections side by side and read them all), prints
+      every number of both beside `vv_catalog.md`'s digits and their
+      unrounded relative difference, each run's steps redone and
+      entropy-limited cell-stages (from its log), and item 6's two
+      quantities on the 4-layer runs, worst over the dumps, against 1e-11
+      (z columns by index on the structured mesh, by centroid on the
+      forest); runs `convergence.py`'s Kidder gate on the 4-layer runs;
+      exit 0 iff Kidder's gated numbers match
+- [x] The 20 runs (2 h 32 min of wall, `NOTES.md`): **the gate item is
+      met**. Kidder: every number of the 4-layer runs equal to the
+      slab's and to the printed digits, within 4e-11 unrounded (order
+      2's entropy at 40); `convergence.py`'s Kidder gate passes on them;
+      item 6 within 1e-11 on every run (worst 9.6e-12, 6.1e-12 at 40,
+      order 2). Guderley (reported): equal at order 1 and at 50 (within
+      6.4e-11; item 6 at 50, order 2, 7.7e-12 and 5.2e-10); order 2 at
+      100 not: L1 at 0.9 6.160e-2 against 6.155e-2, peak 75.50 against
+      75.48, ring spread 2.68 against 2.33, 15431 steps against 15044,
+      item 6 3.7e-5 and 1.8e-3. No step redone in any run
+- [x] Guderley 100's departure traced (`--probe`, a diagnostic scratch
+      build printing Eq. 7's factors, control runs; `NOTES.md`): at
+      cells behind the shock that are the fastest of their x-y stencil
+      the slab's chi_V is exactly 0, the 4 layers' the round-off of their
+      z neighbours' speeds over the cell's own extrapolations, up to
+      6.7e-6, different in each layer: SP-V's amplification of round-off
+      across layers (Tasks 40b, 43; Eq. 7 stays). The slab with its
+      round-off moved (shifted in z, in full at 50 and 100; its sector
+      rotated, to t = 0.2) keeps every printed number, within 1.6e-13 to
+      t = 0.7; planar Noh at order 2 behaves alike on 4 layers in y and
+      in z. No defect in z, so no solver change; Guderley stays reported
+- [x] ctest "Kidder 10 on 4 z layers is its slab" (both orders, cell by
+      cell, 1e-11; measured 1.4e-13 at worst); ctest 205 of 205 in
+      `build/`
