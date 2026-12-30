@@ -74,17 +74,20 @@ struct RadialProfile {
 // outside the table's [r.front(), r.back()].
 std::array<double, 3> radial_profile_at(const RadialProfile& profile, double r);
 
-// Point blast (Sedov) in x-y, a line source along z: energy_per_length times
-// the slab's z thickness (mesh.max[2] - mesh.min[2]) goes, as internal energy,
-// into the cells with a node on the line through `at` parallel to z (in x-y
-// to 1e-12 of the box size; at[2] is not used), split by mass (so they share
-// one eps), replacing their background internal energy. On a slab one cell
-// thick these are the cells with a node at `at`; on a forest refined in z,
-// every layer's. The rest of the state is the background's and
-// the regions'.
+// Point blast (Sedov), one of two forms. With energy_per_length > 0, a point
+// in x-y, a line source along z: energy_per_length times the slab's z
+// thickness (mesh.max[2] - mesh.min[2]) goes, as internal energy, into the
+// cells with a node on the line through `at` parallel to z (in x-y to 1e-12
+// of the box size; at[2] is not used). On a slab one cell thick these are the
+// cells with a node at `at`; on a forest refined in z, every layer's. With
+// energy > 0 (energy_per_length 0), a point in 3D: energy goes into the
+// cells with a node at `at` (to 1e-12 of the box size). Either way it is
+// split by mass (so they share one eps), replacing their background internal
+// energy. The rest of the state is the background's and the regions'.
 struct EnergySpike {
   Vec3 at = {0.0, 0.0, 0.0};
   double energy_per_length = 0.0;
+  double energy = 0.0;
 };
 
 // Prescribed energy source. TaylorGreen: thesis Eq. 3.6, with the constants

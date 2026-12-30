@@ -3047,7 +3047,12 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   the radial-bin spread, the permutation error by centroid match); 20^3
   and 40^3 at both orders and 40^3 in Euler mode, 80^3 once (~5 h);
   reported against the thesis's Figs. 3.13-3.14 (node crossing on the
-  axes, looked for with a connectivity-aware dump or probes)
+  axes, looked for with a connectivity-aware dump or probes) — ✅ DONE
+  (below): every run reaches t = 1, the shock within 0.011 of 1,
+  permutation error at round-off (Euler's 5.4x the Lagrangian one's,
+  within 10x); the thesis's node crossing and non-convex cells reproduced
+  in the cells around the origin cell, the same few at every resolution;
+  v0.3's cylindrical oracle found wrong at one sample (Luca to decide)
 - **Task 47 — Multi-block forest**: `Forest` from blocks, each a brick of
   trees, glued conformally in any orientation (a p8est connectivity from
   vertices and tree-to-vertex lists, `p8est_connectivity_complete`); nodes
@@ -3130,3 +3135,59 @@ takes a deck family and keeps each run's log); `tests/unit/test_driver.cpp`
 - [x] ctest "Kidder 10 on 4 z layers is its slab" (both orders, cell by
       cell, 1e-11; measured 1.4e-13 at worst); ctest 205 of 205 in
       `build/`
+
+## Task 46 — Sedov on the cube (thesis Sec. 3.5) — ✅ DONE
+Files: `src/io/deck.{hpp,cpp}`, `src/app/driver.{hpp,cpp}` (the point
+spike); `decks/spherical/sedov_cube_{20,40,80}.json` and
+`scripts/spherical_3d.py` (new); `scripts/gen_oracle_data.py` and
+`tests/oracle_data/sedov_sphere.json` (new); `tests/unit/test_driver.cpp`;
+`docs/figures/sedov_cube.png` (new);
+`docs/{deck_format,decisions,vv_catalog,roadmap,backlog,NOTES}.md`,
+`README.md`.
+- [x] `initial.energy_spike`'s point form, `"energy"`: the total energy
+      into the cells with a node at the point (to 1e-12 of the box
+      size), exactly one of it and `energy_per_length`; the line source
+      unchanged, every existing deck bit-identical. Tests: the parse, and
+      the corner cell or the 8 cells around a node of a 4^3 forest
+      holding it, a point on a node's line but not at a node refused
+- [x] `sedov_sphere.json`: ExactPack `Sedov(geometry=3, eblast =
+      0.851072)` at t = 1, at its own 3001 evaluation points on [0, 2.1]
+      (it interpolates between them, across the shock otherwise); the
+      mass inside the shock within 2e-5 of 4/3 pi r_s^3
+- [x] `scripts/spherical_3d.py`: the cube's runs (20^3 and 40^3 both
+      orders, 40^3 Euler, 80^3 order 2 with `--sizes 80`), each with a
+      one-step run of its deck to t = 1e-14 that places nodes and cells in
+      the brick's lattice (the forest's order depends only on the mesh;
+      at 1e-9 the spike's nodes, given a velocity at once by the nodal
+      solver, moved 1.3e-6 h at 80^3, past the lattice check);
+      L1 over the volume and its rate, shock, peak, radial-bin spread,
+      the permutation error (cells matched by centroid to 1e-8 of 1.2,
+      cells without an image counted), the axis rows against the
+      diagonal, and on the Lagrangian runs the crossed and non-convex
+      faces of each symmetry plane, the cells with a non-positive corner
+      volume and the nodes out of order along each axis; Euler's
+      permutation error over the Lagrangian 40^3's against 10x; `--plot`
+      (the thesis's Figs. 3.13-3.14); exit 0 iff every run reaches t = 1
+- [x] The runs (`vv_catalog.md`, "Sedov on the cube"; `NOTES.md`): every
+      run reaches t = 1, no step redone, no entropy-limited cell-stage.
+      Shock 0.989-1.000, order 2 below order 1 at 20 and 40 (L1 1.259e-1
+      and 9.327e-2 against 1.383e-1 and 1.016e-1, rates 0.43-0.44); at
+      80^3, order 2, the shock at 0.9998, peak 5.97, L1 5.579e-2 (rate
+      0.74 from 40). Permutation error 2e-14 to 1.2e-13 (round-off,
+      growing with the steps); Euler's 2.5e-13, 5.4x
+      the Lagrangian run's: within 10x, no task. The thesis's flaws
+      reproduced: on each axis the origin cell's far corner ends beyond
+      the next node (20^3, order 2: 0.6430 against 0.6302), a crossed
+      face on each symmetry plane on either side of its diagonal, 2-3
+      non-convex faces at 45 degrees, 10-16 cells with a non-positive
+      corner volume, all around the origin cell and the same counts at
+      20, 40 and 80 (order 2)
+- [x] Found: v0.3's `sedov.json` has its sample at r = 1 interpolated
+      across the shock (2.46 for ~6), so v0.3's printed Sedov L1 are 0-5.5%
+      low (120: 5.227e-2 and 1.896e-2 against 5.437e-2 and 1.930e-2) and
+      v0.4's Sedov-AMR ratio is 0.988x, not 0.973x; no verdict changes.
+      Left as it is: **open for Luca**, whether to regenerate it (and
+      re-print those numbers) in a task of its own
+- [x] The MPI ranks test's deck list: Task 45's `kidder_z4_<n>` added
+      (missing, so that test's own check would fail), and the cube decks;
+      their sections pass in `build-mpi/`. ctest 206 of 206 in `build/`

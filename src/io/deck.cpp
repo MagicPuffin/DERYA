@@ -313,12 +313,16 @@ void parse_kidder(const json& j, Deck& deck) {
 
 void parse_energy_spike(const json& j, Deck& deck) {
   const std::string path = "initial.energy_spike";
-  object(j, path, {"at", "energy_per_length"});
+  object(j, path, {"at", "energy_per_length", "energy"});
   EnergySpike spike;
   spike.at = vec3(required(j, path, "at"), path + ".at");
-  spike.energy_per_length =
-      number(required(j, path, "energy_per_length"), path + ".energy_per_length");
-  if (!(spike.energy_per_length > 0.0)) fail(path + ".energy_per_length", "must be > 0");
+  if (j.contains("energy_per_length") == j.contains("energy")) {
+    fail(path, "expected exactly one of \"energy_per_length\" and \"energy\"");
+  }
+  const char* key = j.contains("energy") ? "energy" : "energy_per_length";
+  double& value = j.contains("energy") ? spike.energy : spike.energy_per_length;
+  value = number(j.at(key), path + "." + key);
+  if (!(value > 0.0)) fail(path + "." + key, "must be > 0");
   deck.energy_spike = spike;
 }
 

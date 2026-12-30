@@ -40,7 +40,8 @@ bool inside(const io::Region& r, const Vec3& x) {
 }
 
 // Deposits the deck's energy spike (io::EnergySpike) into s: a line source
-// along z through its point, into the cells with a node on that line.
+// along z through its point, into the cells with a node on that line, or a
+// point source, into the cells with a node at the point.
 void deposit_energy_spike(const io::Deck& deck, HydroState& s) {
   const io::EnergySpike& spike = *deck.energy_spike;
   const mesh::Mesh& m = s.mesh;
@@ -48,6 +49,7 @@ void deposit_energy_spike(const io::Deck& deck, HydroState& s) {
                                  deck.mesh.y_max - deck.mesh.y_min,
                                  deck.mesh.z_max - deck.mesh.z_min);
   const double tol = 1e-12 * size;
+  const bool point = spike.energy > 0.0;
   // The cells' mass is summed in global cell order: this rank's cells', then
   // every rank's in rank order (mesh::Partition).
   std::vector<Index> cells;
@@ -55,7 +57,8 @@ void deposit_energy_spike(const io::Deck& deck, HydroState& s) {
   for (Index c = 0; c < m.num_cells(); ++c) {
     const mesh::IndexRange nodes = m.cell_nodes_of(c);
     const bool touches = std::any_of(nodes.begin(), nodes.end(), [&](Index p) {
-      return std::hypot(m.node_x[p] - spike.at[0], m.node_y[p] - spike.at[1]) <= tol;
+      const double dx = m.node_x[p] - spike.at[0], dy = m.node_y[p] - spike.at[1];
+      return (point ? std::hypot(dx, dy, m.node_z[p] - spike.at[2]) : std::hypot(dx, dy)) <= tol;
     });
     if (!touches) continue;
     cells.push_back(c);
@@ -66,11 +69,18 @@ void deposit_energy_spike(const io::Deck& deck, HydroState& s) {
   for (const double cell_mass : masses) mass += cell_mass;
   if (masses.empty()) {
     std::ostringstream msg;
-    msg << "initial_state: no cell has a node on the energy spike's line (x, y) = ("
-        << spike.at[0] << ", " << spike.at[1] << ")";
+    if (point) {
+      msg << "initial_state: no cell has a node at the energy spike's point (x, y, z) = ("
+          << spike.at[0] << ", " << spike.at[1] << ", " << spike.at[2] << ")";
+    } else {
+      msg << "initial_state: no cell has a node on the energy spike's line (x, y) = ("
+          << spike.at[0] << ", " << spike.at[1] << ")";
+    }
     throw std::runtime_error(msg.str());
   }
-  const double eps = spike.energy_per_length * (deck.mesh.z_max - deck.mesh.z_min) / mass;
+  const double energy =
+      point ? spike.energy : spike.energy_per_length * (deck.mesh.z_max - deck.mesh.z_min);
+  const double eps = energy / mass;
   for (const Index c : cells) {
     s.total_energy[c] = eps + 0.5 * (s.vel_x[c] * s.vel_x[c] + s.vel_y[c] * s.vel_y[c] +
                                      s.vel_z[c] * s.vel_z[c]);

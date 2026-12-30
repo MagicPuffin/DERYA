@@ -2239,3 +2239,103 @@ layer's cells matched to the slab's by centroid (within 1e-12), density
 within 1e-11 relative and velocity within 1e-11 of the largest speed
 (measured 8.4e-14 and 1.4e-13, 4.9e-15 and 4.1e-14; |v_z| 1.1e-15 and
 3.8e-14); 32 s at one thread under load.
+
+## Task 46 — Sedov on the cube (2026-12-29)
+
+**The point spike.** `initial.energy_spike` takes `"energy"` (a total
+energy into the cells with a node at the point, in 3D) in place of
+`"energy_per_length"`. The line source's path is unchanged (its
+two-argument `hypot`, its energy computed as before), so no existing
+deck moves: ctest 206 of 206 in `build/`, the reference hashes included.
+
+**The oracle, and a flaw in v0.3's.** ExactPack's Sedov (`_run`)
+evaluates the solution on its own grid, `npts = 3001` points on [0,
+max(r)], and interpolates linearly to the points asked for. A point
+between its last grid point behind the shock and its first ahead gets a
+value interpolated across the jump: in `tests/oracle_data/sedov.json`
+(v0.3's cylindrical oracle, asked every 0.001 on [0, 1.7], its grid
+every 5.7e-4) the sample at r = 1 is 2.46 where the solution is 6.00.
+The spherical solver alike: r = 0.9999 gives 2.49 among points asked up
+to 1.0000001 (past the shock), and r = 1 gives 6.000 among points ending
+at 1. So `sedov_sphere.json` is sampled at
+ExactPack's own points, `linspace(0, 2.1, 3001)`: the density rises
+monotonically to 5.950 at r = 0.9996, the last point before the shock at
+1.00000003, and the mass inside the shock is 4/3 pi r_s^3 within 2e-5
+(the trapezoid closed with the strong-shock 6 at the shock).
+The flaw's effect on v0.3, measured on Task 39c's dumps (the v0.3 table's,
+L1 1.896e-2 at 120, order 2) against a cylindrical profile at ExactPack's
+own points (`linspace(0, 1.7, 3001)`): order 1 +0.0%, +1.95%, +4.02% at
+30, 60, 120; order 2 +5.54%, +3.83%, +1.80%. Only the cells whose
+centroid radius is in (0.999, 1] are affected (0, 8, 28 at order 1; 6, 8,
+56 at order 2). Order 2 stays below order 1 at every size and the L1
+falls with resolution at both orders; the shock radius doesn't use the
+oracle. v0.4's Sedov-AMR (Task 41's 4-thread dump) goes from 1.8454e-2 to
+1.9070e-2, 0.973x to 0.988x the uniform 120's (bound 1.2x). The file is
+left as it is: regenerating it re-prints v0.3's Sedov table and v0.4's
+ratio, Luca's call.
+
+**Connectivity without a dump change.** The dumps carry node coordinates
+but no connectivity. On the brick, the forest's node and cell order
+depends only on the mesh, so a run of the same deck to t = 1e-14 (one
+step) gives each node's lattice place and each cell's initial centroid;
+`spherical_3d.py` uses it to match cells with their images under the
+permutations, to pick the axis and diagonal rows, and to rebuild the
+mesh of each symmetry plane. This works only on a brick without AMR:
+the eighth sphere's mesh plots (Tasks 49-51) need connectivity in the
+dump or another way. The run went to t = 1e-9 at first, on the guess
+that the spike's nodes start from rest (moving ~a dt^2 / 2, ~1e-12).
+They do not: the nodal solver gives them a velocity of the order of P /
+(rho c) in the first step (the origin cell's P 1.3e4 and c 133 at
+80^3; measured 6, 18 and 50 at 20, 40 and 80, ~h^-1.5), so at 80^3 the
+origin cell's centroid moved 2e-8 (1.3e-6 h) and the script's lattice
+check refused it, after the 80^3 run. At t = 1e-14 the nodes move 5e-13
+at most (the centroids within 1.3e-11 h of the lattice); the 20 and 40
+results are the same to the last digit with either.
+
+**What the node crossing is.** At 20^3, order 2, the mesh on z = 0 (the
+script's `--plot`; a zoom near the origin in the scratchpad): the origin
+cell, holding the whole energy, has expanded to r ~0.45-0.64, and its far
+corner on each axis, node 1, has gone past node 2 (0.6430 against
+0.6302 on x). The face of the plane between nodes 1-2 and the next row is
+then a bowtie, 16 degrees from the axis; its mirror image about the
+plane's diagonal is the second crossed face. The origin cell's corner on
+the plane's diagonal (0.451, 0.451) and the next out are the reflex
+corners at 45 degrees. These are the thesis's Fig. 3.14b, line for line.
+At 40^3 and 80^3 the same cells, nearer the origin (node 1 at 0.54 and
+0.45 at order 2): the count of crossed and non-convex faces and of cells
+with a non-positive corner volume is the same at 20, 40 and 80.
+
+**The runs.** `spherical_3d.py` on `build/`'s binary frozen to the
+scratchpad (this task's source but a comment), `--work` keeping the decks,
+dumps and logs there. 20^3 at one thread each, alone (15:30, before the
+rest). Then, from 15:35, two chains side by side on this 2-core machine:
+80^3 at order 2 at two threads; the 40^3 runs at one thread, Euler,
+order 2, order 1 (to 18:05). The full ctest (43 min, `nice`) and the MPI
+ranks test for the new decks (~27 min) ran beside them, so the wall
+times are high. The 80^3 run ended at 09:45 the next day, the laptop
+suspended from 19:22 to 07:09 (42,458 s, from the kernel log): its log's
+65,356 s less that is 22,900 s awake, alone after 18:05:
+
+| Run | Threads | Steps | Wall | us per cell-step |
+|---|---|---|---|---|
+| 20^3, order 1 | 1 | 332 | 22 s | 8.3 |
+| 20^3, order 2 | 1 | 340 | 78 s | 28.7 |
+| 40^3, order 1 | 1 | 712 | 487 s | 10.7 |
+| 40^3, order 2 | 1 | 749 | 1840 s | 38.4 |
+| 40^3, order 2, Euler | 1 | 1934 | 6725 s | 54.3 |
+| 80^3, order 2 | 2 | 1802 | 22,900 s | 24.8 |
+
+The steps double or a little more with the mesh (332 to 712, 340 to 749
+to 1802; 2D's Sedov grows 3.2x per doubling): dt grows 1% a step from the hot origin cell's until
+the CFL bound of the expanded flow, so the early steps grow only as the
+log of the first dt. Euler mode takes 2.6x the Lagrangian run's steps,
+its cells fixed where the gas is hottest.
+
+**MPI ranks test.** "Every forest deck gives the same dump on 1, 2 and 4
+ranks" checks that each forest deck of `decks/` is in its list: Task 45's
+`kidder_z4_<n>` were not (the MPI build's test would have failed on the
+check). Added, at the slabs' cut times (0.0374, 0.0187, 0.00938: the same
+dt), with the cube decks cut to ~30 steps (0.0154, 0.00273, 0.000482,
+dt ~ h^2.5 from the origin cell). In `build-mpi/`, each new section
+passes (20^3 32 s, 40^3 3.0 min, 80^3 21.8 min under load; Kidder 7-58 s),
+the list check with them.

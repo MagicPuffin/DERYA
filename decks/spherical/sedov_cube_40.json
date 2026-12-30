@@ -1,0 +1,24 @@
+{
+  "mesh": {"cells": [40, 40, 40], "min": [0.0, 0.0, 0.0], "max": [1.2, 1.2, 1.2],
+           "producer": "forest"},
+  "eos": {"type": "ideal_gas", "gamma": 1.4},
+  "boundaries": {
+    "x_min": "symmetry",
+    "x_max": "symmetry",
+    "y_min": "symmetry",
+    "y_max": "symmetry",
+    "z_min": "symmetry",
+    "z_max": "symmetry"
+  },
+  "initial": {
+    "background": {"density": 1.0, "pressure": 1e-6},
+    "energy_spike": {"at": [0.0, 0.0, 0.0], "energy": 0.106384}
+  },
+  "time": {
+    "t_end": 1.0
+  },
+  "output": {
+    "path": "sedov_cube_40_final.json",
+    "log_every": 100
+  }
+}

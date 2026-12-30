@@ -1610,6 +1610,11 @@ stop and report rather than deciding to override it.
     unit length, so not comparable with the 2D tables); shock radius the
     densest cell's radius. Oracle: ExactPack's profile at t = 1, fine
     sampled with its jump, in `tests/oracle_data/` (as the cylindrical).
+    Made in Task 46, `sedov_sphere.json`: sampled at ExactPack's own
+    evaluation points (3001 on r in [0, 2.1]), because ExactPack evaluates
+    on its grid and interpolates linearly to the points asked for, across
+    the shock when a point falls between its last point behind it and its
+    first ahead (the cylindrical oracle's sample at r = 1: 2.46 for ~6).
   - *The eighth-sphere mesh:* the paper's four mesh blocks (Fig. 3, left):
     a cube at the origin and three shell sectors on its outer faces,
     meeting along the ray x = y = z, where an edge has 3 cells, not 4

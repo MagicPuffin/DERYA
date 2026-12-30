@@ -11,7 +11,7 @@ and the **Kamm-Timmes Sedov solver** (their method, LA-UR-07-2849). Generate via
 | Sod | shock/contact/rarefaction | v0.2: 3 resolutions, both orders (table below) |
 | Noh | wall-heating, stagnation shock | planar, v0.2: 3 resolutions, both orders (table below) |
 | Woodward-Colella blast wave | shock-shock interaction | v0.4 gate (Task 31): Lagrange-AMR and Euler-AMR against our uniform 500 x 4 x 4 run (no exact solution), setup in `decisions.md`, "v0.4 setups" |
-| Sedov | spherical/cylindrical symmetry | cylindrical, v0.3 (Tasks 22-22b): both orders at 30/60/120, shock within 0.05 of 1, order 2 below order 1 (table below); on an AMR quarter plane in v0.4's gate (Task 31); spherical in v0.5 (Task 44): on the paper's eighth sphere uniform 20 x 64 to 80 x 256 and in Lagrange-AMR (gated) and Euler-AMR (reported), on the thesis's cube [0, 1.2]^3 (reported; 20^3 reaches t = 1 at both orders, Task 44) |
+| Sedov | spherical/cylindrical symmetry | cylindrical, v0.3 (Tasks 22-22b): both orders at 30/60/120, shock within 0.05 of 1, order 2 below order 1 (table below); on an AMR quarter plane in v0.4's gate (Task 31); spherical in v0.5 (Task 44): on the paper's eighth sphere uniform 20 x 64 to 80 x 256 and in Lagrange-AMR (gated) and Euler-AMR (reported), on the thesis's cube [0, 1.2]^3 (reported, Task 46: 20^3 to 80^3, the shock within 0.011 of 1, round-off symmetry under the permutations of x, y, z, the thesis's node crossing reproduced around the origin cell; section below) |
 | Triple point | multi-material vortex | Tier B, defer: multi-material, and Euler-AMR only in the paper; out of v0.4's gate (Task 31, Luca 2026-12-20) |
 
 ## Additional standard tests (not in the paper)
@@ -352,7 +352,14 @@ the near-rest rule of Task 22b, below):
 
 (Order 1 at 60 was listed as 1.161e-01 in Task 22; the Task 22 build
 gives 1.139e-01, byte-identical dump to this one, so that was a
-transcription slip.) Total energy conserved to round-off at both orders
+transcription slip.) (Found in Task 46: `sedov.json`'s sample at r = 1
+is 2.46, not ~6. ExactPack evaluates on its own grid and interpolates to
+the points asked for, here across the shock. Against a profile sampled at
+ExactPack's own points, the L1 above is 0-5.5% higher: order 1 1.664e-01,
+1.161e-01, 5.437e-02, order 2 1.101e-01, 5.027e-02, 1.930e-02, so the
+rates 0.52 and 1.09, 1.13 and 1.38. v0.4's Sedov-AMR goes from 0.973x
+to 0.988x the uniform 120's. No gate verdict changes. The file is
+unchanged pending Luca's decision, `NOTES.md`, "Task 46".) Total energy conserved to round-off at both orders
 (0.2460225960 per unit length: the spike plus the background's 3.6e-6),
 v_z below 4e-16, mirror symmetry about the diagonal to 1.5e-12, the gas
 ahead untouched. The shock is within 0.05 of 1 at every resolution and
@@ -1174,6 +1181,110 @@ slab's to t = 0.7 and 5.5e-10 at 0.9; on its sector rotated by 30
 degrees, to t = 0.2, within 2.8e-13. And planar Noh at order 2 behaves
 alike on 4 layers in y and in z (`NOTES.md`): the order-2 path treats z
 as it treats y.
+
+## Sedov on the cube (Task 46, v0.5 gate item 6)
+
+`python3 scripts/spherical_3d.py` runs Georges' thesis's Sedov (Sec.
+3.5) on `decks/spherical/sedov_cube_<n>.json`: the cube [0, 1.2]^3 in
+n^3 cells on the brick forest, gamma = 1.4, rho = 1, P = 1e-6 at rest,
+E = 0.106384 in the origin cell (`initial.energy_spike`'s point form),
+walls on all six sides, t = 1; 20^3 and 40^3 at both orders (order 2
+with SP-V), 40^3 in Euler mode (order 2, remap order 2), 80^3 at order
+2. Exact: ExactPack `Sedov(geometry=3, eblast = 8 x 0.106384 =
+0.851072)` in `tests/oracle_data/sedov_sphere.json` (r in [0, 2.1] at
+ExactPack's own 3001 evaluation points, shock at r = 1.00000003, rho 6
+behind it). Metrics (`decisions.md`, "v0.5 setups") at the centroid's
+radius r = |x_c|: L1 = sum_c |rho_c - rho(r_c)| V_c over the cube (not
+per unit length, so not comparable with the 2D tables); shock = the
+densest cell's radius; spread = the largest max - min of density over a
+radial bin one cell wide, behind the shock (v0.3's); permutation error =
+the largest (max - min) / min of density over a cell and its images
+under the six permutations of (x, y, z), the cells matched by their
+centroids at t = 0. Reported, not gated. One build (Task 45's source
+with this task's point spike), each run at one thread but 80^3 at two;
+costs in `NOTES.md`, "Task 46".
+
+| n, order | L1 (rate) | shock | peak rho | spread | permutation error | steps |
+|---|---|---|---|---|---|---|
+| 20, 1 | 1.383e-01 | 0.989 | 4.13 | 1.86 | 2.3e-14 | 332 |
+| 40, 1 | 1.016e-01 (0.44) | 0.991 | 4.85 | 2.46 | 4.7e-14 | 712 |
+| 20, 2 | 1.259e-01 | 0.993 | 4.95 | 1.53 | 2.1e-14 | 340 |
+| 40, 2 | 9.327e-02 (0.43) | 0.998 | 5.61 | 2.14 | 4.6e-14 | 749 |
+| 80, 2 | 5.579e-02 (0.74) | 1.000 | 5.97 | 1.13 | 1.2e-13 | 1802 |
+| 40, 2, Euler | 2.165e-01 | 0.996 | 3.13 | 0.92 | 2.5e-13 | 1934 |
+
+Every run reaches t = 1 with no step redone at first order and no
+entropy-limited cell-stage. The shock is within 0.011 of 1 in every run,
+order 2 below order 1 at 20 and 40, and the peak density rises toward
+the exact 6 with resolution and order. At 80^3, order 2, the shock is at
+0.9998 and the peak 5.97, the L1 rate 0.74 from 40 against 0.43 from 20
+to 40: the shock is only 17 and 33 cells from the origin at 20 and 40,
+short of the asymptotic range, and the rate rises toward the first order
+a shock allows. Against the
+thesis at 20^3 (its Figs. 3.13a and 3.14a, read off): peak ~4.3 at order
+1 (ours 4.13) and ~4.5 with its SP limiter (ours 4.95 with SP-V), the
+shock at r = 1 in both. The spread mixes in the steep profile across a
+bin next to the shock (as in 2D), so it grows with the peak.
+
+**Symmetry.** The permutation error is at round-off in every run: the
+six images of a cell agree to 2e-14 to 1.2e-13 in the Lagrangian runs,
+growing with the steps (6e-17 to 7e-17 a step in each).
+Euler's at 40^3, 2.5e-13, is 5.4x the Lagrangian run's at order 2:
+within the gate's 10x, so no task (Task 42's robust FCR coefficients
+hold on a 3D flow). The axis rows against the diagonal (each row's
+densest cell, its density and radius; the three axes alike):
+
+| n, order | axis rows | diagonal |
+|---|---|---|
+| 20, 1 | 4.00 at 0.999 | 3.88 at 0.980 |
+| 40, 1 | 4.66 at 1.004 | 4.70 at 0.981 |
+| 20, 2 | 4.75 at 0.996 | 4.23 at 0.986 |
+| 40, 2 | 5.25 at 1.005 | 5.32 at 0.996 |
+| 80, 2 | 5.67 at 1.000 | 5.84 at 0.999 |
+| 40, 2, Euler | 2.96 at 1.005 | 2.87 at 1.013 |
+
+In the Lagrangian runs the diagonal's densest cell is 0.008-0.024 behind
+the axes' at 20 and 40 and 0.001 at 80 (its cells are sqrt 3 times
+further apart in r, so it samples the profile more coarsely); its peak is
+below the axes' at 20 and above them at 40 and 80.
+
+**The thesis's node crossing and non-convex cells: reproduced, around
+the origin cell.** The thesis shows, at both orders with its SP limiter,
+node crossing along the axes and non-convex cells at 45 degrees on a
+symmetry plane (Figs. 3.13b, 3.14b), flaws its 2D EUCCLHYD does not
+have. Each node's place in the brick's lattice, from a one-step run of
+the same deck (the dumps carry no connectivity, but the forest's node
+order depends only on the mesh), shows the same in our runs, in the same
+few cells at every resolution:
+- *Node crossing on the axes:* node 1 of each axis (the origin cell's far
+  corner on it) ends beyond node 2: at 20^3 0.6072 against 0.6069 (order
+  1) and 0.6430 against 0.6302 (order 2), at 40^3 0.5057 against 0.5027
+  and 0.5429 against 0.5306, at 80^3 0.4528 against 0.4412 (order 2).
+  So the face of each symmetry plane between them and the next row is
+  crossed (a bowtie: two corners turning the wrong way), 2 per plane,
+  mirror images about its diagonal, 15-16.5 degrees from the axis at r
+  0.42-0.61.
+- *Non-convex cells at 45 degrees:* on each plane, the faces at the
+  origin cell's corner on the plane's diagonal and the next out have a
+  reflex corner (3 per plane at order 1, 2 at order 2); in 3D, 16 cells
+  at order 1 and 10 at order 2 have a non-positive corner volume (the
+  triple product of the edges at a corner), 15-55 degrees from the
+  nearest axis, r 0.44-0.79.
+- The counts are the same at 20, 40 and 80 (order 2): the flaws stay in
+  the cells around the expanded origin cell (r ~0.4-0.8 at t = 1, nearer
+  the origin as the mesh is refined), they do not spread outward along
+  the axes, and no cell's volume goes negative (every run finishes, no
+  step redone).
+
+![Sedov on the cube: radial density and the mesh on z = 0](figures/sedov_cube.png)
+
+**Euler mode** (40^3): the mesh is the initial one, so it has none of
+these. Its L1 is 2.3x the Lagrangian run's (the remap's diffusion: peak
+3.13 against 5.61), the shock at 0.996; the FCR limited 81 faces over
+1934 remaps, no cell's mass and momentum corrections limited by the
+energy bound and none zeroed. 1934 steps against 749: its cells stay
+small where the gas is hottest (dt 5.7e-4 at t = 1, against 1.7e-3 in
+Lagrange mode, where the central cells have expanded).
 
 
 - **Grid Convergence Index / Richardson extrapolation** (Roache) — run every

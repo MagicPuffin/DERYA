@@ -173,6 +173,53 @@ def gen_sedov():
     }
 
 
+def gen_sedov_sphere():
+    """Spherical Sedov (decisions.md, "v0.5 setups"): gamma = 1.4, rho0 = 1,
+    a cold gas at rest, the blast at the origin. The thesis's cube (Sec. 3.5)
+    and the paper's eighth sphere hold an eighth of the sphere, E = 0.106384,
+    so ExactPack's eblast is 8 x 0.106384 = 0.851072 (the paper's E0): shock
+    at r = 1 at t = 1, rho = 6 behind it. Sampled on r in [0, 2.1] (the cube
+    [0, 1.2]^3 reaches r = 2.078) at ExactPack's own evaluation points, 3001
+    of them (its default npts, every 7e-4; the 80^3 cube's cell is 0.015):
+    it evaluates the solution on that grid and interpolates linearly to the
+    points asked for, so a point between its last one behind the shock and
+    its first ahead would get a value interpolated across the jump (the
+    cylindrical oracle's sample at r = 1, 2.46 for ~6)."""
+    gamma, t, e_eighth = 1.4, 1.0, 0.106384
+    solver = Sedov(geometry=3, gamma=gamma, rho0=1.0, omega=0.0, eblast=8.0 * e_eighth)
+    r = np.linspace(0.0, 2.1, 3001)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        result = solver(r, t=t)
+    jump = float(result.jumps[0])
+    behind = r < jump
+    rho = result["density"]
+    # The profile rises to the strong-shock jump (g+1)/(g-1) = 6 at the shock,
+    # and the mass inside the shock is the gas it swept, 4/3 pi r_s^3.
+    rho_shock = (gamma + 1.0) / (gamma - 1.0)
+    assert np.all(np.diff(rho[behind]) > 0.0) and abs(rho[behind][-1] - rho_shock) < 0.1
+    rs, rhos = np.append(r[behind], jump), np.append(rho[behind], rho_shock)
+    mass = np.trapezoid(4.0 * np.pi * rs ** 2 * rhos, rs)
+    print(f"sedov_sphere: shock at {jump:.9f}, rho behind it {rho[behind][-1]:.4f}, mass "
+          f"inside / (4/3 pi r_s^3) - 1 = {mass / (4.0 / 3.0 * np.pi * jump ** 3) - 1.0:.1e}",
+          flush=True)
+    return {
+        "case": "sedov_sphere",
+        "description": "Spherical Sedov, ExactPack Sedov(geometry=3), gamma = 1.4, rho0 = 1, "
+                       "eblast = 8 x 0.106384 = 0.851072 (an eighth of the sphere 0.106384); "
+                       "x is the radius, sampled at ExactPack's own evaluation points",
+        "t": t,
+        "gamma": gamma,
+        "energy_eighth": e_eighth,
+        "x": r.tolist(),
+        "density": rho.tolist(),
+        "pressure": result["pressure"].tolist(),
+        "velocity": result["velocity"].tolist(),
+        "specific_internal_energy": result["specific_internal_energy"].tolist(),
+        "jumps": [jump],
+    }
+
+
 # ExactPack's Guderley takes t in Caramana-Whalen time, t = F (t_L + 1), but
 # returns velocities and pressures in Lazarus time t_L (ramsey.state: the
 # shock moves at dr/dt_L = -1/lambda at r = 1, and u = -0.696 just behind it
@@ -247,6 +294,7 @@ CASES = {
     "saltzman": gen_saltzman,
     "leblanc": gen_leblanc,
     "sedov": gen_sedov,
+    "sedov_sphere": gen_sedov_sphere,
     "guderley": gen_guderley,
 }
 

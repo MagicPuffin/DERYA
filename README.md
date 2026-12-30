@@ -51,7 +51,8 @@ ranks. Sod-AMR stays 1D to round-off, and Woodward-Colella Euler-AMR too
 since Task 42's remap fix; on Sedov and on Woodward-Colella-AMR in
 Lagrange mode that check is reported, not gated (Sedov's: Tasks 40c and 43).
 **v0.5** (genuinely 3D problems; gate agreed in Task 44): item 1, Kidder
-on 4 z layers equal to its slab, is met (Task 45).
+on 4 z layers equal to its slab, is met (Task 45); item 6, Sedov on the
+cube, is reported (Task 46).
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)
@@ -149,6 +150,17 @@ on 4 z layers equal to its slab, is met (Task 45).
   4e-11), so v0.3's Kidder bounds hold in 3D; Guderley's too, but at 100,
   order 2, where SP-V's factor at a speed maximum amplifies the layers'
   round-off (L1 at t = 0.9 0.08% apart; see
+  [docs/vv_catalog.md](docs/vv_catalog.md))
+- Sedov on the cube (Task 46, thesis Sec. 3.5): `initial.energy_spike`'s
+  point form (`energy`, into the cells with a node at the point) and
+  `decks/spherical/sedov_cube_*.json`, [0, 1.2]^3 in 20^3 to 80^3 cells,
+  measured against ExactPack's spherical Sedov
+  (`tests/oracle_data/sedov_sphere.json`) by `python3
+  scripts/spherical_3d.py` (20 and 40, ~2 h; 80^3 at order 2 with
+  `--sizes 80`, ~6.5 h). Every run reaches t = 1 with the shock within
+  0.011 of 1, and the six permutations of x, y, z agree to round-off;
+  the thesis's node crossing on the axes and non-convex cells at 45
+  degrees are reproduced, around the origin cell (see
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - p4est and libsc (v2.8.8) in the build, single rank (Task 33): the
   `forest` module builds a brick of trees, refines, 2:1 balances and

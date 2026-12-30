@@ -48,10 +48,10 @@ mesh::Mesh initial_mesh(const io::Deck& deck);
 // (io::radial_profile_at; throws std::runtime_error outside the table).
 // eps = P / ((gamma - 1) rho), except in the cells of the deck's energy
 // spike (io::EnergySpike), whose eps holds the spike's energy. Throws
-// std::runtime_error if no cell has a node on the spike's line. On several
-// ranks, each rank's cells are set, the ghosts take their owners' states,
-// the spike's mass is summed in global order, and an error is every rank's
-// (the lowest rank's). Collective.
+// std::runtime_error if no cell has a node on the spike's line (at its point,
+// for a point spike). On several ranks, each rank's cells are set, the
+// ghosts take their owners' states, the spike's mass is summed in global
+// order, and an error is every rank's (the lowest rank's). Collective.
 lagrangian::HydroState initial_state(const io::Deck& deck);
 
 // The deck's energy source (empty for none).

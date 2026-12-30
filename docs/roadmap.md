@@ -287,7 +287,15 @@ factors (0.05, 1%, 1e-2, 1.2x) are v0.3's and v0.4's.
    orders, and 40^3 in Euler mode (80^3 once, in its task): shock, L1,
    peak density, the axis rows against the diagonal (the thesis's node
    crossing), the permutation error, Euler's beside the Lagrangian one's
-   (more than 10x opens a task).
+   (more than 10x opens a task). **Reported** (Task 46,
+   `scripts/spherical_3d.py`; `vv_catalog.md`, "Sedov on the cube"):
+   every run reaches t = 1, no step redone; the shock within 0.011 of 1
+   (at 80^3, order 2, 0.9998, peak 5.97, the L1 rate 0.74 from 40);
+   the diagonal's densest cell 0.001-0.024 behind the axes'; the
+   permutation error at round-off (2e-14 to 1.2e-13), Euler's 5.4x the
+   Lagrangian one's at 40^3, within 10x, so no task; the thesis's node
+   crossing on the axes and non-convex cells at 45 degrees reproduced,
+   in the same few cells around the origin cell at every resolution.
 7. *The brick unchanged:* every brick forest dump bit-identical to the
    forest reference hashes, and the structured mesh's to Task 26's,
    after the multi-block forest.

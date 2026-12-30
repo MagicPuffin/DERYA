@@ -1252,7 +1252,21 @@ TEST_CASE("parse_deck: the energy spike", "[io]") {
   check_rejected(j, "initial.energy_spike.at: missing");
   j = spike_deck();
   j["initial"]["energy_spike"]["energy"] = 1.0;
-  check_rejected(j, "initial.energy_spike.energy: unknown key");
+  check_rejected(j, "initial.energy_spike: expected exactly one of \"energy_per_length\" and "
+                    "\"energy\"");
+  j["initial"]["energy_spike"].erase("energy_per_length");
+  const Deck p = parse_deck(j.dump());
+  REQUIRE(p.energy_spike);
+  CHECK(p.energy_spike->energy == 1.0);
+  CHECK(p.energy_spike->energy_per_length == 0.0);
+  j["initial"]["energy_spike"]["energy"] = -1.0;
+  check_rejected(j, "initial.energy_spike.energy: must be > 0");
+  j["initial"]["energy_spike"].erase("energy");
+  check_rejected(j, "initial.energy_spike: expected exactly one of \"energy_per_length\" and "
+                    "\"energy\"");
+  j = spike_deck();
+  j["initial"]["energy_spike"]["color"] = 1.0;
+  check_rejected(j, "initial.energy_spike.color: unknown key");
   j = spike_deck();
   j["initial"]["energy_spike"]["at"] = {0, 0};
   check_rejected(j, "initial.energy_spike.at: expected an array of 3 numbers");
@@ -1328,6 +1342,54 @@ TEST_CASE("initial_state: the energy spike goes into the cells on its line", "[a
   j["initial"]["energy_spike"]["at"] = {0.1, 0, 0};
   CHECK_THROWS_WITH(hydro::app::initial_state(parse_deck(j.dump())),
                     ContainsSubstring("no cell has a node on the energy spike's line"));
+}
+
+TEST_CASE("initial_state: a point energy spike goes into the cells with a node at it", "[app]") {
+  // The cube [0, 1]^3 in 4^3 cells of 0.25 (the forest, as the cube Sedov
+  // decks), rho = 2, a total energy of 0.5 at a point.
+  const double cell_mass = 2.0 * 0.25 * 0.25 * 0.25;
+  const double eps_background = 1e-6 / (0.4 * 2.0);
+  json j = spike_deck();
+  j["mesh"]["cells"] = {4, 4, 4};
+  j["mesh"]["max"] = {1, 1, 1};
+  j["mesh"]["producer"] = "forest";
+  j["initial"]["energy_spike"] = {{"at", {0, 0, 0}}, {"energy", 0.5}};
+  auto spiked = [](const HydroState& s, Index c, const hydro::io::Vec3& at) {
+    const auto nodes = s.mesh.cell_nodes_of(c);
+    return std::any_of(nodes.begin(), nodes.end(), [&](Index p) {
+      return s.mesh.node_x[p] == at[0] && s.mesh.node_y[p] == at[1] && s.mesh.node_z[p] == at[2];
+    });
+  };
+  auto total = [](const HydroState& s) {
+    double e = 0.0;
+    for (Index c = 0; c < s.mesh.num_cells(); ++c) e += s.mass[c] * s.total_energy[c];
+    return e;
+  };
+
+  // At the origin, the corner cell alone holds it; at an interior node, the
+  // 8 cells around it, split by mass.
+  for (const auto& at : {hydro::io::Vec3{0, 0, 0}, hydro::io::Vec3{0.5, 0.5, 0.5}}) {
+    j["initial"]["energy_spike"]["at"] = {at[0], at[1], at[2]};
+    const HydroState s = hydro::app::initial_state(parse_deck(j.dump()));
+    REQUIRE(s.mesh.num_cells() == 64);
+    const int around = at[0] == 0.0 ? 1 : 8;
+    int count = 0;
+    for (Index c = 0; c < 64; ++c) {
+      INFO("cell " << c);
+      const bool in = spiked(s, c, at);
+      count += in;
+      CHECK_THAT(s.total_energy[c],
+                 WithinRel(in ? 0.5 / (around * cell_mass) : eps_background, 1e-14));
+    }
+    CHECK(count == around);
+    CHECK_THAT(total(s), WithinRel(0.5 + (64 - around) * cell_mass * eps_background, 1e-14));
+  }
+
+  // A point on the line through a node but not at a node: none (a line
+  // source would take the four cells around x = y = 0.5).
+  j["initial"]["energy_spike"]["at"] = {0.5, 0.5, 0.1};
+  CHECK_THROWS_WITH(hydro::app::initial_state(parse_deck(j.dump())),
+                    ContainsSubstring("no cell has a node at the energy spike's point"));
 }
 
 TEST_CASE("thin_slab_warnings: a thin extrusion warns, cubic cells do not", "[io]") {
@@ -3332,6 +3394,9 @@ TEST_CASE("hydro_run: every forest deck gives the same dump on 1, 2 and 4 ranks"
       {"convergence/kidder_10", 0.0374},
       {"convergence/kidder_20", 0.0187},
       {"convergence/kidder_40", 0.00938},
+      {"convergence/kidder_z4_10", 0.0374},
+      {"convergence/kidder_z4_20", 0.0187},
+      {"convergence/kidder_z4_40", 0.00938},
       {"convergence/leblanc_225", 0.387},
       {"convergence/leblanc_450", 0.193},
       {"convergence/leblanc_900", 0.0968},
@@ -3350,6 +3415,9 @@ TEST_CASE("hydro_run: every forest deck gives the same dump on 1, 2 and 4 ranks"
       {"convergence/sod_50", 0.0679},
       {"convergence/sod_100", 0.0339},
       {"convergence/sod_200", 0.0169},
+      {"spherical/sedov_cube_20", 0.0154},
+      {"spherical/sedov_cube_40", 0.00273},
+      {"spherical/sedov_cube_80", 0.000482},
   };
   std::vector<std::string> missing;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(DECK_DIR)) {
