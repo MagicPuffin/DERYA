@@ -2423,3 +2423,73 @@ to 5.97, not visible at their scale. `convergence_v0.3.png` by
 `build/report/dumps` for LeBlanc, Kidder and Guderley (every number at its
 printed digits, the decks checked equal to the ones `run_one` would write,
 nothing run) and the re-validation's Sedov dumps.
+
+## Task 47 — the multi-block forest (2026-12-30)
+
+**How blocks are glued.** A block names its 8 corners; blocks sharing a
+side's 4 names (an edge's 2, a corner's 1) are glued there. The forest
+turns the names into tree vertices, one per point of each block's tree
+lattice, a point on a block's box keyed by what names it in any block
+(`VertexKey`: a corner's name; an edge's end names and the distance from
+the lower; a side's names from its lowest round to the opposite and the
+distances along them), and hands p4est the tree-to-vertex lists
+(`p8est_connectivity_complete`). Every block keeps its own lattice; the
+lattices lie side by side along x, a tree apart, so a brick's lattice
+points are what they were and AMR's lattice arithmetic within a block is
+unchanged. A point on a part of a block's box that another block has the
+names of is searched for through p4est's point transforms
+(`p8est_coordinates_transform_face/_edge/_corner`, which take a point, not
+a quadrant: `p8est_quadrant_transform_face` on a node overflows its int32
+at a tree's far face, as its own comment says) from every tree reached,
+and named by the lowest lattice point found. p4est's edge and corner
+transforms list only the trees the faces do not reach, so around the
+quarter disc's junction (3 trees, each pair face neighbors) the faces do
+it all.
+
+**The brick unchanged.** On `build/`'s final binary (one thread):
+`benchmark.py --producer forest --repeat 1 --threads 1`, 7 of 7 dumps
+identical (Sod 200 and Noh 200 at both orders, Sedov 60, Kidder 20,
+Taylor-Green 80), as on the first working build; the structured
+benchmark 8 of 8 (Guderley 50 too; its code is untouched). The AMR decks
+cut short (Sedov-AMR to t = 0.1, Sod-AMR to 0.05, Woodward-Colella-AMR to
+0.012), Lagrange and Euler (remap order 2), Ao2 and Adiff (T = 0.05): 12
+runs, each beside the build before this task (`73f2d85`, frozen to the
+scratchpad), every dump byte-identical, on the first working build and
+again on the final one; 5 to 220 regrids each (58 to
+1520 cells refined), families coarsened in all but Sod Euler-AMR with
+Adiff (1 to 1413), preprocessing remaps in every Lagrange run. That covers the regrid's new lookups (canonical points) and
+its refined children's corners placed by their offset in the parent.
+
+**Against the brick.** Two cubes of 2^3 trees glued in each of the 24
+rotations against the 4 x 2 x 2 brick of [0, 2] x [0, 1]^2: the positions
+are exact on these dyadic points, so the meshes are the brick's to the
+bit, cell by cell (by centroid), face by face (by center, tags included),
+node by node (hanging flags too). The scheme, 30 steps of a smooth state
+with outflow, symmetry and pressure sides, both orders: on the uniform
+pair (24 rotations) every mass, velocity (over max |V|), total energy and
+node position within 2.8e-16 of the brick's; refined across the glued side
+(6 rotations), 4.4e-16. A regrid at order 2 on 4^3 trees per cube at level
+1, distorted, refining the first cube's cells at the glued side and
+coarsening the second's (8 refined, 8 families coarsened, 72 nodes moved),
+in 5 rotations: within 1.6e-15, node velocities equal. The bounds the
+tests hold, 1e-10 and 1e-12, are the backlog's and SP-V's round-off
+margin; the measured values are round-off in the sums' order (a rotated
+block takes a node's corners and a cell's nodes in another order).
+
+**Quarter disc.** C (2 x 2 trees), X and Y (3 x 2 each), the arc r = 1:
+the junction's nodes 3 cells' corners; the mesh volume the 4 chords'
+polygon to 1e-14. At rest, 10 steps at each order, uniform and refined
+around the junction (163 cells, levels 0-2): max |V| 5.0e-17 and 1.1e-16,
+no node moved. The mirror image is caught by the names (a shared side
+going round the same way in both blocks) before p4est sees it: p4est's
+own `p8est_connectivity_is_valid` was dropped, as it costs ~n^2 (1.3 s
+on a 30^3 brick).
+
+**Cost.** Construction from vertices against `p8est_connectivity_new_brick`
+(a timing program linked against the old and new `forest.cpp`, one
+thread): 20^3 0.064 s (was 0.016), 40^3 0.69 s (0.14),
+`p8est_connectivity_complete` ~linear (0.54 s at 40^3, 2.1 s at 60^3),
+80^3 ~6 s expected (not run to the end). `mesh()` within ~5% of the old
+(40^3: 2.35 s against 2.24; 20^3 0.26 against 0.25), after asking p4est
+for the leaf across only on a block's box (first 8%). Negligible on any
+run of these meshes.

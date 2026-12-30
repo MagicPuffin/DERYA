@@ -53,7 +53,9 @@ since Task 42's remap fix; on Sedov and on Woodward-Colella-AMR in
 Lagrange mode that check is reported, not gated (Sedov's: Tasks 40c and 43).
 **v0.5** (genuinely 3D problems; gate agreed in Task 44): item 1, Kidder
 on 4 z layers equal to its slab, is met (Task 45); item 6, Sedov on the
-cube, is reported (Task 46).
+cube, is reported (Task 46). The multi-block forest the eighth sphere
+needs is in (Task 47), every brick forest dump unchanged; its meshes and
+decks are Task 48.
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)
@@ -245,6 +247,17 @@ cube, is reported (Task 46).
   benchmark against its reference hashes. On this 2-core machine 2 ranks
   run 1.6-1.8x faster than one. The structured mesh and probes run on one
   rank
+- Multi-block forest (Task 47; `forest::Block`, not yet reachable from a
+  deck, Task 48): blocks, each a brick of trees with its own mapping and
+  boundary tags, glued in any orientation by naming their corners, as
+  p4est's coarse connectivities are; edges with 3 trees, as on the
+  eighth sphere's junction, included. Nodes and faces are matched across
+  blocks through p4est's face, edge and corner transforms, also between
+  MPI ranks (tested on 2, 3 and 4), and AMR regrids across them. Two
+  cubes glued in each of the 24 rotations give the brick of the same box,
+  and the scheme and a regrid on them match it to round-off; a
+  three-block quarter disc keeps a state at rest and conserves mass,
+  volume and energy
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

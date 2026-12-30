@@ -1709,6 +1709,47 @@ stop and report rather than deciding to override it.
     its new boundary nodes on chords (Sec. 5.1: those constraints "would
     not be met for ... spherical hexahedra"): volume conserved, the
     boundary faceted where refined, at rest in Sedov.
+    *Done in Task 47* (`forest.hpp`, `forest::Block`). A block is a brick
+    of trees with a name for each of its 8 corners; two blocks whose sides
+    carry the same 4 names are glued there, in whatever orientation the
+    names give (two sharing an edge's 2 names, or a corner's name, along
+    that edge or at that corner), so the eighth sphere is its four blocks
+    and seven names, as p4est's own coarse connectivities are. From the
+    names the forest makes one vertex per point of every block's tree
+    lattice, a point on a block's box named by its corner, its edge's ends
+    and distance, or its side's corners (from the lowest) and distances,
+    so the same point of two blocks is one vertex; then the tree-to-vertex
+    lists and `p8est_connectivity_complete`. Each block's trees are
+    numbered along the curve p4est's brick of its counts has, block after
+    block, so the brick as one block has the brick's trees and, with the
+    connectivity from `complete` (not `new_brick`), every forest
+    reference dump stays bit-identical. Two checks the names alone allow:
+    the sides two blocks share go round in opposite senses (the same
+    sense is a mirror image, which p4est cannot glue), and p4est's
+    transforms of each vertex on a shared part reach exactly the vertices
+    its names do. *Lattice points:* each block keeps its own lattice (a
+    brick's), the blocks' lattices side by side along x a tree apart, so
+    `LatticePoint` stays three integers and a brick's are unchanged. A
+    point on a side, edge or corner that another block shares is named by
+    its lowest lattice point, found from a tree holding it through
+    p4est's point transforms (`p8est_coordinates_transform_face`, `_edge`,
+    `_corner`, after `p8est_find_*_transform`), from each tree reached in
+    turn; that covers the 3 trees around the eighth sphere's junction
+    edge, which p4est joins by faces. Nodes are found by that canonical
+    point and placed by its block's mapping, so a node shared by blocks
+    has one position on every rank. A face is found by its center's
+    canonical point (no two faces share a center); a face is on the
+    boundary when p4est has no tree across its tree face, tagged with its
+    block side's tag. Across a block side, the coarser-neighbor test and
+    an external face's owner (MPI) take the leaf across from
+    `p8est_quadrant_face_neighbor_extra`, in its own tree and block, its
+    side and node order its own. *AMR:* `amr::regrid` looks the points of
+    a cell's 3 x 3 x 3 lattice up by their canonical points, and places a
+    refined child's corners by its offset in its parent (both in their
+    block's lattice) instead of subtracting node and cell lattice points,
+    which on another block's side are in different lattices; its `spec`
+    argument went (the new mesh's positions were never read). Every AMR
+    dump of the old build reproduced (`NOTES.md`, "Task 47").
   - *Cost on this machine* (`NOTES.md`, "Task 44"): a 3D step costs per
     cell what a slab's does (29.5 us serial and 18.6 at 4 threads at
     order 2 on the 40^3 cube, against 29.3 and 17.5 on the Sedov 120

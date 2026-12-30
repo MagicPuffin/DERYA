@@ -47,10 +47,13 @@ bool cell_is_valid(const mesh::Mesh& m, const remap::Positions& x, Index c);
 
 // One regrid of s, on the mesh of forest's leaves, by flag (one per leaf, in
 // leaf order: +1 refine, -1 coarsen, 0 keep; Forest::adapt, which balances).
-// fm is the topology Forest::mesh(spec) gave for these leaves (cell levels,
+// fm is the topology Forest::mesh gave for these leaves (cell levels,
 // origins and node lattice points; its mesh is not read: s.mesh is that mesh
 // with its nodes where the flow moved them). node_velocity is the last
-// step's V_p, one per node, or empty.
+// step's V_p, one per node, or empty. The points of a cell's lattice are
+// found by their canonical lattice points (Forest::canonical), so across
+// the sides blocks share too; the new mesh's topology is Forest::mesh()'s,
+// every node then placed as below.
 //
 // Sec. 5.1, preprocessing of the old mesh, positions only:
 //   - Alg. 2: for each coarsened family, coarse level by coarse level from
@@ -120,8 +123,7 @@ bool cell_is_valid(const mesh::Mesh& m, const remap::Positions& x, Index c);
 // cannot be held off a non-star cell (the preprocessing
 // remap's own errors pass through), and std::invalid_argument on bad flags
 // (Forest::adapt) or sizes, or an order other than 1 or 2.
-RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
-                   const mesh::StructuredMeshSpec& spec, lagrangian::HydroState& s,
+RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm, lagrangian::HydroState& s,
                    std::vector<Vec3>& node_velocity, std::vector<int> flag,
                    const bc::BoundarySet& bcs, int order);
 
@@ -129,11 +131,10 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
 // repartitioned evenly, families of 8 on one rank (Forest::partition), each
 // cell's state and its nodes' positions and velocities (node_velocity, one
 // per node, or empty) carried to its new rank, the mesh rebuilt
-// (Forest::mesh; fm as regrid's, its mesh left empty) and the ghosts and
-// external nodes synced. Nothing changes but the split between ranks.
-// Collective; on one rank, nothing is done.
-void repartition(forest::Forest& forest, forest::ForestMesh& fm,
-                 const mesh::StructuredMeshSpec& spec, lagrangian::HydroState& s,
+// (Forest::mesh(), its nodes placed by what they carry; fm as regrid's, its
+// mesh left empty) and the ghosts and external nodes synced. Nothing changes
+// but the split between ranks. Collective; on one rank, nothing is done.
+void repartition(forest::Forest& forest, forest::ForestMesh& fm, lagrangian::HydroState& s,
                  std::vector<Vec3>& node_velocity);
 
 }  // namespace hydro::amr

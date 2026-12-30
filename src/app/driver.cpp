@@ -545,7 +545,7 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
       if (deck.amr && (r.steps + 1) % deck.amr->stride == 0 && r.t < deck.t_end) {
         const Totals before = totals(r.state);
         const amr::RegridStats stats = amr::regrid(
-            *forest, amr_topology, deck.mesh, r.state, node_velocity,
+            *forest, amr_topology, r.state, node_velocity,
             owned_entries(r.state.mesh,
                           amr_flags(deck, amr_topology.cell_level, r.state, eos, r.t, topology)),
             deck.boundaries, deck.amr->remap_order);
@@ -553,7 +553,7 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
           ++r.regrids;
           // The leaves evenly over the ranks again, families together
           // (paper Sec. 4.1.2).
-          amr::repartition(*forest, amr_topology, deck.mesh, r.state, node_velocity);
+          amr::repartition(*forest, amr_topology, r.state, node_velocity);
           topology = lagrangian::step_topology(r.state.mesh, deck.scheme);
           if (euler) {
             reference = remap::positions(r.state.mesh);

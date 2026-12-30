@@ -3075,7 +3075,14 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   against one brick of the same box (matched by centroid, 1e-10, both
   orders); a three-block quarter disc (the 2D analogue of the eighth
   sphere): a uniform state at rest stays at rest, the GCL, conservation
-  across block faces; refinement across a rotated block face; ranks
+  across block faces; refinement across a rotated block face; ranks —
+  ✅ DONE (below): blocks glued by their corners' names, p4est's
+  connectivity from their tree vertices; nodes across blocks by their
+  canonical lattice points through p4est's point transforms; the 7
+  forest reference dumps and 12 AMR runs bit-identical; two cubes glued in
+  each of the 24 rotations are the brick (mesh, scheme and regrid within
+  1.6e-15); the quarter disc at rest, closed and conservative; ghosts
+  across blocks on 2-4 ranks
 - **Task 48 — The eighth-sphere and eighth-shell meshes**: the paper's
   four blocks with our mapping (decided there, symmetric under the six
   permutations of x, y, z), the radial tree layers refined at t = 0
@@ -3316,3 +3323,75 @@ profile), `docs/{vv_catalog,decisions,roadmap,backlog,NOTES}.md`,
 - **Stop condition:** a re-validation number that doesn't use the oracle
   differs from the printed one (the dumps are not the ones last printed),
   or a gate verdict changes: report to Luca before re-printing anything
+
+## Task 47 — Multi-block forest — ✅ DONE
+Files: `src/forest/{forest.hpp,forest.cpp}`; `src/amr/{amr.hpp,amr.cpp}`
+and `src/app/driver.cpp` (regrid and repartition lose their `spec`);
+`tests/unit/{test_blocks.cpp,block_layouts.hpp}` (new),
+`tests/unit/CMakeLists.txt` (flagged: the new test file),
+`tests/unit/test_partition.cpp` (multi-block cases),
+`tests/unit/test_amr.cpp` (call sites); `docs/{decisions,backlog,
+roadmap,NOTES}.md`, `README.md`. No solver change, no deck change (Task
+48 brings the decks).
+- [x] `forest::Block`: a brick of trees, its 8 corners named; blocks
+      whose sides (edges, corners) carry the same names are glued there,
+      in whatever orientation the names give; a position (mapping) per
+      block, a boundary tag per side no other block shares. `Forest(nx,
+      ny, nz)` is one block named 0-7, unchanged API
+- [x] p4est's connectivity from the blocks: one vertex per point of each
+      block's tree lattice, shared through the names (a point on a box by
+      its corner, edge or side names and distances), tree-to-vertex
+      lists, `p8est_connectivity_complete`; each block's trees along the
+      curve of p4est's brick of its counts, block after block (so a brick
+      keeps its trees). Checked: sides two blocks share go round in
+      opposite senses (a mirror image throws), and p4est's transforms of
+      each shared vertex reach exactly its names' vertices.
+      `p8est_connectivity_is_valid` dropped: ~n^2 on a brick of n trees
+      (1.3 s at 30^3)
+- [x] Nodes across blocks: each block's lattice its own, the lattices side
+      by side along x (`LatticePoint` unchanged, a brick's points too); a
+      point on a part another block shares named by its lowest lattice
+      point, found through `p8est_coordinates_transform_face/_edge/
+      _corner` from each tree that holds it (`Forest::canonical`), the
+      eighth sphere's 3-tree junction edge included. Faces by their
+      center's canonical point; boundary faces where p4est has no tree
+      across, tagged by their block side; the leaf across a block side
+      (coarser test, an external face's owner on several ranks) from
+      `p8est_quadrant_face_neighbor_extra`, in its own frame
+- [x] `mesh()` and `refine(level_at)` place by the blocks' positions;
+      `mesh(spec)`, `refine(spec, ...)` stay a one-block forest's
+- [x] AMR across blocks: `amr::regrid` finds a cell's lattice points by
+      their canonical points, places a refined child's corners by its
+      offset in its parent; regrid and repartition build the new mesh
+      with `mesh()` (its positions were never read) and lose `spec`
+- [x] The brick as one block: the 7 forest reference dumps bit-identical
+      (`benchmark.py --producer forest --repeat 1 --threads 1`), the
+      structured 8 of 8 too; the AMR decks' short runs (Sedov, Sod,
+      Woodward-Colella; Lagrange and Euler; Ao2 and Adiff: 12 runs, up to
+      220 regrids each) byte-identical to the build before
+- [x] Tests (`test_blocks.cpp`, "[blocks]"): two cubes glued in each of
+      the 24 rotations (every side of the second at the glued face, in
+      each orientation) are the brick of the same box, uniform and refined
+      across the glued side (cells by centroid, nodes, faces, tags,
+      hanging nodes on it); the scheme 30 steps at both orders on them
+      against the brick, within 1e-10 (measured 4.4e-16); a regrid across
+      the rotated face (Alg. 2, item 3, Alg. 1 on it) against the brick's
+      in 5 rotations, within 1e-12 (measured 1.6e-15); the three-block
+      quarter disc: 3 cells at its junction edge, its counts, volume and
+      tags; a uniform state at rest stays at rest at both orders, uniform
+      and refined around the junction (1.1e-16); n_cp = dV/dx_p at every
+      corner of cells on the glued sides (GCL); the forces balance at every
+      interior node, the glued sides' and their hanging nodes included,
+      both orders; the closed disc conserves mass, volume and energy;
+      bad blocks throw
+- [x] Ranks (`test_partition.cpp`, "[mpi]", 2, 3 and 4 ranks): the glued
+      cubes and the quarter disc, random levels, each rank's mesh the
+      whole one's bit for bit, ghosts and external faces across blocks
+      reached; a regrid and repartition of either (48 seeds, every
+      rotation) the whole forest's regrid bit for bit
+- [x] Cost (`NOTES.md`): a brick's construction 0.69 s at 40^3 (was 0.14),
+      its `mesh()` ~5% slower (2.35 s against 2.24 at 40^3)
+- [x] ctest: 217 of 217 in `build/` and `build-serial/` (10 new
+      "[blocks]" cases, 1 new "[mpi]"), 222 of 222 in `build-mpi/` (the
+      "[mpi]" tests on 2, 3 and 4 ranks and the "[ranks]" decks among them)
+

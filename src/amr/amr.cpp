@@ -203,8 +203,7 @@ bool cell_is_valid(const mesh::Mesh& m, const remap::Positions& x, Index c) {
   return valid;
 }
 
-RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
-                   const mesh::StructuredMeshSpec& spec, lagrangian::HydroState& s,
+RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm, lagrangian::HydroState& s,
                    std::vector<Vec3>& node_velocity, std::vector<int> flag,
                    const bc::BoundarySet& bcs, int order) {
   if (order != 1 && order != 2) {
@@ -224,11 +223,13 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
     throw std::invalid_argument("regrid: node_velocity is not one per node");
   }
   const mesh::Interval old_owned = old.owned_cells();
+  // The nodes by their canonical lattice points; a point of a cell's
+  // lattice is found by its own.
   std::unordered_map<LatticePoint, Index, LatticeHash> old_node;
   old_node.reserve(static_cast<std::size_t>(old_nodes));
   for (Index p = 0; p < old_nodes; ++p) old_node.emplace(fm.node_lattice[p], p);
   const auto old_node_at = [&](const LatticePoint& point) {
-    const auto it = old_node.find(point);
+    const auto it = old_node.find(forest.canonical(point));
     return it == old_node.end() ? Index{-1} : it->second;
   };
   // The old cells by octant (a ghost's relatives are found by their place).
@@ -261,7 +262,7 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
           return a.fate != Fate::Kept;
         });
     if (!mesh::global_any(old, changed)) return stats;
-    forest::ForestMesh nfm = trial.mesh(spec);
+    forest::ForestMesh nfm = trial.mesh();
     const Index new_cells = nfm.mesh.num_cells();
     const mesh::Interval new_owned = nfm.mesh.owned_cells();
     // ancestry[i] is new cell new_owned.first + i's, its old indices old
@@ -291,7 +292,7 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
                                                              nfm.node_lattice.end());
     // A point that is a node of one mesh and not of the other.
     const auto added_or_removed = [&](const LatticePoint& point) {
-      return (old_node_at(point) >= 0) != (new_points.count(point) > 0);
+      return (old_node_at(point) >= 0) != (new_points.count(forest.canonical(point)) > 0);
     };
 
     // Preprocessing (Sec. 5.1): Alg. 2, coarse level by coarse level from the
@@ -453,19 +454,19 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
       if (has_velocity) corner_v = corner_velocities(old, node_velocity, c);
       const std::int64_t half = forest::octant_length(fm.cell_level[c] + 1);
       const LatticePoint& origin = fm.cell_origin[c];
-      for (const Index p : nm.cell_nodes_of(d)) {
+      // d's corners, on c's lattice at d's offset (both in their block's
+      // lattice) plus theirs. Its other nodes are off it: each is a hanging
+      // node of d, the corner of a finer new cell next to it, the child of
+      // an old neighbor one level finer than c refined in the same regrid;
+      // that parent's lattice places it.
+      const mesh::IndexRange d_nodes = nm.cell_nodes_of(d);
+      for (int k = 0; k < 8; ++k) {
+        const Index p = d_nodes[k];
         if (placed[p]) continue;
         LatticeOffset off;
-        bool on_lattice = true;
-        for (int k = 0; k < 3; ++k) {
-          const std::int64_t delta = nfm.node_lattice[p][k] - origin[k];
-          if (delta % half != 0 || delta < 0 || delta > 2 * half) on_lattice = false;
-          off[k] = static_cast<int>(delta / half);
+        for (int a = 0; a < 3; ++a) {
+          off[a] = static_cast<int>((o[a] - origin[a]) / half) + ((k >> a) & 1);
         }
-        // Off c's lattice: a hanging node of d, the corner of a finer new
-        // cell next to it, the child of an old neighbor one level finer than
-        // c refined in the same regrid; that parent's lattice places it.
-        if (!on_lattice) continue;
         xn[p] = corner_mean(corner, off);
         if (has_velocity) vn[p] = corner_mean(corner_v, off);
         placed[p] = 1;
@@ -684,8 +685,7 @@ RegridStats regrid(forest::Forest& forest, forest::ForestMesh& fm,
   }
 }
 
-void repartition(forest::Forest& forest, forest::ForestMesh& fm,
-                 const mesh::StructuredMeshSpec& spec, lagrangian::HydroState& s,
+void repartition(forest::Forest& forest, forest::ForestMesh& fm, lagrangian::HydroState& s,
                  std::vector<Vec3>& node_velocity) {
   const mesh::Mesh& m = s.mesh;
   if (!m.partition) return;
@@ -708,7 +708,7 @@ void repartition(forest::Forest& forest, forest::ForestMesh& fm,
     data.emplace_back(bytes, bytes + values.size() * sizeof(double));
   }
   const std::vector<std::vector<unsigned char>> moved = forest.partition(data);
-  fm = forest.mesh(spec);
+  fm = forest.mesh();
   lagrangian::HydroState t;
   t.mesh = std::move(fm.mesh);
   fm.mesh = mesh::Mesh{};

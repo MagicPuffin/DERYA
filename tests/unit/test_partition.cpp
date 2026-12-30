@@ -19,6 +19,7 @@
 
 #include "amr.hpp"
 #include "bc.hpp"
+#include "block_layouts.hpp"
 #include "forest.hpp"
 #include "hydro.hpp"
 #include "mesh.hpp"
@@ -130,13 +131,28 @@ TEST_CASE("sync: a halo from requests sends owners' values to their ghosts", "[m
 
 namespace {
 
-// The forests compared: a brick, refined where level_at says, balanced, the
-// parallel one then partitioned.
+// The forests compared: a brick (or, if any, the blocks), refined where
+// level_at says, balanced, the parallel one then partitioned.
 struct Case {
   const char* name;
   hydro::mesh::StructuredMeshSpec spec;
   std::function<int(const hydro::mesh::Vec3&)> level_at;
+  std::vector<hydro::forest::Block> blocks = {};
 };
+
+// Levels 0 to max at random, by a hash of the leaf's center.
+std::function<int(const hydro::mesh::Vec3&)> random_levels(unsigned seed, unsigned max) {
+  const unsigned s0 = seed * 2654435761u;
+  return [s0, max](const hydro::mesh::Vec3& x) {
+    unsigned h = s0 ^ (static_cast<unsigned>(x[0] * 1000003) * 73856093u) ^
+                 (static_cast<unsigned>(x[1] * 1000003) * 19349663u) ^
+                 (static_cast<unsigned>(x[2] * 1000003) * 83492791u);
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    return static_cast<int>(h % (max + 1));
+  };
+}
 
 std::vector<Case> cases() {
   std::vector<Case> c;
@@ -200,12 +216,25 @@ std::vector<Case> cases() {
                    return static_cast<int>(h % 4u);
                  }});
   }
+  // Task 47: ghosts across blocks. Two cubes glued with a turn (the second
+  // meets the first by its +y side), and the quarter disc, its 3 trees
+  // around the junction edge; levels 0 to 2 at random.
+  c.push_back({"two glued cubes", {}, random_levels(7, 2),
+               hydro::test::rotated_pair(hydro::test::cube_rotations()[9], 2)});
+  c.push_back({"quarter disc", {}, random_levels(11, 2), hydro::test::quarter_disc(2, 3)});
   return c;
 }
 
 // The forest of a case, its leaves repartitioned after the refinement or
 // left where it put them (as a regrid leaves them, before its repartition).
 ForestMesh build(const Case& c, Forest::Ranks ranks, bool repartition) {
+  if (!c.blocks.empty()) {
+    Forest f(c.blocks, ranks);
+    f.refine(c.level_at);
+    f.balance();
+    if (repartition) f.partition();
+    return f.mesh();
+  }
   Forest f(c.spec.nx, c.spec.ny, c.spec.nz, ranks);
   f.refine(c.spec, c.level_at);
   f.balance();
@@ -226,7 +255,18 @@ TEST_CASE("partition: each rank's cells and ghosts are the whole mesh's, bit for
   // External faces owned by a cell on no local leaf: level with the ghost,
   // coarser, finer.
   std::array<long, 3> external{};
+  // Faces between blocks with a ghost on them, and external ones.
+  long ghost_across = 0, external_across = 0;
   for (const Case& c : cases()) {
+    // The block of a cell (its origin's lattice x).
+    std::vector<std::int64_t> origins;
+    if (!c.blocks.empty()) {
+      const Forest blocks(c.blocks, Forest::Ranks::ThisRank);
+      for (int b = 0; b < blocks.num_blocks(); ++b) origins.push_back(blocks.block_origin(b));
+    }
+    const auto block_of = [&](const LatticePoint& o) {
+      return std::upper_bound(origins.begin(), origins.end(), o[0]) - origins.begin();
+    };
     for (const bool repartitioned : {true, false}) {
       INFO(c.name << (repartitioned ? ", repartitioned" : ", as refined") << ", on "
                   << sync::size() << " ranks, rank " << sync::rank());
@@ -313,6 +353,14 @@ TEST_CASE("partition: each rank's cells and ghosts are the whole mesh's, bit for
         const int owner = whole.cell_level[w.face_owner[g]];
         const int ghost = whole.cell_level[w.face_neighbor[g]];
         ++external[owner == ghost ? 0 : owner < ghost ? 1 : 2];
+        external_across += block_of(whole.cell_origin[w.face_owner[g]]) !=
+                           block_of(whole.cell_origin[w.face_neighbor[g]]);
+      }
+      for (Index f = 0; f < m.num_faces() && !origins.empty(); ++f) {
+        const Index a = m.face_owner[f], b = m.face_neighbor[f];
+        if (a == hydro::mesh::kNoCell || b == hydro::mesh::kNoCell) continue;
+        ghost_across += (!m.owns_cell(a) || !m.owns_cell(b)) &&
+                        block_of(part.cell_origin[a]) != block_of(part.cell_origin[b]);
       }
       CHECK(everywhere(wrong_cells) == 0);
       CHECK(everywhere(wrong_faces) == 0);
@@ -364,12 +412,15 @@ TEST_CASE("partition: each rank's cells and ghosts are the whole mesh's, bit for
       CHECK(everywhere(wrong_halo) == 0);
     }
   }
-  // On 2, 3 and 4 ranks the cases above reach all three kinds.
+  // On 2, 3 and 4 ranks the cases above reach all three kinds, and ghosts
+  // and external faces across blocks.
   if (sync::size() >= 2 && sync::size() <= 4) {
     for (long& n : external) n = everywhere(n);
     CHECK(external[0] > 0);
     CHECK(external[1] > 0);
     CHECK(external[2] > 0);
+    CHECK(everywhere(ghost_across) > 0);
+    CHECK(everywhere(external_across) > 0);
   }
 }
 
@@ -523,6 +574,139 @@ std::vector<int> random_flags(unsigned seed, const ForestMesh& t, hydro::mesh::I
   return flag;
 }
 
+// A forest of blocks (Task 47): the glued cubes in rotation seed / 2 for an
+// even seed, else the quarter disc, levels 0 to 2 at random, partitioned on
+// all ranks; every node on no boundary face moved by a function of its
+// position, each external node then its owner's (so every rank moves a node
+// alike); a smooth state and node velocities.
+Built build_blocks(unsigned seed, Forest::Ranks ranks) {
+  Forest f(seed % 2 == 0 ? hydro::test::rotated_pair(hydro::test::cube_rotations()[seed / 2 % 24], 2)
+                         : hydro::test::quarter_disc(2, 3),
+           ranks);
+  f.refine(random_levels(seed, 2));
+  f.balance();
+  if (ranks == Forest::Ranks::All) f.partition();
+  ForestMesh topology = f.mesh();
+  Mesh m = std::move(topology.mesh);
+  topology.mesh = Mesh{};
+  std::vector<char> boundary(m.num_nodes(), 0);
+  for (Index face = 0; face < m.num_faces(); ++face) {
+    if (m.face_boundary[face] == hydro::mesh::kInteriorFace) continue;
+    for (const Index p : m.face_nodes_of(face)) boundary[p] = 1;
+  }
+  std::vector<hydro::mesh::Vec3> x(m.num_nodes());
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    x[p] = {m.node_x[p], m.node_y[p], m.node_z[p]};
+    if (boundary[p] || !m.internal_node(p)) continue;
+    const unsigned h = hash_of(seed + 7u, x[p][0], x[p][1], x[p][2]);
+    x[p][0] += 0.01 * (static_cast<double>(h % 1000u) / 500.0 - 1.0);
+    x[p][1] += 0.01 * (static_cast<double>((h / 1000u) % 1000u) / 500.0 - 1.0);
+    x[p][2] += 0.005 * std::sin(3.0 * x[p][0] + x[p][1]);
+  }
+  hydro::mesh::sync_external_nodes(m, x);
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    m.node_x[p] = x[p][0];
+    m.node_y[p] = x[p][1];
+    m.node_z[p] = x[p][2];
+  }
+  const auto n = static_cast<std::size_t>(m.num_cells());
+  std::vector<double> rho(n), vx(n), vy(n), vz(n), eps(n);
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    hydro::lagrangian::Vec3 at = {0.0, 0.0, 0.0};
+    const auto nodes = m.cell_nodes_of(c);
+    for (const Index p : nodes) {
+      for (int d = 0; d < 3; ++d) at[d] += x[p][d] / nodes.size();
+    }
+    rho[c] = 1.0 + 0.4 * std::sin(1.3 * at[0] + 2.0 * at[1]);
+    vx[c] = 0.3 * std::cos(at[0] - at[2]);
+    vy[c] = -0.2 * std::sin(2.0 * at[1]);
+    vz[c] = 0.1 * at[0];
+    eps[c] = 2.0 + std::cos(0.9 * at[0] + 4.0 * at[2]);
+  }
+  std::vector<hydro::lagrangian::Vec3> velocity(m.num_nodes());
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    velocity[p] = {0.5 + 2.0 * x[p][0] - x[p][1], 0.3 * x[p][2] - 0.7,
+                   x[p][0] + x[p][1] + x[p][2]};
+  }
+  return {std::move(f), std::move(topology),
+          hydro::lagrangian::make_state(std::move(m), rho, vx, vy, vz, eps), std::move(velocity)};
+}
+
+// amr::regrid of part on the ranks, then amr::repartition, against whole's
+// regrid on this rank alone, each by random_flags(seed): the same error
+// (then none), or the same stats (returned) and, gathered in global order,
+// every cell's octant and state and every node's position and velocity, bit
+// for bit.
+std::optional<hydro::amr::RegridStats> compare_regrid(Built& whole, Built& part, unsigned seed,
+                                                      const hydro::bc::BoundarySet& walls) {
+  std::string whole_error, part_error;
+  hydro::amr::RegridStats ws, ps;
+  try {
+    ws = hydro::amr::regrid(whole.forest, whole.topology, whole.state, whole.velocity,
+                            random_flags(seed, whole.topology, whole.state.mesh.owned_cells()),
+                            walls, 2);
+  } catch (const std::exception& e) {
+    whole_error = e.what();
+  }
+  try {
+    ps = hydro::amr::regrid(part.forest, part.topology, part.state, part.velocity,
+                            random_flags(seed, part.topology, part.state.mesh.owned_cells()),
+                            walls, 2);
+    if (ps.refined > 0 || ps.coarsened > 0) {
+      hydro::amr::repartition(part.forest, part.topology, part.state, part.velocity);
+    }
+  } catch (const std::exception& e) {
+    part_error = e.what();
+  }
+  CHECK(part_error == whole_error);
+  if (!whole_error.empty()) return std::nullopt;
+  CHECK(ps.refined == ws.refined);
+  CHECK(ps.coarsened == ws.coarsened);
+  CHECK(ps.refused == ws.refused);
+  CHECK(ps.held == ws.held);
+  CHECK(ps.first_order == ws.first_order);
+  CHECK(ps.moved_nodes == ws.moved_nodes);
+  CHECK(ps.ale_substeps == ws.ale_substeps);
+  // This rank's cells and owned nodes, gathered in global order.
+  const Mesh& m = part.state.mesh;
+  const Mesh& w = whole.state.mesh;
+  std::vector<std::array<double, 9>> cells;
+  for (const Index c : m.owned_cells()) {
+    const LatticePoint& o = part.topology.cell_origin[c];
+    cells.push_back({static_cast<double>(o[0]), static_cast<double>(o[1]),
+                     static_cast<double>(o[2]), static_cast<double>(part.topology.cell_level[c]),
+                     part.state.mass[c], part.state.vel_x[c], part.state.vel_y[c],
+                     part.state.vel_z[c], part.state.total_energy[c]});
+  }
+  std::vector<std::array<double, 6>> nodes;
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    if (!m.owns_node(p)) continue;
+    nodes.push_back({m.node_x[p], m.node_y[p], m.node_z[p], part.velocity[p][0],
+                     part.velocity[p][1], part.velocity[p][2]});
+  }
+  const auto all_cells = sync::all_gather(cells);
+  const auto all_nodes = sync::all_gather(nodes);
+  long wrong = static_cast<long>(all_cells.size()) != w.num_cells() ||
+               static_cast<long>(all_nodes.size()) != w.num_nodes();
+  for (Index c = 0; wrong == 0 && c < w.num_cells(); ++c) {
+    const LatticePoint& o = whole.topology.cell_origin[c];
+    const std::array<double, 9> expected = {
+        static_cast<double>(o[0]), static_cast<double>(o[1]), static_cast<double>(o[2]),
+        static_cast<double>(whole.topology.cell_level[c]), whole.state.mass[c],
+        whole.state.vel_x[c], whole.state.vel_y[c], whole.state.vel_z[c],
+        whole.state.total_energy[c]};
+    wrong += std::memcmp(all_cells[c].data(), expected.data(), sizeof expected) != 0;
+  }
+  for (Index p = 0; wrong == 0 && p < w.num_nodes(); ++p) {
+    const std::array<double, 6> expected = {w.node_x[p], w.node_y[p], w.node_z[p],
+                                            whole.velocity[p][0], whole.velocity[p][1],
+                                            whole.velocity[p][2]};
+    wrong += std::memcmp(all_nodes[p].data(), expected.data(), sizeof expected) != 0;
+  }
+  CHECK(wrong == 0);
+  return ws;
+}
+
 }  // namespace
 
 TEST_CASE("partition: a regrid and repartition on several ranks are one rank's regrid",
@@ -541,85 +725,47 @@ TEST_CASE("partition: a regrid and repartition on several ranks are one rank's r
   long held = 0, errors = 0, regrids = 0;
   for (unsigned seed = 1; seed <= 60; ++seed) {
     INFO("seed " << seed << " on " << sync::size() << " ranks");
-    const hydro::mesh::StructuredMeshSpec box = random_box(seed);
     Built whole = build_random(seed, Forest::Ranks::ThisRank);
     Built part = build_random(seed, Forest::Ranks::All);
-    std::string whole_error, part_error;
-    hydro::amr::RegridStats ws, ps;
-    try {
-      ws = hydro::amr::regrid(whole.forest, whole.topology, box, whole.state, whole.velocity,
-                              random_flags(seed, whole.topology, whole.state.mesh.owned_cells()),
-                              walls, 2);
-    } catch (const std::exception& e) {
-      whole_error = e.what();
-    }
-    try {
-      ps = hydro::amr::regrid(part.forest, part.topology, box, part.state, part.velocity,
-                              random_flags(seed, part.topology, part.state.mesh.owned_cells()),
-                              walls, 2);
-      if (ps.refined > 0 || ps.coarsened > 0) {
-        hydro::amr::repartition(part.forest, part.topology, box, part.state, part.velocity);
-      }
-    } catch (const std::exception& e) {
-      part_error = e.what();
-    }
-    CHECK(part_error == whole_error);
-    if (!whole_error.empty()) {
+    const std::optional<hydro::amr::RegridStats> stats = compare_regrid(whole, part, seed, walls);
+    if (!stats) {
       ++errors;
       continue;
     }
     ++regrids;
-    held += ws.held > 0;
-    CHECK(ps.refined == ws.refined);
-    CHECK(ps.coarsened == ws.coarsened);
-    CHECK(ps.refused == ws.refused);
-    CHECK(ps.held == ws.held);
-    CHECK(ps.first_order == ws.first_order);
-    CHECK(ps.moved_nodes == ws.moved_nodes);
-    CHECK(ps.ale_substeps == ws.ale_substeps);
-    // This rank's cells and owned nodes, gathered in global order.
-    const Mesh& m = part.state.mesh;
-    const Mesh& w = whole.state.mesh;
-    std::vector<std::array<double, 9>> cells;
-    for (const Index c : m.owned_cells()) {
-      const LatticePoint& o = part.topology.cell_origin[c];
-      cells.push_back({static_cast<double>(o[0]), static_cast<double>(o[1]),
-                       static_cast<double>(o[2]), static_cast<double>(part.topology.cell_level[c]),
-                       part.state.mass[c], part.state.vel_x[c], part.state.vel_y[c],
-                       part.state.vel_z[c], part.state.total_energy[c]});
-    }
-    std::vector<std::array<double, 6>> nodes;
-    for (Index p = 0; p < m.num_nodes(); ++p) {
-      if (!m.owns_node(p)) continue;
-      nodes.push_back({m.node_x[p], m.node_y[p], m.node_z[p], part.velocity[p][0],
-                       part.velocity[p][1], part.velocity[p][2]});
-    }
-    const auto all_cells = sync::all_gather(cells);
-    const auto all_nodes = sync::all_gather(nodes);
-    long wrong = static_cast<long>(all_cells.size()) != w.num_cells() ||
-                 static_cast<long>(all_nodes.size()) != w.num_nodes();
-    for (Index c = 0; wrong == 0 && c < w.num_cells(); ++c) {
-      const LatticePoint& o = whole.topology.cell_origin[c];
-      const std::array<double, 9> expected = {
-          static_cast<double>(o[0]), static_cast<double>(o[1]), static_cast<double>(o[2]),
-          static_cast<double>(whole.topology.cell_level[c]), whole.state.mass[c],
-          whole.state.vel_x[c], whole.state.vel_y[c], whole.state.vel_z[c],
-          whole.state.total_energy[c]};
-      wrong += std::memcmp(all_cells[c].data(), expected.data(), sizeof expected) != 0;
-    }
-    for (Index p = 0; wrong == 0 && p < w.num_nodes(); ++p) {
-      const std::array<double, 6> expected = {w.node_x[p], w.node_y[p], w.node_z[p],
-                                              whole.velocity[p][0], whole.velocity[p][1],
-                                              whole.velocity[p][2]};
-      wrong += std::memcmp(all_nodes[p].data(), expected.data(), sizeof expected) != 0;
-    }
-    CHECK(wrong == 0);
+    held += stats->held > 0;
   }
   // The cases reach held regrids, and regrids that fail alike on every
   // rank count (refusals: the next test).
   CHECK(held > 0);
   CHECK(errors > 0);
   CHECK(regrids > 0);
+}
+
+TEST_CASE("partition: a regrid of a forest of blocks on several ranks is one rank's",
+          "[mpi]") {
+  // Task 47: as above on forests of blocks (build_blocks), the glued cubes
+  // in every rotation and the quarter disc: cells refined and coarsened, and
+  // nodes moved and placed, across the blocks' sides on whichever ranks hold
+  // them, bit for bit against the whole forest's regrid.
+  const hydro::bc::BoundarySet walls = {
+      hydro::bc::BoundaryType::Symmetry, hydro::bc::BoundaryType::Symmetry,
+      hydro::bc::BoundaryType::Symmetry, hydro::bc::BoundaryType::Symmetry,
+      hydro::bc::BoundaryType::Symmetry, hydro::bc::BoundaryType::Symmetry};
+  long refined = 0, coarsened = 0, moved = 0;
+  for (unsigned seed = 1; seed <= 48; ++seed) {
+    INFO("seed " << seed << " on " << sync::size() << " ranks");
+    Built whole = build_blocks(seed, Forest::Ranks::ThisRank);
+    Built part = build_blocks(seed, Forest::Ranks::All);
+    const std::optional<hydro::amr::RegridStats> stats = compare_regrid(whole, part, seed, walls);
+    REQUIRE(stats);
+    refined += stats->refined;
+    coarsened += stats->coarsened;
+    moved += stats->moved_nodes;
+  }
+  CHECK(refined > 0);
+  CHECK(coarsened > 0);
+  CHECK(moved > 0);
 }
 
 TEST_CASE("partition: a refused coarsening on several ranks is one rank's", "[mpi]") {
@@ -681,16 +827,16 @@ TEST_CASE("partition: a refused coarsening on several ranks is one rank's", "[mp
       std::string whole_error, part_error;
       hydro::amr::RegridStats ws, ps;
       try {
-        ws = hydro::amr::regrid(whole.forest, whole.topology, arc, whole.state, whole.velocity,
+        ws = hydro::amr::regrid(whole.forest, whole.topology, whole.state, whole.velocity,
                                 flags(whole), walls, 1);
       } catch (const std::exception& e) {
         whole_error = e.what();
       }
       try {
-        ps = hydro::amr::regrid(part.forest, part.topology, arc, part.state, part.velocity,
+        ps = hydro::amr::regrid(part.forest, part.topology, part.state, part.velocity,
                                 flags(part), walls, 1);
         if (ps.refined > 0 || ps.coarsened > 0) {
-          hydro::amr::repartition(part.forest, part.topology, arc, part.state, part.velocity);
+          hydro::amr::repartition(part.forest, part.topology, part.state, part.velocity);
         }
       } catch (const std::exception& e) {
         part_error = e.what();

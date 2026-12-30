@@ -10,6 +10,7 @@ add_executable(unit_tests
   test_timestep.cpp
   test_driver.cpp
   test_forest.cpp
+  test_blocks.cpp
   test_hanging.cpp
   test_remap.cpp
   test_amr.cpp

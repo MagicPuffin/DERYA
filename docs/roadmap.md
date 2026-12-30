@@ -299,7 +299,10 @@ factors (0.05, 1%, 1e-2, 1.2x) are v0.3's and v0.4's.
    in the same few cells around the origin cell at every resolution.
 7. *The brick unchanged:* every brick forest dump bit-identical to the
    forest reference hashes, and the structured mesh's to Task 26's,
-   after the multi-block forest.
+   after the multi-block forest. Checked when it landed (Task 47):
+   forest 7 of 7, structured 8 of 8, the AMR decks' short runs
+   byte-identical to the build before; again on the final build (Task
+   52).
 8. *Threads and ranks:* every new deck's dumps bit-identical at 1, 2
    and 4 threads, from the build without OpenMP, and on 1, 2 and 4 MPI
    ranks (forest decks), on short runs (long decks cut, Luca 2026-12-28);

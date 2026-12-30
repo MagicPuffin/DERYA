@@ -189,7 +189,7 @@ TEST_CASE("amr: a regrid that changes nothing touches nothing", "[amr]") {
   std::vector<int> flag(s.topology.cell_level.size(), 0);
   const auto first_fine = std::find(s.topology.cell_level.begin(), s.topology.cell_level.end(), 2);
   flag[first_fine - s.topology.cell_level.begin()] = -1;
-  const RegridStats stats = regrid(s.forest, s.topology, kBox, s.state, v, flag, kClosedBox, 2);
+  const RegridStats stats = regrid(s.forest, s.topology, s.state, v, flag, kClosedBox, 2);
   CHECK(stats.refined == 0);
   CHECK(stats.coarsened == 0);
   CHECK(s.state.mass == before.mass);
@@ -207,7 +207,7 @@ TEST_CASE("amr: a regrid keeps the mesh volume and a uniform state", "[amr]") {
     const Index cells = s.state.mesh.num_cells();
     std::vector<Vec3> v;
     const RegridStats stats =
-        regrid(s.forest, s.topology, kBox, s.state, v, mixed_flags(s.topology), kClosedBox, order);
+        regrid(s.forest, s.topology, s.state, v, mixed_flags(s.topology), kClosedBox, order);
     CHECK(stats.coarsened == 1);
     CHECK(stats.refined > 10);
     CHECK(stats.moved_nodes > 0);  // edge-hanging nodes off their midpoints
@@ -239,7 +239,7 @@ TEST_CASE("amr: a regrid conserves mass, momentum and total energy", "[amr]") {
     const auto before = totals(s.state);
     std::vector<Vec3> v = linear_node_velocity(s.state.mesh);
     const RegridStats stats =
-        regrid(s.forest, s.topology, kBox, s.state, v, mixed_flags(s.topology), kClosedBox, order);
+        regrid(s.forest, s.topology, s.state, v, mixed_flags(s.topology), kClosedBox, order);
     CHECK(stats.coarsened == 1);
     CHECK(stats.moved_nodes > 0);
     CHECK(v.size() == static_cast<std::size_t>(s.state.mesh.num_nodes()));
@@ -270,7 +270,7 @@ TEST_CASE("amr: refine then coarsen gives back the mesh and the state", "[amr]")
     const Index tree = s.forest.tree_at(1, 0, 1);
     std::vector<int> flag(s.topology.cell_level.size(), 0);
     flag[tree] = 1;  // one leaf per tree: leaf index = tree
-    RegridStats stats = regrid(s.forest, s.topology, kBox, s.state, v, flag, kClosedBox, order);
+    RegridStats stats = regrid(s.forest, s.topology, s.state, v, flag, kClosedBox, order);
     CHECK(stats.refined == 1);
     CHECK(stats.moved_nodes == 0);
     CHECK(s.state.mesh.num_cells() == before.mesh.num_cells() + 7);
@@ -282,7 +282,7 @@ TEST_CASE("amr: refine then coarsen gives back the mesh and the state", "[amr]")
 
     flag.assign(s.topology.cell_level.size(), 0);
     for (std::size_t c = 0; c < flag.size(); ++c) flag[c] = s.topology.cell_level[c] == 1 ? -1 : 0;
-    stats = regrid(s.forest, s.topology, kBox, s.state, v, flag, kClosedBox, order);
+    stats = regrid(s.forest, s.topology, s.state, v, flag, kClosedBox, order);
     CHECK(stats.coarsened == 1);
     CHECK(stats.moved_nodes == 0);
     REQUIRE(s.state.mesh.num_cells() == before.mesh.num_cells());
@@ -317,7 +317,7 @@ TEST_CASE("amr: second-order refinement follows the parent's gradient", "[amr]")
     std::vector<int> flag(s.topology.cell_level.size(), 0);
     flag[tree] = 1;
     std::vector<Vec3> v;
-    const RegridStats stats = regrid(s.forest, s.topology, kBox, s.state, v, flag, kClosedBox, order);
+    const RegridStats stats = regrid(s.forest, s.topology, s.state, v, flag, kClosedBox, order);
     CHECK(stats.first_order == 0);
     const auto geom = hydro::remap::cell_geometry(s.state.mesh);
     double lo = 1e300, hi = -1e300;
@@ -360,7 +360,7 @@ TEST_CASE("amr: a coarsening that would tangle is refused", "[amr]") {
   const HydroState before = s;
   std::vector<Vec3> v;
   const RegridStats stats =
-      regrid(forest, topology, box, s, v, std::vector<int>(8, -1), kClosedBox, 2);
+      regrid(forest, topology, s, v, std::vector<int>(8, -1), kClosedBox, 2);
   CHECK(stats.refused == 1);
   CHECK(stats.coarsened == 0);
   CHECK(forest.num_leaves() == 8);
@@ -374,12 +374,12 @@ TEST_CASE("amr: bad arguments throw", "[amr]") {
   Setup s = make_setup(nullptr, uniform_state);
   std::vector<Vec3> v;
   const std::vector<int> flag(s.topology.cell_level.size(), 0);
-  CHECK_THROWS_AS(regrid(s.forest, s.topology, kBox, s.state, v, flag, kClosedBox, 3),
+  CHECK_THROWS_AS(regrid(s.forest, s.topology, s.state, v, flag, kClosedBox, 3),
                   std::invalid_argument);
-  CHECK_THROWS_AS(regrid(s.forest, s.topology, kBox, s.state, v, std::vector<int>(3, 0), kClosedBox, 2),
+  CHECK_THROWS_AS(regrid(s.forest, s.topology, s.state, v, std::vector<int>(3, 0), kClosedBox, 2),
                   std::invalid_argument);
   std::vector<Vec3> wrong(5);
-  CHECK_THROWS_AS(regrid(s.forest, s.topology, kBox, s.state, wrong, flag, kClosedBox, 2),
+  CHECK_THROWS_AS(regrid(s.forest, s.topology, s.state, wrong, flag, kClosedBox, 2),
                   std::invalid_argument);
 }
 
@@ -400,7 +400,7 @@ TEST_CASE("amr: a cell and its finer neighbor refined in one regrid", "[amr]") {
       }
     }
     std::vector<Vec3> v;
-    const RegridStats stats = regrid(s.forest, s.topology, kBox, s.state, v, flag, kClosedBox, order);
+    const RegridStats stats = regrid(s.forest, s.topology, s.state, v, flag, kClosedBox, order);
     CHECK(stats.refined == flagged);
     CHECK(s.state.mesh.num_cells() == cells + 7 * flagged);
     CHECK_THAT(total_volume(s.state.mesh), WithinRel(volume, 1e-14));
@@ -453,7 +453,7 @@ TEST_CASE("amr: a regrid is held off a non-star cell, which it otherwise leaves 
   REQUIRE(non_star > 0);
   const HydroState before = s;
   std::vector<Vec3> v;
-  RegridStats stats = regrid(forest, topology, unit, s, v, std::vector<int>(8, -1), kClosedBox, 2);
+  RegridStats stats = regrid(forest, topology, s, v, std::vector<int>(8, -1), kClosedBox, 2);
   CHECK(stats.held >= 1);
   CHECK(stats.coarsened == 0);
   CHECK(forest.num_leaves() == 8);
@@ -469,7 +469,7 @@ TEST_CASE("amr: a regrid is held off a non-star cell, which it otherwise leaves 
   std::vector<int> flag(topology.cell_level.size(), 0);
   for (std::size_t c = 0; c < flag.size(); ++c) flag[c] = topology.cell_level[c] == 0 ? 1 : 0;
   const double volume = total_volume(t.mesh);
-  stats = regrid(two, topology, pair, t, v, flag, kClosedBox, 2);
+  stats = regrid(two, topology, t, v, flag, kClosedBox, 2);
   CHECK(stats.refined == 1);
   CHECK(stats.held == 0);
   CHECK(stats.moved_nodes == 0);
