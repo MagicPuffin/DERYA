@@ -1750,6 +1750,12 @@ stop and report rather than deciding to override it.
     which on another block's side are in different lattices; its `spec`
     argument went (the new mesh's positions were never read). Every AMR
     dump of the old build reproduced (`NOTES.md`, "Task 47").
+    - *Accepted by Luca (2026-12-30)* with the task as delivered:
+      `amr::regrid` and `amr::repartition` without the deck's mesh spec;
+      `p8est_connectivity_is_valid` not called (~n^2 on a brick of n
+      trees, 1.3 s at 30^3), the mirror-image and transform checks in its
+      place; a brick's construction 0.69 s at 40^3 (was 0.14), its
+      `mesh()` ~5% slower.
   - *Cost on this machine* (`NOTES.md`, "Task 44"): a 3D step costs per
     cell what a slab's does (29.5 us serial and 18.6 at 4 threads at
     order 2 on the 40^3 cube, against 29.3 and 17.5 on the Sedov 120

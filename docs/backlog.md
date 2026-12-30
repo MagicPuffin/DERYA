@@ -3394,4 +3394,7 @@ roadmap,NOTES}.md`, `README.md`. No solver change, no deck change (Task
 - [x] ctest: 217 of 217 in `build/` and `build-serial/` (10 new
       "[blocks]" cases, 1 new "[mpi]"), 222 of 222 in `build-mpi/` (the
       "[mpi]" tests on 2, 3 and 4 ranks and the "[ranks]" decks among them)
+- **Accepted by Luca (2026-12-30)** as delivered: regrid and repartition
+  without `spec`, `p8est_connectivity_is_valid` dropped for the two
+  checks above, a brick's construction 0.69 s at 40^3
 
