@@ -139,7 +139,8 @@ paper's: it reports curves, not bounds.
 4. *Sedov-AMR* (cylindrical quarter plane, base 30 x 30 x 1, finest
    in-plane 120):
    - Lagrange-AMR: shock radius (densest cell) within 0.05 of 1, the
-     v0.3 bound; L1 at most 1.2x v0.3's uniform 120 at order 2 (1.896e-2).
+     v0.3 bound; L1 at most 1.2x v0.3's uniform 120 at order 2 (1.930e-2;
+     1.896e-2 until Task 46b corrected the Sedov oracle, 2026-12-30).
      Reported: the diagonal symmetry, the cell count over time, the
      runtime against the uniform 120's 19.5 min.
    - Euler-AMR: reported, not gated (at lmax = 2 the paper's own

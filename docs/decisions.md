@@ -172,7 +172,9 @@ stop and report rather than deciding to override it.
     it was picked (Sedov at 30, order 2, the same build with the threshold
     read at run time): 1e-8 and 1e-6 fail; every value from 1e-5 to 3e-1
     runs to t = 1 with the same L1 (1.0429e-1, 1.0432e-1 at 3e-1; cell
-    densities within 4e-4 of the 1e-2 run's). Near-rest cells at a wave
+    densities within 4e-4 of the 1e-2 run's; against v0.3's first Sedov
+    oracle, 5.5% low here, Task 46b: one oracle for every threshold, so
+    the band stands). Near-rest cells at a wave
     front already move along the pressure gradient, so the fallback barely
     changes them: the result is flat over four decades, and 1e-2 sits
     inside that band, not at its edge. Effect on the order-2 dumps (Task
@@ -202,7 +204,8 @@ stop and report rather than deciding to override it.
     because the slab's z walls then make every cell of a 2D run a boundary
     cell (all its own nodal V_p become controls, a looser limiter
     everywhere), and Sedov at 60 got worse at order 2 (L1 5.62e-2 from
-    4.842e-2, though the shock moved to 0.9957 from 0.991). On the other
+    4.842e-2, though the shock moved to 0.9957 from 0.991; Sedov's L1 here
+    against v0.3's first oracle, Task 46b). On the other
     runs that version was better or level (Noh 200 L1 4.61e-3 from 7.91e-3,
     Sedov 30 7.68e-2 from 1.043e-1, Sod 200 level), and Kidder was the same
     as with Pressure only, so nothing was lost. Outflow is left out too:
@@ -346,10 +349,13 @@ stop and report rather than deciding to override it.
       Measured: the slab at round-off, but gated numbers worse (Saltzman
       5.6-6.6%, Sedov 120 25%, Guderley at 0.6 0.5-3.6%, Sedov-AMR 0.973x
       to 1.196x of its bound's 1.2x; `vv_catalog.md`, "SP-V's split"), the
-      task's stop condition. It bounds the length, not the direction, so
-      where u is not the flow's direction (near rest, or just set moving,
-      at the foot of a shock into gas at rest) the part across u went
-      nearly unlimited where chi_V cut it (`NOTES.md`, "Task 40c").
+      task's stop condition. (Sedov's against v0.3's first oracle; against
+      Task 46b's, from the same dumps, Sedov 120 17% and Sedov-AMR 0.988x
+      to 1.128x: still beyond the stop condition.) It bounds the length,
+      not the direction, so where u is not the flow's direction (near
+      rest, or just set moving, at the foot of a shock into gas at rest)
+      the part across u went nearly unlimited where chi_V cut it
+      (`NOTES.md`, "Task 40c").
     - *Task 43's, per corner along its own direction:* at each corner, w =
       (I - u u^T)(grad V)_c (x_p - x_c) and e = w / |w|, the largest
       factor in [0, 1] keeping the value along e within the controls', at
@@ -373,9 +379,14 @@ stop and report rather than deciding to override it.
       rate from 60 0.60 against 1.35), at and behind the shock at every
       angle (mass ahead of r = 1), not at the walls, and Sedov-AMR in
       Lagrange mode over its gate bound (1.324x of uniform 120's L1, bound
-      1.2x; SP-V 0.973x). So the split was removed as Task 24b removed MM:
-      the code, its tests and `"sp-v-split"` (`parse_deck` rejects it),
-      every SP-V dump byte-identical. Item 6 on Sedov stays reported (Task
+      1.2x; SP-V 0.973x). (Sedov's against v0.3's first oracle; against
+      Task 46b's, from the same dumps, Sedov 120 29.5% above, 2.500e-2
+      against 1.930e-2, and Sedov-AMR 1.224x, SP-V 0.988x: still over. The
+      split's cells just inside r = 1 are denser than SP-V's, so its L1
+      fell with the oracle where SP-V's rose.) So the split was removed as
+      Task 24b removed MM: the code, its tests and `"sp-v-split"`
+      (`parse_deck` rejects it), every SP-V dump byte-identical. Item 6 on
+      Sedov stays reported (Task
       40b, decision 1(b)). This entry, `vv_catalog.md` and `NOTES.md` keep
       what both measured; Task 40c's code is at commit f68e467.
   - *Time integration: predictor-corrector* (thesis Sec. 2.6.1, Eqs.
@@ -614,7 +625,16 @@ stop and report rather than deciding to override it.
     ExactPack via `scripts/gen_oracle_data.py` as fine-sampled radial
     profiles with their jumps in `tests/oracle_data/`, so neither ctest
     nor `convergence.py` needs ExactPack at run time (ExactPack's Guderley
-    takes minutes per time level).
+    takes minutes per time level). Sedov's is sampled at ExactPack's own
+    evaluation points (3001 on r in [0, 1.7]; Task 46b, as
+    `sedov_sphere.json` in Task 46): ExactPack's Sedov evaluates on its
+    grid and interpolates linearly to the points asked for, and the first
+    file, asked every 0.001, had its sample at r = 1 interpolated across
+    the shock (2.46 for ~6), so the Sedov L1 printed before Task 46b were
+    0-5.5% low. The other oracles are evaluated at each sample:
+    Guderley's by an ODE per point, Sod's and LeBlanc's by `IGEOS_Solver`,
+    which adds the points asked for to its own grid, Noh's and Saltzman's
+    in closed form (checked in Task 46b).
   - *Known risks*, to report, not tune: the thesis's SP limiter kept the
     node crossing on the axes and the bowtie hourglass at 45 degrees on
     Sedov where only its MM limiter cleared them (seen at first order too,
@@ -845,10 +865,11 @@ stop and report rather than deciding to override it.
     - *Sedov-AMR:* v0.3's quarter plane (`decks/convergence/sedov_*`,
       E = 0.246019 per unit length, t = 1). The AMR base is 30 x 30 x 1,
       lmax = 2, so the finest in-plane cell is v0.3's 120 mesh. The
-      comparator is v0.3's uniform 120 at order 2 (L1 1.896e-2, shock
-      0.999). In Lagrange-AMR it is gated, in Euler-AMR reported: at
-      lmax = 2 the paper's own Euler-AMR under-resolves the shock (Fig.
-      29).
+      comparator is v0.3's uniform 120 at order 2 (L1 1.930e-2, shock
+      0.999; 1.896e-2 against the first Sedov oracle, until Task 46b,
+      2026-12-30: the value corrected, the bound's wording unchanged).
+      In Lagrange-AMR it is gated, in Euler-AMR reported: at lmax = 2 the
+      paper's own Euler-AMR under-resolves the shock (Fig. 29).
     - *AMR parameters,* the paper's: criterion **Ao2** (Sec. 5.3.2) at
       **T = 0.02**, the value its conclusion settles on, with Adiff at
       0.05 reported next to it. Coarsening threshold `eps_T T`, eps_T =

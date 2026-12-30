@@ -32,9 +32,10 @@ The exact solutions are evaluated here, not interpolated from
 tests/oracle_data/ (sampled every 0.005, too coarse at 200 cells, and the
 Sod file marks no jumps): Sod and LeBlanc by an exact Riemann solver, planar
 Noh and the Saltzman piston in closed form. Sedov is the exception:
-ExactPack's profile in tests/oracle_data/sedov.json, every 0.001 with the
-shock as a jump; Guderley too, tests/oracle_data/guderley.json (ExactPack,
-rescaled to Caramana-Whalen time) at t = 0.6 and 0.9. Kidder is a closed
+ExactPack's profile in tests/oracle_data/sedov.json, at ExactPack's own
+evaluation points (every 5.7e-4) with the shock as a jump; Guderley too,
+tests/oracle_data/guderley.json (ExactPack, rescaled to Caramana-Whalen
+time) at t = 0.6 and 0.9. Kidder is a closed
 form, with no oracle file. The others agree with the oracle files
 at their sample points (--check-oracles); for LeBlanc that compares this
 solver with ExactPack's, an independent evaluation.
@@ -152,10 +153,11 @@ _SEDOV = []
 
 def sedov_exact(r):
     """Cylindrical Sedov at t = 1 (decisions.md): the ExactPack profile of
-    tests/oracle_data/sedov.json, sampled every 0.001 with the shock at
-    r = 1.0000005 as a jump. Interpolated, not solved here: ExactPack's
-    integrals are not worth repeating, and the samples are 10 per cell of
-    the 120 mesh."""
+    tests/oracle_data/sedov.json, sampled at ExactPack's own evaluation
+    points (every 5.7e-4; Task 46b) with the shock at r = 1.0000005 as a
+    jump. Interpolated, not solved here: ExactPack's integrals are not worth
+    repeating, it interpolates linearly between those points itself, and
+    they are 17 per cell of the 120 mesh."""
     if not _SEDOV:
         _SEDOV.append(oracle_profile("sedov"))
     return _SEDOV[0](r)

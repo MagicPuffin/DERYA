@@ -43,9 +43,10 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` then took
 p4est forest, Lagrange and indirect Euler, MPI): Sod-AMR's L1 1.035x the
 uniform 200 x 4 x 4's with at most 736 of its 3200 cells (Euler-AMR
 1.091x the uniform Euler run's, 925 cells), Woodward-Colella-AMR 0.110x
-the uniform 125's (Euler-AMR 0.398x), Sedov-AMR 0.973x v0.3's uniform
-120; mass, momentum and energy conserved across every regrid to ~1e-14;
-v0.3's tables unchanged with its decks on the forest; every dump
+the uniform 125's (Euler-AMR 0.398x), Sedov-AMR 0.988x v0.3's uniform
+120 (Task 46b's corrected oracle; 0.973x before); mass, momentum and
+energy conserved across every regrid to ~1e-14; v0.3's tables unchanged
+with its decks on the forest; every dump
 bit-identical at 1, 2 and 4 threads, without OpenMP and on 1, 2 and 4 MPI
 ranks. Sod-AMR stays 1D to round-off, and Woodward-Colella Euler-AMR too
 since Task 42's remap fix; on Sedov and on Woodward-Colella-AMR in
@@ -122,7 +123,7 @@ cube, is reported (Task 46).
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - Cylindrical Sedov (`decks/convergence/sedov_*.json`, v0.3, a point
   blast set with `initial.energy_spike`): runs at both orders with the
-  shock within 0.01 of the exact r = 1 at 120x120, second order 1.6-2.8x
+  shock within 0.01 of the exact r = 1 at 120x120, second order 1.5-2.8x
   more accurate than first (see [docs/vv_catalog.md](docs/vv_catalog.md))
 - Kidder's isentropic shell compression (`decks/convergence/kidder_*.json`,
   v0.3, `initial.kidder` on a polar quarter shell, Kidder's pressure law on
@@ -222,8 +223,9 @@ cube, is reported (Task 46).
   so round-off in the internal energy no longer moves the momentum
   ([docs/decisions.md](docs/decisions.md), "FCR"). Sedov-AMR does not
   (SP-V's velocity factor; Tasks 40c and 43: two splits of it kept a
-  uniform slab at round-off but made gated errors worse, Sedov 120's by 25%
-  and 39%; removed in Task 43), nor quite Woodward-Colella-AMR
+  uniform slab at round-off but made gated errors worse, Sedov 120's by 17%
+  and 30% (25% and 39% against the first Sedov oracle, Task 46b); removed
+  in Task 43), nor quite Woodward-Colella-AMR
   in Lagrange mode (the scheme's own round-off at the density spike, 8.5e-12
   apart, Adiff 1.1e-11, against the uniform run's 1.0e-11): reported there
   ([docs/backlog.md](docs/backlog.md), Tasks 40b, 40c, 42 and 43)

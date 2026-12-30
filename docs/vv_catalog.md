@@ -132,7 +132,10 @@ tables and the figures are unchanged by the speedups. Re-run in Task 39b:
 every number unchanged. The entropy limiter acts at order 2 on Guderley
 and Sedov, but only Guderley 100's dumps change (L1 at 0.6 3e-5 higher,
 relative; density by up to 3e-3 at t = 0.9, too little to show in the
-figures, which were not redrawn; `NOTES.md`, "Task 39b").
+figures, which were not redrawn; `NOTES.md`, "Task 39b"). Sedov's rows
+re-printed in Task 46b (2026-12-30) against its corrected oracle, 0-5.5%
+higher than before (section "Sedov", below); its dumps byte-identical to
+Task 41's.
 
 | Problem | n | Order 1 L1 | rate | Order 2 L1 | rate |
 |---|---|---|---|---|---|
@@ -142,9 +145,9 @@ figures, which were not redrawn; `NOTES.md`, "Task 39b").
 | LeBlanc, refined layer | 225 | 7.234e-02 |  | 1.270e-02 |  |
 | LeBlanc, refined layer | 450 | 4.437e-02 | 0.71 | 5.728e-03 | 1.15 |
 | LeBlanc, refined layer | 900 | 2.659e-02 | 0.74 | 2.115e-03 | 1.44 |
-| Sedov | 30 | 1.664e-01 |  | 1.043e-01 |  |
-| Sedov | 60 | 1.139e-01 | 0.55 | 4.842e-02 | 1.11 |
-| Sedov | 120 | 5.227e-02 | 1.12 | 1.896e-02 | 1.35 |
+| Sedov | 30 | 1.664e-01 |  | 1.101e-01 |  |
+| Sedov | 60 | 1.161e-01 | 0.52 | 5.027e-02 | 1.13 |
+| Sedov | 120 | 5.437e-02 | 1.09 | 1.930e-02 | 1.38 |
 | Kidder | 10 | 6.780e-03 |  | 2.836e-03 |  |
 | Kidder | 20 | 3.842e-03 | 0.82 | 8.276e-04 | 1.78 |
 | Kidder | 40 | 2.090e-03 | 0.88 | 2.315e-04 | 1.84 |
@@ -164,12 +167,12 @@ runs:
    2026-12-20).
 2. The error falls with resolution at both orders in every family, at
    both of Guderley's times. Rates on the gated shocked problems: order 1
-   0.55-1.12, order 2 0.78-1.44, above 1 where the start-up error is gone
+   0.52-1.09, order 2 0.78-1.44, above 1 where the start-up error is gone
    (LeBlanc's layer, Sedov) and the error is the waves' widths; Kidder,
    smooth, 0.88 and 1.84 (finest pair).
 3. Order 2 below order 1 at every resolution, by 1.05-12.6x: least on
    Guderley at t = 0.6 (1.05-1.13x; 1.5-1.7x at 0.9), most on LeBlanc's
-   layer (5.7-12.6x); Sedov 1.6-2.8x, Kidder 2.4-9.0x.
+   layer (5.7-12.6x); Sedov 1.5-2.8x, Kidder 2.4-9.0x.
 4. At the finest resolution, both orders: LeBlanc's layered shock at 8.006
    and 7.988 (within 0.1 of 7.975); Sedov's at 0.992 and 0.999 (within
    0.05 of 1); Kidder's radii within 0.6% and 0.02%, order 2's entropy
@@ -335,8 +338,9 @@ below the cold gas's 1e-7, flow 1D (|v_y| < 2e-15).
 x 1 cubic cells (slab 1.2/n), walls on all sides, gamma = 1.4, rho = 1,
 P = 1e-6 at rest, `initial.energy_spike` 0.246019 per unit length at the
 origin (the corner cell). Exact: ExactPack `Sedov(geometry=2, eblast = 4 x
-0.246019)` in `tests/oracle_data/sedov.json` (every 0.001 on r in [0, 1.7],
-shock at r = 1.0000005, rho 6 behind it). Metric: radial L1 per unit
+0.246019)` in `tests/oracle_data/sedov.json` (r in [0, 1.7] at
+ExactPack's own 3001 evaluation points since Task 46b, shock at r =
+1.0000005, rho 6 behind it). Metric: radial L1 per unit
 length at the centroid radius; shock = the densest cell's radius; spread =
 the largest max - min of density in a radial bin one cell wide, over the
 bins behind the shock.
@@ -346,24 +350,31 @@ the near-rest rule of Task 22b, below):
 
 | n | Order 1 L1 | rate | shock | peak rho | spread | steps | Order 2 L1 | rate | shock | peak rho | spread | steps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 30 | 1.664e-01 | | 0.968 | 5.01 | 2.11 | 508 | 1.043e-01 | | 0.981 | 5.65 | 1.51 | 512 |
-| 60 | 1.139e-01 | 0.55 | 0.981 | 5.45 | 1.91 | 1601 | 4.842e-02 | 1.11 | 0.991 | 6.01 | 1.34 | 1616 |
-| 120 | 5.227e-02 | 1.12 | 0.992 | 5.70 | 0.91 | 5185 | 1.896e-02 | 1.35 | 0.999 | 6.18 | 0.73 | 5233 |
+| 30 | 1.664e-01 | | 0.968 | 5.01 | 2.11 | 508 | 1.101e-01 | | 0.981 | 5.65 | 1.51 | 512 |
+| 60 | 1.161e-01 | 0.52 | 0.981 | 5.45 | 1.91 | 1601 | 5.027e-02 | 1.13 | 0.991 | 6.01 | 1.34 | 1616 |
+| 120 | 5.437e-02 | 1.09 | 0.992 | 5.70 | 0.91 | 5185 | 1.930e-02 | 1.38 | 0.999 | 6.18 | 0.73 | 5233 |
 
-(Order 1 at 60 was listed as 1.161e-01 in Task 22; the Task 22 build
-gives 1.139e-01, byte-identical dump to this one, so that was a
-transcription slip.) (Found in Task 46: `sedov.json`'s sample at r = 1
-is 2.46, not ~6. ExactPack evaluates on its own grid and interpolates to
-the points asked for, here across the shock. Against a profile sampled at
-ExactPack's own points, the L1 above is 0-5.5% higher: order 1 1.664e-01,
-1.161e-01, 5.437e-02, order 2 1.101e-01, 5.027e-02, 1.930e-02, so the
-rates 0.52 and 1.09, 1.13 and 1.38. v0.4's Sedov-AMR goes from 0.973x
-to 0.988x the uniform 120's. No gate verdict changes. The file is
-unchanged pending Luca's decision, `NOTES.md`, "Task 46".) Total energy conserved to round-off at both orders
+(Re-printed in Task 46b, 2026-12-30. Until then the L1 were against the
+first `sedov.json`, asked every 0.001: ExactPack evaluates on its own
+grid and interpolates to the points asked for, so its sample at r = 1
+was interpolated across the shock, 2.46 for ~6 (found in Task 46). They
+were 0-5.5% low: order 1 1.664e-01, 1.139e-01, 5.227e-02, order 2
+1.043e-01, 4.842e-02, 1.896e-02, rates 0.55 and 1.12, 1.11 and 1.35.
+The re-run's dumps are byte-identical to Task 41's, and shock, peak,
+spread and steps, which don't use the oracle, are unchanged. No gate
+verdict changes. Task 22 listed 1.161e-01 at 60, order 1, and 1.101e-01
+at 30, order 2 (its throwaway check, below), put down until now to a
+transcription slip and a mis-copy: they are the values against the
+correct profile, to the digit. How is inferred, since Task 22's script
+and its first draft of the oracle were never committed (`sedov.json` has
+one commit): an oracle every 0.001 on [0, 1.2], the box's side, whose
+ExactPack grid has a point at r = 1 just behind the shock, gives both on
+these dumps, while ExactPack called at the centroids gives 1.153e-01 at
+60.) Total energy conserved to round-off at both orders
 (0.2460225960 per unit length: the spike plus the background's 3.6e-6),
 v_z below 4e-16, mirror symmetry about the diagonal to 1.5e-12, the gas
 ahead untouched. The shock is within 0.05 of 1 at every resolution and
-both orders, and order 2 is below order 1 everywhere (1.6x, 2.4x,
+both orders, and order 2 is below order 1 everywhere (1.5x, 2.3x,
 2.8x): the v0.3 Sedov gate is met. The spread mixes in the
 steep radial gradient across a bin next to the shock, so it is large
 near the shock by construction; it falls with resolution. The steps grow
@@ -410,14 +421,16 @@ band, Sedov 30 at order 2:
 |---|---|---|---|---|---|---|---|---|
 | result | fails, step 85 | fails, step 129 | 1.0429e-01 | 1.0429e-01 | 1.0429e-01 | 1.0429e-01 | 1.0429e-01 | 1.0432e-01 |
 
-(L1; shock 0.9807 and peak 5.650 throughout, cell densities within 4e-4
-of the 1e-2 run's.) Flat over four decades, so 1e-2 is not tuned to the
-gate. Task 22's throwaway check listed L1 1.101e-01 at 30 with the same
-shock, peak and spread; this build gives 1.043e-01, and its 60 value
-(4.842e-02) matches Task 22's exactly, so the 30 value was likely
-mis-copied. Effect on the v0.2 order-2 dumps: Noh and Taylor-Green
-byte-identical, Sod and LeBlanc layer 225 at round-off, Saltzman changed
-in its shock cells (L1 within 0.16%; table above, `decisions.md`).
+(L1 against the first oracle, 1.1007e-01 at 1e-2 against the corrected
+one, Task 46b; shock 0.9807 and peak 5.650 throughout, cell densities
+within 4e-4 of the 1e-2 run's.) Flat over four decades, so 1e-2 is not
+tuned to the gate; one oracle for every threshold, so the band stands.
+Task 22's throwaway check listed L1 1.101e-01 at 30 with the same shock,
+peak and spread: the corrected value (above), where its 60 value,
+4.842e-02, was against the first oracle. Effect on the v0.2 order-2
+dumps: Noh and Taylor-Green byte-identical, Sod and LeBlanc layer 225 at
+round-off, Saltzman changed in its shock cells (L1 within 0.16%; table
+above, `decisions.md`).
 
 ## Kidder, cylindrical shell (Tasks 23, 23b, 23c, 23d)
 `decks/convergence/kidder_<n>.json`: the quarter shell r in [0.9, 1],
@@ -772,7 +785,12 @@ acceptance" below, with the figures). Task 42's FCR (`decisions.md`,
 "FCR"), which the regrids' preprocessing remaps use too, leaves every
 number of the table to its printed digits (the dumps differ by round-off,
 the thin slab below). Run at one thread per job, 3-4 jobs at once, on a
-loaded machine: the times are not measurements.
+loaded machine: the times are not measurements. Sedov's rows re-printed
+in Task 46b (2026-12-30) against its corrected oracle (section "Sedov"):
+before, against the first, the uniform 120 1.896e-2, Ao2 1.845e-2
+(0.973x) and Adiff 1.896e-2 (1.000x). The re-run's dumps are
+byte-identical to Task 42's, so every other number stands; the Sedov L1
+of the re-runs listed below are against the first oracle.
 
 | Problem | Run | L1 density | against | cells after a regrid, at most | steps | regrids |
 |---|---|---|---|---|---|---|
@@ -783,9 +801,9 @@ loaded machine: the times are not measurements.
 | Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1 | 7.848e-2 | | 125 | 1829 | |
 | | **Ao2** | 8.598e-3 | **0.110x** (≤ 0.5) | **1462** (≤ 4000) | 7319 | 730 |
 | | Adiff, T = 0.05 | 5.370e-3 | 0.068x | 1742 | 7322 | 586 |
-| Sedov (base 30 x 30 x 1) | v0.3 uniform 120 | 1.896e-2 | | 14400 | 5233 | |
-| | **Ao2** | 1.845e-2 | **0.973x** (≤ 1.2) | 24721 | 5233 | 482 |
-| | Adiff, T = 0.05 | 1.896e-2 | 1.000x | 34969 | 5233 | 445 |
+| Sedov (base 30 x 30 x 1) | v0.3 uniform 120 | 1.930e-2 | | 14400 | 5233 | |
+| | **Ao2** | 1.907e-2 | **0.988x** (≤ 1.2) | 24721 | 5233 | 482 |
+| | Adiff, T = 0.05 | 1.930e-2 | 1.000x | 34969 | 5233 | 445 |
 
 - *Conservation* (item 1): across every regrid of every run, mass,
   momentum and total energy change by at most 9.2e-15 relative, the mesh
@@ -879,7 +897,10 @@ reported, Luca 2026-12-27; the thin slab, below). The table is Task 42's
 re-run, with its FCR (`decisions.md`, "FCR"), against Task 40b's below
 (whose dumps the final build of v0.4 gave bit for bit, Task 41, "v0.4
 acceptance" below). Run at one thread per job, 3-4 jobs at once, on a
-loaded machine: the times are not measurements.
+loaded machine: the times are not measurements. Sedov's rows re-printed
+in Task 46b (2026-12-30) against its corrected oracle: before, against
+the first, 1.896e-2 and Euler-AMR 1.087e-1 (5.73x); the Sedov L1 of the
+re-runs listed below are against the first oracle.
 
 | Problem | Run | L1 density | against | cells after a regrid, at most | steps | regrids |
 |---|---|---|---|---|---|---|
@@ -891,8 +912,8 @@ loaded machine: the times are not measurements.
 | Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1, Euler | 2.440e-1 | | 125 | 576 | |
 | | **Euler-AMR, Ao2** | 9.711e-2 | **0.398x** (< 1) | 1658 | 2280 | 219 |
 | | Euler-AMR, Adiff, T = 0.05 | 9.010e-2 | 0.369x | 2421 | 2284 | 223 |
-| Sedov (base 30 x 30 x 1), reported | v0.3 uniform 120, Lagrange | 1.896e-2 | | 14400 | 5233 | |
-| | Euler-AMR, Ao2 | 1.087e-1 | 5.73x | 32820 | 4913 | 451 |
+| Sedov (base 30 x 30 x 1), reported | v0.3 uniform 120, Lagrange | 1.930e-2 | | 14400 | 5233 | |
+| | Euler-AMR, Ao2 | 1.100e-1 | 5.70x | 32820 | 4913 | 451 |
 
 - *Conservation* (item 1): across every regrid of every Euler-AMR run, mass,
   momentum and total energy change by at most 8.3e-15 relative, the mesh
@@ -1070,6 +1091,17 @@ LeBlanc, Sod-AMR and Woodward-Colella-AMR included; bold where worse):
 | Guderley at 0.9, 50 / 100 | 1.209e-1, 6.155e-2 | 1.203e-1, **6.169e-2** | 1.203e-1, **6.169e-2** |
 | Sedov-AMR, Ao2 | 1.845e-2 (0.973x) | **2.2675e-2 (1.196x**, bound 1.2x) | **2.5096e-2 (1.324x, over the bound)** |
 | Woodward-Colella Euler-AMR, Adiff | 9.217e-2 | 9.216e-2 | 9.0105e-2, SP-V's since Task 42 |
+
+(Sedov's L1 in this table are against the first Sedov oracle, as
+measured; Task 46b corrected it, section "Sedov". Re-measured from the
+same dumps against the corrected one: SP-V 1.101e-1, 5.027e-2, 1.930e-2
+and Sedov-AMR 1.907e-2 (0.988x); Task 40c's split 6.353e-2, 3.940e-2,
+2.261e-2 (17% above SP-V at 120, from 25%) and Sedov-AMR 2.178e-2
+(1.128x); Task 43's 5.846e-2, 4.003e-2, 2.500e-2 (29.5% above, from 39%)
+and Sedov-AMR 2.362e-2 (1.224x, still over the bound). The split's cells
+just inside r = 1 are denser than SP-V's (mean 5.5-5.7 against 4.9 at
+120), so its L1 fell with the oracle where SP-V's rose; both verdicts
+stand.)
 
 Task 40c's split bounds the part across u by its length only (a disk about
 zero): a corner can get a part across u that no control has, in any

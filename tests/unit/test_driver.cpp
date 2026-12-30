@@ -2156,12 +2156,13 @@ TEST_CASE("hydro_run: cylindrical Sedov at both orders, 30x30", "[app][integrati
   // eps just ahead of the shock) before the SP-V near-rest rule of Task 22b
   // (limiter.hpp; vv_catalog.md, "Sedov"). Measured, shock (the densest
   // cell) / peak rho / radial L1: order 1 0.9677 / 5.007 / 0.1664 (about
-  // 7 s), order 2 0.9807 / 5.650 / 0.1043 (about 40 s).
+  // 7 s), order 2 0.9807 / 5.650 / 0.1101 (about 40 s; 0.1043 against the
+  // oracle before Task 46b, whose sample at r = 1 was 2.46).
   const json oracle = read_oracle("sedov");
   REQUIRE(oracle["t"].get<double>() == 1.0);
   const std::array<double, 2> want_shock = {0.9677, 0.9807};
   const std::array<double, 2> want_peak = {5.007, 5.650};
-  const std::array<double, 2> want_l1 = {0.1664, 0.1043};
+  const std::array<double, 2> want_l1 = {0.1664, 0.1101};
   std::array<double, 2> l1{};
   for (const int order : {1, 2}) {
     INFO("order " << order);
