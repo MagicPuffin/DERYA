@@ -1,0 +1,34 @@
+{
+  "build": "6f4a243-dirty",
+  "machine": "Intel(R) Core(TM) i7-7500U CPU @ 2.70GHz",
+  "repeat": 3,
+  "decks": {
+    "sedov_eighth_20_o1": {
+      "dumps": {
+        "final": "c44b3cfc82b8b9108d1c41b5ccf9be56008fb3dd2d7e161e7949353d5091dc9e"
+      },
+      "steps": 363,
+      "cpu_s": 5.495,
+      "wall_s": 5.5,
+      "peak_rss_mb": 20.0
+    },
+    "sedov_eighth_20_o2": {
+      "dumps": {
+        "final": "e64e6bd829613c4e0b0d4c3ea42d94b2d9bff54465ba58fe67c2ad38ef05b6da"
+      },
+      "steps": 359,
+      "cpu_s": 22.683,
+      "wall_s": 22.689,
+      "peak_rss_mb": 20.0
+    },
+    "sedov_eighth_40_o2": {
+      "dumps": {
+        "final": "555b74e426a7557130d8562290c335a526f6df1abb062a46fd0f1aff9567558b"
+      },
+      "steps": 747,
+      "cpu_s": 397.063,
+      "wall_s": 397.411,
+      "peak_rss_mb": 50.5
+    }
+  }
+}

@@ -3091,7 +3091,13 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   volumes converging to pi R^3 / 6 and the shell's, the node set mapped
   onto itself by the permutations (to round-off), 3-cell edges only on
   the ray x = y = z, a uniform state at rest staying at rest, the GCL.
-  The multi-block reference hashes written once
+  The multi-block reference hashes written once — ✅ DONE (below): the
+  layout as planned, shells spherical from s = 4 (Luca, over the draft's
+  s = 8); `mesh.layout` decks, Sedov's `sedov_eighth_<n>`; the volumes'
+  deficit converging at order 2, permutations bit for bit, at rest and
+  the GCL to round-off. Found for Task 50: Sedov at order 2 does not
+  converge from 20 to 40 and ends above order 1 there, on every mapping
+  tried; not the junction
 - **Task 49 — Kidder on the eighth shell (thesis Sec. 3.6)**: `initial.
   kidder` at r = |x_c|, gamma = 5/3, the pressure laws on the spheres;
   10/20/40 at both orders against the gate (item 2), tau_2 reported, the
@@ -3398,3 +3404,73 @@ roadmap,NOTES}.md`, `README.md`. No solver change, no deck change (Task
   without `spec`, `p8est_connectivity_is_valid` dropped for the two
   checks above, a brick's construction 0.69 s at 40^3
 
+## Task 48 — The eighth-sphere and eighth-shell meshes — ✅ DONE
+Files: `src/forest/{layouts.hpp,layouts.cpp}` (new), `src/forest/
+{forest.hpp,forest.cpp}` (`refine_trees`, `kMaxLevel`),
+`src/forest/CMakeLists.txt`; `src/io/{deck.hpp,deck.cpp}`,
+`src/app/{driver.hpp,driver.cpp}` (`mesh.layout`);
+`decks/spherical/sedov_eighth_{20,40,80}.json` (new);
+`tests/unit/test_layouts.cpp` (new), `tests/unit/CMakeLists.txt`
+(flagged: the new test file), `tests/unit/test_driver.cpp` (the deck's
+tests, the ranks table); `scripts/benchmark.py` (`--producer blocks`),
+`tests/reference_dumps/blocks/hashes.json` (new); `docs/{deck_format,
+decisions,backlog,roadmap,NOTES}.md`, `README.md`. No solver change.
+Resumed after the first session's crash (`NOTES.md`): its draft test
+refined to level 19, which this p4est allows (`P8EST_QMAXLEVEL` 29, not
+18), and the OOM killer took the editor down.
+- [x] `forest::eighth_sphere(R, 20 2^k)`: the cube [0, R/20]^3 (one tree
+      at level k) and three sectors, each a radial stack of 5 trees at k,
+      k + 1, k + 2, k + 2, k + 3 (1948 8^k cells), every block
+      right-handed, a cyclic permutation of space taking each sector to
+      the next. The mapping: spherical shells from s = 4 base cells out,
+      equiangular across each sector; from the cube's face to the sphere
+      s = 4, straight lines. **Spherical from s = 4 decided by Luca
+      (2026-12-31)** over the draft's s = 8 (shells bulging 10% along the
+      diagonal at s = 4; Sedov's order-2 L1 8-9% larger) and s = 2 (cells
+      thinned to 0.27 a at the cube's corner, 40% more steps)
+- [x] `forest::eighth_shell(r0, r1, n)`: the three sectors, n x 2n x 2n
+      cells each (trees n / 2^k x 2n / 2^k x 2n / 2^k at level k),
+      radii uniform, the same directions; `make_forest` refines each tree
+      to its level (`Forest::refine_trees`); tags in the box's side slots
+      (planes x, y, z = 0 in x_min's, y_min's, z_min's; outer sphere
+      x_max's; inner y_max's)
+- [x] The deck format (`deck_format.md`): `mesh.layout` (`eighth_sphere`
+      with `radius`, `eighth_shell` with `r_inner`, `r_outer`; `cells`
+      along a radius), `mesh`'s only key, always a forest; its sides
+      `x_min`, `y_min`, `z_min`, `outer`, `inner` in `boundaries`; a point
+      spike only; no `amr` (Task 51), Kidder's profile not yet (Task 49).
+      Sedov's decks `decks/spherical/sedov_eighth_{20,40,80}.json`
+- [x] Tests (`test_layouts.cpp`, "[layouts]"): blocks, levels and cell
+      counts; valid closed meshes, every boundary face's nodes on its
+      tag's surface; the volumes' deficit converging at order 2 (ratios
+      3.993, 3.998), the eighth sphere's at 20 2^k equal to the shell's at
+      n = 4 2^k to 1e-9 (the same faceting); the six permutations mapping
+      nodes, cells, faces and tags onto themselves bit for bit; 3-cell
+      edges only along the junction ray (and, on the sphere, the cube's 3
+      edges at its corner, where the cube and two sectors meet: the
+      backlog's wording missed them); at rest 10 steps at both orders
+      (1.2e-16); the GCL at every corner (8.0e-13); bad layouts throw.
+      `test_driver.cpp`: the decks parsed and refused key by key, the
+      deck's mesh the layout's forest's bit for bit, the spike in the
+      origin's cube cell, Sedov 20 x 64 to t = 1 at order 1 and to 0.1 at
+      order 2: mass and energy conserved (8e-15), the permutation error
+      round-off (9.4e-15), the densest cell within 0.05 of t^(2/5)
+- [x] Threads and builds: Sedov 20 x 64 at order 2 to t = 1, and 40 x
+      128 at order 2 to t = 0.05 (206 steps), byte-identical at 1, 2 and 4
+      threads and from the build without OpenMP; ranks in ctest (below)
+- [x] Reference hashes (`benchmark.py --producer blocks`), written once:
+      `tests/reference_dumps/blocks/hashes.json`, Sedov on the eighth
+      sphere at 20 x 64, both orders, and 40 x 128 at order 2, 3 repeats
+      each (397 s for 40 x 128); the brick's forest reference 7 of 7
+      unchanged
+- [x] Found for Task 50, recorded (Luca, 2026-12-31): on every mapping
+      tried, Sedov's order-2 L1 rises from 20 x 64 to 40 x 128 (0.089 to
+      0.093 with s = 4) and is above order 1's at 40 (0.075), which gate
+      item 3 forbids; the axes' shock runs ahead (1.008) and the
+      diagonal's behind (0.987). Not the junction (a shock driven out
+      through the eighth shell stays spherical to 1e-4 at both orders);
+      something at order 2 in the inner region, not resolved here
+- [x] ctest: 231 of 231 in `build/` and `build-serial/` (9 new
+      "[layouts]" cases, 5 new deck cases), 236 of 236 in `build-mpi/`
+      (the three `sedov_eighth` decks in the ranks test on 1, 2 and 4
+      ranks)

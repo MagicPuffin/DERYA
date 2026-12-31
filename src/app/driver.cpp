@@ -18,6 +18,7 @@
 #include "dump.hpp"
 #include "eos.hpp"
 #include "forest.hpp"
+#include "layouts.hpp"
 #include "mesh.hpp"
 #include "remap.hpp"
 #include "scheme.hpp"
@@ -29,6 +30,11 @@ namespace hydro::app {
 using lagrangian::HydroState;
 using lagrangian::Vec3;
 using mesh::Index;
+
+static_assert(io::kLayoutPlaneX == forest::kPlaneX && io::kLayoutOuter == forest::kOuter &&
+                  io::kLayoutPlaneY == forest::kPlaneY && io::kLayoutInner == forest::kInner &&
+                  io::kLayoutPlaneZ == forest::kPlaneZ,
+              "the deck's layout sides are not forest/layouts.hpp's tags");
 
 namespace {
 
@@ -45,9 +51,11 @@ bool inside(const io::Region& r, const Vec3& x) {
 void deposit_energy_spike(const io::Deck& deck, HydroState& s) {
   const io::EnergySpike& spike = *deck.energy_spike;
   const mesh::Mesh& m = s.mesh;
-  const double size = std::hypot(deck.mesh.x_max - deck.mesh.x_min,
-                                 deck.mesh.y_max - deck.mesh.y_min,
-                                 deck.mesh.z_max - deck.mesh.z_min);
+  // The box's diagonal, or that of a layout's [0, radius]^3.
+  const double size = deck.layout ? std::sqrt(3.0) * deck.layout->radius
+                                  : std::hypot(deck.mesh.x_max - deck.mesh.x_min,
+                                               deck.mesh.y_max - deck.mesh.y_min,
+                                               deck.mesh.z_max - deck.mesh.z_min);
   const double tol = 1e-12 * size;
   const bool point = spike.energy > 0.0;
   // The cells' mass is summed in global cell order: this rank's cells', then
@@ -207,9 +215,18 @@ lagrangian::EnergySource energy_source(const io::Deck& deck) {
 
 namespace {
 
-// The deck's forest: its brick, refined by mesh.refine and balanced, then
-// split evenly between the ranks.
+// The deck's forest: its layout, refined at t = 0 by layer; or its brick,
+// refined by mesh.refine and balanced. Then split evenly between the ranks.
 forest::Forest initial_forest(const io::Deck& deck) {
+  if (deck.layout) {
+    const io::Layout& l = *deck.layout;
+    forest::Forest f = forest::make_forest(
+        l.type == io::LayoutType::EighthSphere
+            ? forest::eighth_sphere(l.radius, l.cells)
+            : forest::eighth_shell(l.r_inner, l.radius, l.cells));
+    f.partition();
+    return f;
+  }
   forest::Forest f(deck.mesh.nx, deck.mesh.ny, deck.mesh.nz);
   if (!deck.refine.empty()) {
     f.refine(deck.mesh, [&](const Vec3& x) {
@@ -322,8 +339,10 @@ std::pair<double, double> relative_changes(const Totals& a, const Totals& b) {
 
 namespace {
 
-// The deck's mesh on the leaves of f, perturbed if the deck asks for it.
+// The deck's mesh on the leaves of f, placed by the box's mapping (or the
+// layout's blocks'), perturbed if the deck asks for it.
 mesh::Mesh forest_mesh(const io::Deck& deck, const forest::Forest& f) {
+  if (deck.layout) return std::move(f.mesh().mesh);
   mesh::Mesh m = std::move(f.mesh(deck.mesh).mesh);
   if (deck.perturbation == io::MeshPerturbation::Saltzman) {
     mesh::apply_saltzman_skew(m, deck.mesh);

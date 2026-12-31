@@ -271,6 +271,10 @@ factors (0.05, 1%, 1e-2, 1.2x) are v0.3's and v0.4's.
    both orders. Reported: the rates, the peak density against Fig. 29,
    the spread over radial bins, the permutation error (`decisions.md`),
    the junction.
+   *Seen before its run* (Task 48, `NOTES.md`; the bounds unchanged): on
+   every inner mapping tried, order 2's L1 rose from 20 x 64 to 40 x 128
+   and was above order 1's at 40, the axes' shock ahead and the
+   diagonal's behind; not the junction.
 4. *Sedov-AMR on the eighth sphere*, base 20 x 64, each tree's maximum
    level its initial level + 2, v0.4's AMR parameters:
    - Lagrange-AMR (Ao2, T = 0.02): shock within 0.05 of 1; L1 at most
@@ -307,7 +311,8 @@ factors (0.05, 1%, 1e-2, 1.2x) are v0.3's and v0.4's.
    and 4 threads, from the build without OpenMP, and on 1, 2 and 4 MPI
    ranks (forest decks), on short runs (long decks cut, Luca 2026-12-28);
    the multi-block decks against their own reference hashes, written
-   once.
+   once (Task 48: `tests/reference_dumps/blocks/hashes.json`, Sedov on
+   the eighth sphere at 20 x 64, both orders, and 40 x 128 at order 2).
 
 Cost on this machine, estimated from Task 44's measurement (a 3D step
 costs per cell what a slab's does, ~3 KB per cell): items 1-6 ~12-15 h

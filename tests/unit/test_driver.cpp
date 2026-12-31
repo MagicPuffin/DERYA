@@ -23,6 +23,7 @@
 #include "eos.hpp"
 #include "gradients.hpp"
 #include "hydro.hpp"
+#include "layouts.hpp"
 #include "mesh.hpp"
 #include "scheme.hpp"
 
@@ -1390,6 +1391,288 @@ TEST_CASE("initial_state: a point energy spike goes into the cells with a node a
   j["initial"]["energy_spike"]["at"] = {0.5, 0.5, 0.1};
   CHECK_THROWS_WITH(hydro::app::initial_state(parse_deck(j.dump())),
                     ContainsSubstring("no cell has a node at the energy spike's point"));
+}
+
+namespace {
+
+// The eighth shell r in [0.9, 1] at n = 2, at rest, a pressure on each sphere.
+json shell_deck() {
+  return json::parse(R"({
+    "mesh": {"layout": {"type": "eighth_shell", "r_inner": 0.9, "r_outer": 1.0, "cells": 2}},
+    "eos": {"type": "ideal_gas", "gamma": 1.4},
+    "boundaries": {"x_min": "symmetry", "y_min": "symmetry", "z_min": "symmetry",
+                   "outer": {"type": "pressure", "value": 2.0},
+                   "inner": {"type": "pressure", "value": 1.0}},
+    "initial": {"background": {"density": 1.0, "pressure": 1.0}},
+    "time": {"t_end": 0.01}
+  })");
+}
+
+// For each cell of m, its images under the five permutations of (x, y, z)
+// other than the identity: the cell whose centroid (the mean of its nodes)
+// is the permuted centroid, matched to tol; -1 where there is none.
+std::vector<std::array<Index, 5>> permutation_images(const hydro::mesh::Mesh& m, double tol) {
+  std::map<std::array<long long, 3>, Index> at;
+  std::vector<Vec3> centroid(static_cast<std::size_t>(m.num_cells()));
+  for (Index c = 0; c < m.num_cells(); ++c) {
+    const auto nodes = m.cell_nodes_of(c);
+    Vec3 x = {0.0, 0.0, 0.0};
+    for (const Index p : nodes) {
+      x[0] += m.node_x[p] / nodes.size();
+      x[1] += m.node_y[p] / nodes.size();
+      x[2] += m.node_z[p] / nodes.size();
+    }
+    centroid[c] = x;
+    at[{std::llround(x[0] / tol), std::llround(x[1] / tol), std::llround(x[2] / tol)}] = c;
+  }
+  constexpr std::array<std::array<int, 3>, 5> kPerms = {
+      {{1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1, 0}, {1, 0, 2}}};
+  std::vector<std::array<Index, 5>> images(centroid.size());
+  for (std::size_t c = 0; c < centroid.size(); ++c) {
+    for (std::size_t k = 0; k < kPerms.size(); ++k) {
+      const Vec3& x = centroid[c];
+      const auto& q = kPerms[k];
+      const auto it = at.find({std::llround(x[q[0]] / tol), std::llround(x[q[1]] / tol),
+                               std::llround(x[q[2]] / tol)});
+      images[c][k] = it == at.end() ? -1 : it->second;
+    }
+  }
+  return images;
+}
+
+}  // namespace
+
+TEST_CASE("parse_deck: mesh.layout, the eighth sphere and the eighth shell", "[io]") {
+  // decks/spherical/sedov_eighth_20.json: the planes' walls, outflow on the
+  // sphere, in the layout's slots of the boundary set.
+  const Deck d = parse_deck(read_deck_json("spherical/sedov_eighth_20").dump());
+  REQUIRE(d.layout);
+  CHECK(d.layout->type == hydro::io::LayoutType::EighthSphere);
+  CHECK(d.layout->radius == 1.2);
+  CHECK(d.layout->r_inner == 0.0);
+  CHECK(d.layout->cells == 20);
+  CHECK(d.producer == hydro::io::MeshProducer::Forest);
+  CHECK(d.boundaries[hydro::io::kLayoutPlaneX].type == BoundaryType::Symmetry);
+  CHECK(d.boundaries[hydro::io::kLayoutPlaneY].type == BoundaryType::Symmetry);
+  CHECK(d.boundaries[hydro::io::kLayoutPlaneZ].type == BoundaryType::Symmetry);
+  CHECK(d.boundaries[hydro::io::kLayoutOuter].type == BoundaryType::Outflow);
+  REQUIRE(d.energy_spike);
+  CHECK(d.energy_spike->energy == 0.106384);
+  CHECK(d.warnings.empty());
+
+  const Deck s = parse_deck(shell_deck().dump());
+  REQUIRE(s.layout);
+  CHECK(s.layout->type == hydro::io::LayoutType::EighthShell);
+  CHECK(s.layout->r_inner == 0.9);
+  CHECK(s.layout->radius == 1.0);
+  CHECK(s.layout->cells == 2);
+  CHECK(s.boundaries[hydro::io::kLayoutOuter].type == BoundaryType::Pressure);
+  CHECK(s.boundaries[hydro::io::kLayoutOuter].pressure == 2.0);
+  CHECK(s.boundaries[hydro::io::kLayoutInner].type == BoundaryType::Pressure);
+  CHECK(s.boundaries[hydro::io::kLayoutInner].pressure == 1.0);
+  for (const int cells : {1, 3, 40}) {
+    json j = shell_deck();
+    j["mesh"]["layout"]["cells"] = cells;
+    CHECK(parse_deck(j.dump()).layout->cells == cells);
+  }
+  for (const int cells : {40, 80, 160}) {
+    json j = read_deck_json("spherical/sedov_eighth_20");
+    j["mesh"]["layout"]["cells"] = cells;
+    CHECK(parse_deck(j.dump()).layout->cells == cells);
+  }
+}
+
+TEST_CASE("parse_deck: rejects bad layouts, naming the key", "[io]") {
+  const json sphere = read_deck_json("spherical/sedov_eighth_20");
+  json j = sphere;
+  j["mesh"]["cells"] = {4, 4, 4};
+  check_rejected(j, "mesh.cells: not with mesh.layout");
+  j = sphere;
+  j["mesh"]["producer"] = "forest";
+  check_rejected(j, "mesh.producer: not with mesh.layout");
+  j = sphere;
+  j["mesh"]["layout"]["type"] = "eighth_cube";
+  check_rejected(j, "mesh.layout.type: expected \"eighth_sphere\" or \"eighth_shell\"");
+  for (const int cells : {0, 10, 30, 60}) {
+    j = sphere;
+    j["mesh"]["layout"]["cells"] = cells;
+    check_rejected(j, "mesh.layout.cells: must be 20 2^k");
+  }
+  j = sphere;
+  j["mesh"]["layout"]["cells"] = 1L << 40;
+  check_rejected(j, "mesh.layout.cells: too large");
+  j = sphere;
+  j["mesh"]["layout"]["radius"] = 0.0;
+  check_rejected(j, "mesh.layout.radius: must be > 0");
+  j = sphere;
+  j["mesh"]["layout"]["r_inner"] = 0.5;
+  check_rejected(j, "mesh.layout.r_inner: unknown key");
+  j = shell_deck();
+  j["mesh"]["layout"]["radius"] = 1.0;
+  check_rejected(j, "mesh.layout.radius: unknown key");
+  j = shell_deck();
+  j["mesh"]["layout"]["r_outer"] = 0.9;
+  check_rejected(j, "mesh.layout.r_outer: must exceed r_inner");
+  j = shell_deck();
+  j["mesh"]["layout"]["r_inner"] = 0.0;
+  check_rejected(j, "mesh.layout.r_inner: must be > 0");
+  j = shell_deck();
+  j["mesh"]["layout"]["cells"] = 0;
+  check_rejected(j, "mesh.layout.cells: must be >= 1");
+  j = shell_deck();
+  j["mesh"]["layout"].erase("cells");
+  check_rejected(j, "mesh.layout.cells: missing");
+  // The sides are the layout's: a box's x_max is not one, nor the eighth
+  // sphere's inner; each of its own is required.
+  j = sphere;
+  j["boundaries"]["x_max"] = "symmetry";
+  check_rejected(j, "boundaries.x_max: not a side of mesh.layout (its sides: x_min, y_min, "
+                    "z_min, outer)");
+  j = sphere;
+  j["boundaries"]["inner"] = "symmetry";
+  check_rejected(j, "boundaries.inner: not a side of mesh.layout");
+  j = sphere;
+  j["boundaries"].erase("outer");
+  check_rejected(j, "boundaries.outer: missing");
+  j = shell_deck();
+  j["boundaries"].erase("inner");
+  check_rejected(j, "boundaries.inner: missing");
+  // No slab for a line source; AMR and Kidder's profile are not on a layout.
+  j = sphere;
+  j["initial"]["energy_spike"] = {{"at", {0, 0, 0}}, {"energy_per_length", 1.0}};
+  check_rejected(j, "initial.energy_spike.energy_per_length: a line source needs a box");
+  j = sphere;
+  j["amr"] = {{"criterion", {{"type", "ao2"}, {"threshold", 0.02}, {"max_level", 2}}}};
+  check_rejected(j, "amr: not on mesh.layout");
+  j = shell_deck();
+  j["initial"] = {{"kidder", json::object()}};
+  check_rejected(j, "initial.kidder: needs mesh.mapping \"polar\"");
+}
+
+TEST_CASE("initial_mesh: a layout deck's mesh is its forest's", "[app]") {
+  // The layout's forest (forest::make_forest), its mesh placed by the
+  // blocks' mappings, bit for bit; its boundary faces tagged in the deck's
+  // slots.
+  const auto same = [](const hydro::mesh::Mesh& a, const hydro::mesh::Mesh& b) {
+    CHECK(a.num_cells() == b.num_cells());
+    CHECK(a.node_x == b.node_x);
+    CHECK(a.node_y == b.node_y);
+    CHECK(a.node_z == b.node_z);
+    CHECK(a.cell_nodes == b.cell_nodes);
+    CHECK(a.face_boundary == b.face_boundary);
+  };
+  const hydro::mesh::Mesh sphere =
+      hydro::app::initial_mesh(parse_deck(read_deck_json("spherical/sedov_eighth_20").dump()));
+  CHECK(sphere.num_cells() == 1948);
+  same(sphere, hydro::forest::make_forest(hydro::forest::eighth_sphere(1.2, 20)).mesh().mesh);
+  const hydro::mesh::Mesh shell = hydro::app::initial_mesh(parse_deck(shell_deck().dump()));
+  CHECK(shell.num_cells() == 96);
+  same(shell, hydro::forest::make_forest(hydro::forest::eighth_shell(0.9, 1.0, 2)).mesh().mesh);
+  std::array<Index, hydro::mesh::kNumSides> per_slot{};
+  for (const int tag : shell.face_boundary) {
+    if (tag != hydro::mesh::kInteriorFace) ++per_slot[static_cast<std::size_t>(tag)];
+  }
+  // Each plane two sectors' n x 2n sides, each sphere 3 (2n)^2 faces.
+  CHECK(per_slot == std::array<Index, 6>{16, 48, 16, 48, 16, 0});
+}
+
+TEST_CASE("initial_state: the eighth sphere's energy spike goes into the origin's cell", "[app]") {
+  // The cube block's cell at the origin, the only one with a node there, at
+  // every resolution (the cube at level k).
+  for (const int cells : {20, 40}) {
+    INFO(cells << " cells along a radius");
+    json j = read_deck_json("spherical/sedov_eighth_20");
+    j["mesh"]["layout"]["cells"] = cells;
+    const HydroState s = hydro::app::initial_state(parse_deck(j.dump()));
+    const double eps_background = 1e-6 / 0.4;
+    const auto faces = hydro::lagrangian::cell_face_vectors(s.mesh);
+    int spiked = 0;
+    double energy = 0.0;
+    for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+      const auto nodes = s.mesh.cell_nodes_of(c);
+      const bool at_origin = std::any_of(nodes.begin(), nodes.end(), [&](Index p) {
+        return s.mesh.node_x[p] == 0.0 && s.mesh.node_y[p] == 0.0 && s.mesh.node_z[p] == 0.0;
+      });
+      spiked += at_origin;
+      if (at_origin) {
+        // A cube of a = 1.2 / 20 / 2^k.
+        const double a = 1.2 / cells;
+        CHECK_THAT(hydro::lagrangian::cell_volume(s.mesh, c, faces), WithinRel(a * a * a, 1e-14));
+        CHECK_THAT(s.total_energy[c], WithinRel(0.106384 / s.mass[c], 1e-14));
+      } else {
+        CHECK_THAT(s.total_energy[c], WithinRel(eps_background, 1e-14));
+      }
+      energy += s.mass[c] * s.total_energy[c];
+    }
+    CHECK(spiked == 1);
+    CHECK_THAT(energy, WithinRel(0.106384, 1e-4));
+  }
+}
+
+TEST_CASE("hydro_run: Sedov on the eighth sphere, 20 x 64, symmetric and conservative",
+          "[app][integration]") {
+  // decks/spherical/sedov_eighth_20.json to t = 1 at order 1 (363 steps),
+  // and at order 2 to t = 0.1: the mesh maps onto itself under the six
+  // permutations of (x, y, z), so the state does (each cell's density that
+  // of its images, by centroid at t = 0); the shock is short of the sphere,
+  // so the outflow side's pressure is the background's, the gas at rest
+  // there, and mass and total energy are conserved. Measured: permutation
+  // error 9.4e-15 at order 1 and 5.1e-15 at order 2, total energy within
+  // 8e-15; the densest cell at r = 0.974 at t = 1 and 0.378 at t = 0.1,
+  // the exact shock at 1 and 0.398 (Task 50 measures and gates the family).
+  const json deck = read_deck_json("spherical/sedov_eighth_20");
+  const auto images = permutation_images(hydro::app::initial_mesh(parse_deck(deck.dump())),
+                                         1e-9);
+  for (const int order : {1, 2}) {
+    INFO("order " << order);
+    json j = deck;
+    j["scheme"] = {{"order", order}};
+    if (order == 2) j["time"]["t_end"] = 0.1;
+    j["output"] = {{"log_every", 0}};
+    const Deck d = parse_deck(j.dump());
+    const HydroState start = hydro::app::initial_state(d);
+    std::ostringstream log;
+    const auto r = hydro::app::run(d, log);
+    CHECK(r.t == d.t_end);
+    if (order == 1) CHECK(r.steps == 363);
+    double m0 = 0.0, m1 = 0.0, e0 = 0.0, e1 = 0.0;
+    for (Index c = 0; c < start.mesh.num_cells(); ++c) {
+      m0 += start.mass[c];
+      e0 += start.mass[c] * start.total_energy[c];
+      m1 += r.state.mass[c];
+      e1 += r.state.mass[c] * r.state.total_energy[c];
+    }
+    CHECK_THAT(m1, WithinRel(m0, 1e-14));
+    CHECK_THAT(e1, WithinRel(e0, 1e-13));
+    const auto faces = hydro::lagrangian::cell_face_vectors(r.state.mesh);
+    double worst = 0.0;
+    Index missing = 0, densest = 0;
+    std::vector<double> rho(images.size());
+    for (Index c = 0; c < r.state.mesh.num_cells(); ++c) {
+      rho[c] = r.state.mass[c] / hydro::lagrangian::cell_volume(r.state.mesh, c, faces);
+      if (rho[c] > rho[densest]) densest = c;
+    }
+    for (std::size_t c = 0; c < images.size(); ++c) {
+      for (const Index i : images[c]) {
+        if (i < 0) {
+          ++missing;
+        } else {
+          worst = std::max(worst, std::abs(rho[c] - rho[i]) / std::min(rho[c], rho[i]));
+        }
+      }
+    }
+    CHECK(missing == 0);
+    CHECK(worst < 1e-12);
+    const auto nodes = r.state.mesh.cell_nodes_of(densest);
+    Vec3 x = {0.0, 0.0, 0.0};
+    for (const Index q : nodes) {
+      x[0] += r.state.mesh.node_x[q] / nodes.size();
+      x[1] += r.state.mesh.node_y[q] / nodes.size();
+      x[2] += r.state.mesh.node_z[q] / nodes.size();
+    }
+    // The exact shock at r = t^(2/5) (decisions.md, "v0.5 setups").
+    CHECK_THAT(std::hypot(x[0], x[1], x[2]), WithinAbs(std::pow(d.t_end, 0.4), 0.05));
+  }
 }
 
 TEST_CASE("thin_slab_warnings: a thin extrusion warns, cubic cells do not", "[io]") {
@@ -3377,7 +3660,8 @@ TEST_CASE("hydro_run: every forest deck gives the same dump on 1, 2 and 4 ranks"
   // order and the only reductions are min and max, so the dumps (rank 0's,
   // in global order) are one rank's, bit for bit, and so are the logs. Every
   // forest deck of decks/, cut to about 30 steps; the AMR decks regrid every
-  // 5 steps. A forest deck added to decks/ must be added here.
+  // 5 steps. A forest deck added to decks/ must be added here (the layout
+  // decks, the eighth sphere's blocks, among them).
   const std::map<std::string, double> t_end = {
       {"leblanc", 0.387},
       {"noh", 0.00351},
@@ -3419,13 +3703,18 @@ TEST_CASE("hydro_run: every forest deck gives the same dump on 1, 2 and 4 ranks"
       {"spherical/sedov_cube_20", 0.0154},
       {"spherical/sedov_cube_40", 0.00273},
       {"spherical/sedov_cube_80", 0.000482},
+      {"spherical/sedov_eighth_20", 0.0117},
+      {"spherical/sedov_eighth_40", 0.00273},
+      {"spherical/sedov_eighth_80", 0.000482},
   };
   std::vector<std::string> missing;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(DECK_DIR)) {
     if (entry.path().extension() != ".json") continue;
     std::ifstream in(entry.path());
     const json deck = json::parse(in);
-    if (!deck.contains("mesh") || deck["mesh"].value("producer", "structured") != "forest") {
+    // A layout is always a forest.
+    if (!deck.contains("mesh") || (deck["mesh"].value("producer", "structured") != "forest" &&
+                                   !deck["mesh"].contains("layout"))) {
       continue;
     }
     const std::string name =

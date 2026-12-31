@@ -2493,3 +2493,109 @@ thread): 20^3 0.064 s (was 0.016), 40^3 0.69 s (0.14),
 (40^3: 2.35 s against 2.24; 20^3 0.26 against 0.25), after asking p4est
 for the leaf across only on a block's box (first 8%). Negligible on any
 run of these meshes.
+
+## Task 48 — the eighth-sphere and eighth-shell meshes (2026-12-30/31)
+
+**The interrupted first session.** The draft (`layouts.{hpp,cpp}`, the
+tests) lost its chat on 2026-12-30 at 16:55: a draft test asked
+`refine_trees({1, 19})` to throw out_of_range, but this p4est's
+`P8EST_QMAXLEVEL` is 29 (18 is `P8EST_OLD_QMAXLEVEL`, before mid-2020), so
+p4est refined two trees to level 19, reached 13 GB, and the OOM killer
+took `unit_tests` and the editor's processes with it (the system journal).
+`forest::kMaxLevel = 29`, `static_assert`ed against p4est's, replaces the
+draft's hard-coded 18; the test asks for 30. New test runs go under a
+memory cap since (`ulimit -v`, or a user cgroup for MPI).
+
+**The meshes' tests** (`test_layouts.cpp`, "[layouts]"). Volumes: the
+planes exact, the spheres' faces bilinear, so a mesh's volume is the exact
+one less what the facets cut off, on each sphere r^3 times a function of
+its nodes' directions alone: the eighth sphere's relative deficit 4.21e-3,
+1.06e-3, 2.64e-4 at 20, 40, 80 (ratios 3.993, 3.998), equal to the shell's
+at n = 4, 8, 16 to 1e-9 (the same equiangular directions; the shell's two
+spheres give (r1^3 - r0^3) g). Every node onto a node under the six
+permutations, bit for bit, cells and faces and tags with them (20 and 40;
+the shell at 2 and 3). 3-cell edges only on the ray x = y = z and, on the
+sphere, the cube's 3 edges at its corner (a, a, a), where the cube and two
+sectors meet: 22 and 44 at 20 and 40 (the ray's 19 2^k segments and the
+edges' 2^k each; the backlog's "only on the ray" misses those). At rest
+10 steps at each order, walls and the gas's pressure on the spheres:
+speeds at most 1.2e-16, energies and positions unchanged. The GCL by
+central differences: 8.0e-13 (63 cells with hanging nodes) and 3.0e-13.
+Cells (sector 0, evaluated from the formula): the worst edge ratio 0.425,
+in the layer s in [8, 12] (coarse angular cells at its outer side), at
+every resolution; the scaled Jacobian 1/sqrt 3 at the cube's corner,
+where the junction ray leaves the flat face, in any mapping.
+
+**The deck runs.** `sedov_eighth_20` to t = 1: order 1 363 steps (~5 s),
+order 2 359 (~18 s); at 40, 741 and 747 steps (order 2 403 s serial). Mass is the faceted volume (0.900966 at 20 against pi 1.2^3 / 6
+= 0.904779, the deficit above); total energy conserved within 8e-15; the
+permutation error 9.4e-15 to 3.7e-14, every cell's five images found.
+
+**The mapping: spherical from s = 4 (Luca).** The draft blended straight
+lines from the cube's face to the sphere s = 8; its shells bulge along
+the diagonal by (1 - mu)(sqrt 3 - 1) a, 31% of the radius at s = 2 and
+10.5% at s = 4. Variants of the one constant, built in `build-serial/`
+(the source restored after), Sedov to t = 1, L1 = sum |rho - rho(r_c)| V_c
+against `sedov_sphere.json` (Task 46's metric), the shock per radial
+column of the outer layer (each column's densest cell, by direction at t =
+0), axes and diagonal:
+
+| spherical from | L1 o1 20 | o1 40 | o2 20 | o2 40 | axes / diagonal, o2 20 | o2 40 | steps o2 40 | worst edge ratio |
+|---|---|---|---|---|---|---|---|---|
+| s = 8 (draft) | 0.1071 | 0.0764 | 0.0961 | 0.1027 | 0.998 / 0.986 | 1.010 / 0.984 | 748 | 0.425 |
+| s = 4 | 0.1005 | 0.0750 | 0.0888 | 0.0934 | 0.994 / 0.987 | 1.008 / 0.987 | 747 | 0.425 |
+| s = 2 | 0.1048 | 0.0718 | 0.0751 | 0.0783 | 0.989 / 0.989 | 1.004 / 0.991 | 1061 | 0.175 |
+
+s = 2's first layer thins to (2 - sqrt 3) a = 0.27 a along the junction,
+so its time step drops (1302 steps at order 1, 40). The final build's
+`sedov_eighth_20` at order 2 is byte-identical to the s = 4 variant's.
+
+**Sedov at order 2 does not converge from 20 to 40 (for Task 50).** On
+every mapping above, order 2's L1 rises from 20 to 40, and at 40 it is
+above order 1's: gate item 3 asks for neither. Order 1 converges (rate
+0.42-0.55). The error is the shock's anisotropy: at order 2 the axes'
+shock runs ahead of r = 1 and the diagonal's behind, smoothly with the
+angle (by the column measure the draft's 1.0099, 1.0059, 1.0000, 0.9911,
+0.9865 at 0-5, 15-25, 25-35, 35-45, 45-55 degrees from the nearest axis);
+L1 by radius puts the growth in [0.9, 1.05]. Looked at:
+- *Not the junction or the sectors:* the eighth shell r in [0.6, 1.2]
+  (n = 10 and 20, no cube) with a pressure 1 on its inner sphere drives a
+  strong shock out into gas at rest (rho = 1, P = 1e-6, to t = 0.3): its
+  radius by column 0.9077-0.9080 (n = 10, order 2), 0.9255 in every
+  direction to 1e-4 (n = 20, order 2), likewise at order 1. The rhombic
+  cells at the junction (120 degrees, forced by the topology) hold a
+  radial shock.
+- *The inner region imprints early:* the draft's 20 and 40 at order 2
+  dumped at t = 0.02 to 0.7, the densest cell within 20 degrees of the
+  axes and 15 of the diagonal: the diagonal ahead early, by 12% and 11% of
+  the exact radius at t = 0.02 (the blend's bulge where the shock then
+  is), behind from t ~0.5 (20) and ~0.15 (40), by 0.5-3% after. A blast's
+  shape perturbation swinging through zero, its size set by the
+  under-resolved first stage in the cube and blend; at 40 it ends larger.
+- *No node crossing at 40* on the axes or the diagonal, any mapping (at
+  20, the cube's corner node passes the next on the diagonal at both
+  orders, and with s = 4 one more pair at order 1).
+Not resolved here: what at order 2 in the inner region (the cube block's
+Cartesian cells around the spike, the blend's flat-to-sphere cells) makes
+the anisotropy grow with resolution. The cube's Sedov had the axes ahead
+too (axis rows 1.005, diagonal 0.996 at 40^3, order 2), shrinking at
+80^3. 80 x 256 was not run (Task 50's, ~1.5 h).
+
+**Identity and the brick.** Sedov 20 x 64 at order 2 to t = 1, and 40 x
+128 at order 2 to t = 0.05 (206 steps): byte-identical dumps at 1, 2 and
+4 threads and from `build-serial/`. Ranks: the three `sedov_eighth` decks
+cut to ~30 steps in the MPI build's ranks test, the same dump and log on
+1, 2 and 4 ranks. The brick unchanged: `benchmark.py --producer forest
+--repeat 1 --threads 2`, 7 of 7 dumps identical to the forest reference.
+ctest: 231 of 231 in `build/` and `build-serial/` (9 "[layouts]" cases, 5
+new deck cases), 236 of 236 in `build-mpi/`; every ctest and benchmark
+under a 10 GB cgroup cap.
+
+**The multi-block reference** (`benchmark.py --producer blocks --repeat 3
+--threads 1 --write-reference`, `tests/reference_dumps/blocks/
+hashes.json`, written once): Sedov on the eighth sphere at 20 x 64,
+order 1 (363 steps, 5.5 s) and order 2 (359, 22.7 s), and 40 x 128 at
+order 2 (747, 397 s, 50 MB); each deck's three repeats identical, each
+hash that of the s = 4 variant's run from `build-serial/`. The eighth
+shell has no deck yet (Kidder's profile on it is Task 49's), so none of
+its runs is in the reference.

@@ -22,9 +22,9 @@ is. A build without OpenMP ignores it.
 
 --ranks N runs hydro_run under mpiexec on N ranks (--mpiexec, default
 "mpiexec", with --oversubscribe: Open MPI counts this machine's 2 cores as
-its slots), the forest producer only (the structured mesh runs on one rank),
-against the same reference: the v0.4 gate's item 7, MPI ranks bit-identical
-to one rank (Task 40). The build must have MPI (build-mpi/, the "mpi"
+its slots), the forest and blocks producers (the structured mesh runs on one
+rank), against the same reference: the v0.4 gate's item 7, MPI ranks
+bit-identical to one rank (Task 40). The build must have MPI (build-mpi/, the "mpi"
 preset); CPU time is then the ranks' together, RSS the largest rank's.
 
 --producer picks the mesh producer of every deck (decisions.md,
@@ -32,18 +32,24 @@ preset); CPU time is then the ranks' together, RSS the largest rank's.
 checked against Task 26's hashes, tests/reference_dumps/hashes.json; or
 "forest", the uniform p4est forest, checked against
 tests/reference_dumps/forest/hashes.json, without Guderley (its polar axis
-stays on the structured mesh).
+stays on the structured mesh); or "blocks", the multi-block decks (a
+forest of blocks, decks/spherical/sedov_eighth_<n>.json: Sedov on the
+eighth sphere at 20 x 64, both orders, and 40 x 128 at order 2), each on
+its own layout, checked against tests/reference_dumps/blocks/hashes.json
+(decisions.md, "v0.5 setups").
 
 --write-reference records the hashes and timings, once: the structured
 reference from the build before any v0.3.5 change (Task 26), the forest's
-when the uniform forest was done (Task 34); it refuses to overwrite the file
+when the uniform forest was done (Task 34), the blocks' when the eighth
+sphere's mesh was done (Task 48); it refuses to overwrite the file
 without --force. The timings are this machine's (an i7-7500U, 2 cores), so
 the speedups mean something only here. Run on demand, not from ctest: ~9
-min per repeat on this machine (Sedov 60 ~4 min, Taylor-Green 80 ~3 min).
+min per repeat on this machine (Sedov 60 ~4 min, Taylor-Green 80 ~3 min);
+the blocks' ~7 min (the eighth sphere's 40 x 128 at order 2, 397 s).
 
 Usage:
   python3 scripts/benchmark.py [--decks sod_200_o1 ...] [--repeat 3]
-      [--producer structured|forest] [--threads N] [--hydro-run build/src/app/hydro_run] [--workdir DIR]
+      [--producer structured|forest|blocks] [--threads N] [--hydro-run build/src/app/hydro_run] [--workdir DIR]
       [--ranks N [--mpiexec mpiexec]] [--write-reference [--force]]
 """
 import argparse
@@ -62,6 +68,7 @@ DECKS = REPO / "decks"
 REFERENCE = {
     "structured": REPO / "tests" / "reference_dumps" / "hashes.json",
     "forest": REPO / "tests" / "reference_dumps" / "forest" / "hashes.json",
+    "blocks": REPO / "tests" / "reference_dumps" / "blocks" / "hashes.json",
 }
 
 # name -> (deck, order, t_end or None for the deck's own).
@@ -74,9 +81,17 @@ BENCHMARK = {
     "kidder_20_o2": ("convergence/kidder_20.json", 2, None),
     "guderley_50_o2": ("convergence/guderley_50.json", 2, 0.6),
     "taylor_green_80_o2": ("taylor_green.json", 2, None),
+    "sedov_eighth_20_o1": ("spherical/sedov_eighth_20.json", 1, None),
+    "sedov_eighth_20_o2": ("spherical/sedov_eighth_20.json", 2, None),
+    "sedov_eighth_40_o2": ("spherical/sedov_eighth_40.json", 2, None),
 }
-# The decks the forest runs: all but Guderley's.
-FOREST = [name for name in BENCHMARK if not name.startswith("guderley")]
+# The multi-block decks, on their own layouts.
+BLOCKS = [name for name in BENCHMARK if name.startswith("sedov_eighth")]
+# The decks the structured mesh and the forest run: the others; on the
+# forest, all but Guderley's.
+STRUCTURED = [name for name in BENCHMARK if name not in BLOCKS]
+FOREST = [name for name in STRUCTURED if not name.startswith("guderley")]
+DECKS_OF = {"structured": STRUCTURED, "forest": FOREST, "blocks": BLOCKS}
 
 
 def prepare(name, work, producer):
@@ -85,7 +100,8 @@ def prepare(name, work, producer):
     all dumps into work."""
     deck_file, order, t_end = BENCHMARK[name]
     deck = json.loads((DECKS / deck_file).read_text())
-    deck["mesh"]["producer"] = producer
+    if producer != "blocks":
+        deck["mesh"]["producer"] = producer
     if name.startswith("taylor_green"):
         deck["mesh"]["cells"] = [80, 80, 1]
     deck.setdefault("scheme", {})["order"] = order
@@ -165,14 +181,15 @@ def main():
                         help="OMP_NUM_THREADS for hydro_run (default: the environment's)")
     parser.add_argument("--hydro-run", default=str(REPO / "build" / "src" / "app" / "hydro_run"))
     parser.add_argument("--workdir", help="keep the decks and dumps here (default: a temporary dir)")
-    parser.add_argument("--ranks", type=int, help="run under mpiexec on this many ranks (forest)")
+    parser.add_argument("--ranks", type=int,
+                        help="run under mpiexec on this many ranks (forest, blocks)")
     parser.add_argument("--mpiexec", default="mpiexec", help="with --ranks (default: mpiexec)")
     parser.add_argument("--write-reference", action="store_true",
                         help="record the hashes and timings in the producer's reference")
     parser.add_argument("--force", action="store_true",
                         help="with --write-reference, overwrite an existing reference")
     args = parser.parse_args()
-    decks = FOREST if args.producer == "forest" else list(BENCHMARK)
+    decks = DECKS_OF[args.producer]
     if args.decks is None:
         args.decks = decks
     elif not set(args.decks) <= set(decks):
@@ -181,8 +198,9 @@ def main():
     if args.ranks is not None:
         if args.ranks < 1:
             sys.exit("--ranks must be at least 1")
-        if args.producer != "forest":
-            sys.exit("--ranks runs the forest producer (the structured mesh runs on one rank)")
+        if args.producer == "structured":
+            sys.exit("--ranks runs the forest and blocks producers (the structured mesh runs "
+                     "on one rank)")
         if args.write_reference:
             sys.exit("--write-reference is written from one process, not under --ranks")
         launcher = (args.mpiexec, "-np", str(args.ranks), "--oversubscribe")

@@ -103,6 +103,27 @@ enum class MeshPerturbation { None, Saltzman };
 // the forest on a polar axis.
 enum class MeshProducer { Structured, Forest };
 
+// A mesh of a forest's blocks in place of the box (forest/layouts.hpp, the
+// v0.5 meshes): the paper's eighth sphere r <= radius (Sec. 6.4, Fig. 3),
+// cells = 20 2^k along a radius; or Georges' eighth shell r_inner <= r <=
+// radius (thesis Sec. 3.6), cells >= 1 along a radius. Its sides are the
+// planes x, y, z = 0 and the spheres, in the boundary set's slots below.
+enum class LayoutType { EighthSphere, EighthShell };
+struct Layout {
+  LayoutType type = LayoutType::EighthSphere;
+  double radius = 0.0;   // the outer sphere's
+  double r_inner = 0.0;  // the shell's inner sphere's; 0 for the eighth sphere
+  int cells = 0;         // along a radius
+};
+// A layout's sides in bc::BoundarySet (forest::kPlaneX, ... agree): each
+// plane in its axis's minimum side's slot, the outer sphere in x_max's, the
+// shell's inner sphere in y_max's; z_max's is unused.
+inline constexpr int kLayoutPlaneX = 0;
+inline constexpr int kLayoutOuter = 1;
+inline constexpr int kLayoutPlaneY = 2;
+inline constexpr int kLayoutInner = 3;
+inline constexpr int kLayoutPlaneZ = 4;
+
 // Initial refinement of a forest mesh: every leaf whose center (the mapped
 // center of its octant) lies in the box [min, max) is refined, recursively,
 // until it reaches level, or the highest level of the boxes that contain
@@ -113,8 +134,9 @@ struct RefineRegion {
   int level = 1;
 };
 
-// The deepest level a deck may ask for: p4est's deepest octant level,
-// P8EST_QMAXLEVEL (io does not include p4est).
+// The deepest level a deck may ask for: 18, p4est's deepest octant level
+// before mid-2020 (P8EST_OLD_QMAXLEVEL); this p4est's is 29
+// (forest::kMaxLevel), far beyond any mesh this machine holds.
 inline constexpr int kMaxRefineLevel = 18;
 
 // How the mesh moves (paper Sec. 6.2): Lagrange, with the flow; or indirect
@@ -170,13 +192,17 @@ struct DumpRequest {
 
 // Input deck of hydro_run (JSON; schema in docs/deck_format.md). Only what
 // Sod, Noh and Saltzman-type setups need: one structured mesh (optionally
-// perturbed), an ideal gas, one boundary per side, a background state
-// overridden by boxes in order (the last box containing a cell wins), and
-// time control, and the scheme (first order unless the deck asks for more);
-// or, instead of the background and boxes, the Taylor-Green profile, with
-// its energy source, Kidder's shell, or a radial profile from a table.
+// perturbed) or a layout of forest blocks, an ideal gas, one boundary per
+// side, a background state overridden by boxes in order (the last box
+// containing a cell wins), and time control, and the scheme (first order
+// unless the deck asks for more); or, instead of the background and boxes,
+// the Taylor-Green profile, with its energy source, Kidder's shell, or a
+// radial profile from a table.
 struct Deck {
+  // The box; unused (its defaults) when the deck gives a layout.
   mesh::StructuredMeshSpec mesh;
+  // Set: the mesh is this forest of blocks (producer Forest), not the box's.
+  std::optional<Layout> layout;
   MeshPerturbation perturbation = MeshPerturbation::None;
   MeshProducer producer = MeshProducer::Structured;
   // The forest's refinement at t = 0, empty for none.

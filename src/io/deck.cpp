@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 
@@ -170,6 +172,49 @@ mesh::StructuredMeshSpec parse_mesh(const json& j, MeshPerturbation& perturbatio
   return spec;
 }
 
+// mesh.layout: {"type": "eighth_sphere", "radius": R, "cells": 20 2^k} or
+// {"type": "eighth_shell", "r_inner": r0, "r_outer": r1, "cells": n}, the
+// only key of mesh (a layout is its own mesh, always a forest).
+Layout parse_layout(const json& mesh_json) {
+  for (const auto& item : mesh_json.items()) {
+    if (item.key() != "layout") {
+      fail("mesh." + item.key(), "not with mesh.layout (a layout is its own mesh)");
+    }
+  }
+  const std::string path = "mesh.layout";
+  const json& j = mesh_json.at("layout");
+  if (!j.is_object()) fail(path, "expected an object");
+  const std::string type = string(required(j, path, "type"), path + ".type");
+  Layout layout;
+  if (type == "eighth_sphere") {
+    object(j, path, {"type", "radius", "cells"});
+    layout.type = LayoutType::EighthSphere;
+    layout.radius = number(required(j, path, "radius"), path + ".radius");
+    if (!(layout.radius > 0.0)) fail(path + ".radius", "must be > 0");
+  } else if (type == "eighth_shell") {
+    object(j, path, {"type", "r_inner", "r_outer", "cells"});
+    layout.type = LayoutType::EighthShell;
+    layout.r_inner = number(required(j, path, "r_inner"), path + ".r_inner");
+    layout.radius = number(required(j, path, "r_outer"), path + ".r_outer");
+    if (!(layout.r_inner > 0.0)) fail(path + ".r_inner", "must be > 0");
+    if (!(layout.radius > layout.r_inner)) fail(path + ".r_outer", "must exceed r_inner");
+  } else {
+    fail(path + ".type", "expected \"eighth_sphere\" or \"eighth_shell\"");
+  }
+  const long cells = integer(required(j, path, "cells"), path + ".cells");
+  if (cells > std::numeric_limits<int>::max()) fail(path + ".cells", "too large");
+  if (layout.type == LayoutType::EighthSphere) {
+    // 20 2^k: every layer k levels finer than at 20 (forest::eighth_sphere).
+    long base = 20;
+    while (base < cells) base *= 2;
+    if (cells != base) fail(path + ".cells", "must be 20 2^k (20, 40, 80, ...)");
+  } else if (cells < 1) {
+    fail(path + ".cells", "must be >= 1");
+  }
+  layout.cells = static_cast<int>(cells);
+  return layout;
+}
+
 // mesh.refine: [{"min": [3], "max": [3], "level": l}, ...], forest only.
 std::vector<RefineRegion> parse_refine(const json& j, MeshProducer producer) {
   const std::string path = "mesh.refine";
@@ -231,16 +276,35 @@ bc::Boundary parse_pressure_boundary(const json& b, const std::string& path, dou
   return bc::pressure_boundary(bc::kidder_pressure(p0, t_focus, gamma));
 }
 
-bc::BoundarySet parse_boundaries(const json& j, double gamma) {
+// boundaries: one per side of the box (x_min, ..., z_max, in mesh::Mesh::
+// face_boundary's order), or of the layout: the planes x_min, y_min, z_min,
+// the sphere outer and the shell's inner, in their slots (kLayoutPlaneX,
+// ...); a slot no side has keeps its default.
+bc::BoundarySet parse_boundaries(const json& j, double gamma, const std::optional<Layout>& layout) {
   const std::string path = "boundaries";
-  // Ordered like mesh::Mesh::face_boundary.
-  static constexpr std::array<const char*, mesh::kNumSides> kSides = {
-      "x_min", "x_max", "y_min", "y_max", "z_min", "z_max"};
-  object(j, path, {"x_min", "x_max", "y_min", "y_max", "z_min", "z_max"});
+  std::array<const char*, mesh::kNumSides> sides = {"x_min", "x_max", "y_min",
+                                                   "y_max", "z_min", "z_max"};
+  if (layout) {
+    sides = {"x_min", "outer", "y_min", nullptr, "z_min", nullptr};
+    if (layout->type == LayoutType::EighthShell) sides[kLayoutInner] = "inner";
+    if (!j.is_object()) fail(path, "expected an object");
+    for (const auto& item : j.items()) {
+      if (std::find_if(sides.begin(), sides.end(), [&](const char* s) {
+            return s != nullptr && item.key() == s;
+          }) == sides.end()) {
+        fail(path + "." + item.key(),
+             std::string("not a side of mesh.layout (its sides: x_min, y_min, z_min, outer") +
+                 (sides[kLayoutInner] != nullptr ? ", inner)" : ")"));
+      }
+    }
+  } else {
+    object(j, path, {"x_min", "x_max", "y_min", "y_max", "z_min", "z_max"});
+  }
   bc::BoundarySet bcs;
   for (int side = 0; side < mesh::kNumSides; ++side) {
-    const std::string key_path = path + "." + kSides[side];
-    const json& b = required(j, path, kSides[side]);
+    if (sides[side] == nullptr) continue;
+    const std::string key_path = path + "." + sides[side];
+    const json& b = required(j, path, sides[side]);
     if (b.is_object()) {
       const std::string type = string(required(b, key_path, "type"), key_path + ".type");
       if (type == "pressure") {
@@ -318,6 +382,10 @@ void parse_energy_spike(const json& j, Deck& deck) {
   spike.at = vec3(required(j, path, "at"), path + ".at");
   if (j.contains("energy_per_length") == j.contains("energy")) {
     fail(path, "expected exactly one of \"energy_per_length\" and \"energy\"");
+  }
+  if (deck.layout && j.contains("energy_per_length")) {
+    fail(path + ".energy_per_length",
+         "a line source needs a box's slab (mesh.cells); on mesh.layout use \"energy\"");
   }
   const char* key = j.contains("energy") ? "energy" : "energy_per_length";
   double& value = j.contains("energy") ? spike.energy : spike.energy_per_length;
@@ -544,6 +612,7 @@ void parse_amr(const json& j, Deck& deck) {
   const std::string path = "amr";
   object(j, path, {"stride", "remap_order", "regions", "criterion"});
   if (deck.producer != MeshProducer::Forest) fail(path, "needs mesh.producer \"forest\"");
+  if (deck.layout) fail(path, "not on mesh.layout");
   Amr amr;
   if (j.contains("stride")) {
     amr.stride = integer(j.at("stride"), path + ".stride");
@@ -661,12 +730,19 @@ Deck parse_deck(const std::string& json_text, const std::string& base_dir) {
          {"mesh", "eos", "boundaries", "initial", "source", "time", "scheme", "ale", "amr",
           "output"});
   Deck deck;
-  deck.mesh = parse_mesh(required(j, "deck", "mesh"), deck.perturbation, deck.producer);
-  if (j.at("mesh").contains("refine")) {
-    deck.refine = parse_refine(j.at("mesh").at("refine"), deck.producer);
+  const json& mesh_json = required(j, "deck", "mesh");
+  if (mesh_json.is_object() && mesh_json.contains("layout")) {
+    deck.layout = parse_layout(mesh_json);
+    deck.producer = MeshProducer::Forest;
+  } else {
+    deck.mesh = parse_mesh(mesh_json, deck.perturbation, deck.producer);
+    if (mesh_json.contains("refine")) {
+      deck.refine = parse_refine(mesh_json.at("refine"), deck.producer);
+    }
   }
   deck.gamma = parse_eos(required(j, "deck", "eos"));
-  deck.boundaries = parse_boundaries(required(j, "deck", "boundaries"), deck.gamma);
+  deck.boundaries =
+      parse_boundaries(required(j, "deck", "boundaries"), deck.gamma, deck.layout);
   parse_initial(required(j, "deck", "initial"), deck, base_dir);
   if (j.contains("source")) parse_source(j.at("source"), deck);
   parse_time(required(j, "deck", "time"), deck);
@@ -674,7 +750,7 @@ Deck parse_deck(const std::string& json_text, const std::string& base_dir) {
   if (j.contains("ale")) parse_ale(j.at("ale"), deck);
   if (j.contains("amr")) parse_amr(j.at("amr"), deck);
   if (j.contains("output")) parse_output(j.at("output"), deck);
-  deck.warnings = thin_slab_warnings(deck.mesh);
+  if (!deck.layout) deck.warnings = thin_slab_warnings(deck.mesh);
   return deck;
 }
 

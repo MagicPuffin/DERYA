@@ -34,7 +34,8 @@ double kidder_exact_density(const io::Kidder& k, double gamma, double t, double 
 
 // The deck's mesh, from its producer (io::MeshProducer), the forest refined
 // by the deck's mesh.refine boxes and 2:1 balanced, perturbed if the deck
-// asks for it. On several ranks, this rank's (mesh::Partition; the forest
+// asks for it; or its layout's forest (forest::make_forest), refined at t = 0
+// by layer. On several ranks, this rank's (mesh::Partition; the forest
 // repartitioned after its refinement); a structured deck is refused there
 // (std::invalid_argument). Collective.
 mesh::Mesh initial_mesh(const io::Deck& deck);

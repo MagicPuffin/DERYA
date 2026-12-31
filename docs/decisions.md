@@ -1656,6 +1656,47 @@ stop and report rather than deciding to override it.
     80. The paper's text says "about 55 x 55 cells in the angular
     direction" at 256 per great circle: 3 sectors of 32 x 32 is 3072,
     about 55^2, consistent.
+    *Done in Task 48* (`forest/layouts.hpp`, `eighth_sphere`,
+    `eighth_shell`, `make_forest`): the layout confirmed, the cube [0,
+    R/20]^3 one tree at level k and each sector a radial stack of 5 trees
+    at k, k + 1, k + 2, k + 2, k + 3 (20 2^k cells along a radius). The
+    mapping, by the radial coordinate s in base cells (the cube's face at
+    s = 1): beyond s = 4 spherical shells r = s R / 20, the direction
+    (1, tan(pi v / 4), tan(pi w / 4)) normalized in the sector's axes
+    (equiangular); from the cube's face to the sphere s = 4, the straight
+    line from the face's point to that sphere's at the same (v, w). Each
+    sector's lattice x runs along its axis and y, z along the next two
+    cyclically, so a cyclic permutation of space takes each sector to the
+    next, and the one formula, symmetric in v and w, maps the nodes onto
+    themselves under all six permutations, bit for bit. The shell: the
+    three sectors, radii uniform, the same directions, n / 2^k x 2n / 2^k
+    x 2n / 2^k trees per sector at level k (2^k the largest power of 2
+    dividing n). Boundary tags in the slots of the box's sides: the planes
+    x, y, z = 0 in x_min's, y_min's, z_min's, the outer sphere in x_max's,
+    the shell's inner in y_max's.
+    - *Spherical from s = 4, decided by Luca (2026-12-31)* over the
+      draft's s = 8 and s = 2: the draft's blend bulged along the diagonal
+      (10% at s = 4), and Sedov's order-2 L1 was 8-9% lower at 20 and 40
+      with s = 4, the worst cell unchanged (edge ratio 0.425, in the layer
+      s in [8, 12]); s = 2 was lower still (22-24%) but thinned the first
+      layer to 0.27 a at the cube's corner (edge ratio 0.18) and cost 40%
+      more steps at 40 x 128 (`NOTES.md`, "Task 48").
+    - *Found on the way, for Task 50 (recorded, Luca 2026-12-31):* on
+      every mapping tried, Sedov's order-2 L1 rises from 20 x 64 to 40 x
+      128 and is above order 1's at 40 (0.093 against 0.075 with s = 4),
+      which gate item 3 forbids: the axes' shock runs ahead (1.008 at 40)
+      and the diagonal's behind (0.987). Not the junction: a shock driven
+      out through the eighth shell stays spherical to 1e-4 at both
+      orders. Something in the inner region (the cube block, the blend)
+      at order 2; not resolved here (`NOTES.md`, "Task 48").
+  - *The deck format* (Task 48, `deck_format.md`): `mesh.layout`, `{"type":
+    "eighth_sphere", "radius": R, "cells": n}` or `{"type":
+    "eighth_shell", "r_inner": r0, "r_outer": r1, "cells": n}`, in place
+    of the box and as `mesh`'s only key, always a forest; its sides named
+    in `boundaries` as `x_min`, `y_min`, `z_min`, `outer` and (the shell)
+    `inner`. A point energy spike only (no slab for a line source); no
+    `amr` on a layout until Task 51 brings its relative maximum level;
+    Kidder's profile on the shell is Task 49's.
   - *Sedov's runs on it:* the uniform family at both orders, gated as
     v0.3's Sedov (the shock within 0.05 of 1 at 80 x 256). Lagrange-AMR on
     the base 20 x 64 with v0.4's parameters (Ao2 at T = 0.02, Adiff at
@@ -1704,7 +1745,10 @@ stop and report rather than deciding to override it.
     hashes): node and face numbering is first-reach order, which does not
     depend on how a node is found. The multi-block decks get their own
     reference hashes, written once when the eighth-sphere mesh task is
-    done, never rewritten. AMR's node placement (Alg. 1, means of
+    done, never rewritten (*written in Task 48*:
+    `tests/reference_dumps/blocks/hashes.json`, `benchmark.py --producer
+    blocks`, Sedov on the eighth sphere at 20 x 64, both orders, and 40 x
+    128 at order 2; the shell's Kidder decks are Task 49's, after it). AMR's node placement (Alg. 1, means of
     corners) is unchanged, so a refined cell on the sphere r = 1.2 has
     its new boundary nodes on chords (Sec. 5.1: those constraints "would
     not be met for ... spherical hexahedra"): volume conserved, the

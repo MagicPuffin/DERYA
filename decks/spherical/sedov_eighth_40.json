@@ -1,0 +1,21 @@
+{
+  "mesh": {"layout": {"type": "eighth_sphere", "radius": 1.2, "cells": 40}},
+  "eos": {"type": "ideal_gas", "gamma": 1.4},
+  "boundaries": {
+    "x_min": "symmetry",
+    "y_min": "symmetry",
+    "z_min": "symmetry",
+    "outer": "outflow"
+  },
+  "initial": {
+    "background": {"density": 1.0, "pressure": 1e-6},
+    "energy_spike": {"at": [0.0, 0.0, 0.0], "energy": 0.106384}
+  },
+  "time": {
+    "t_end": 1.0
+  },
+  "output": {
+    "path": "sedov_eighth_40_final.json",
+    "log_every": 100
+  }
+}

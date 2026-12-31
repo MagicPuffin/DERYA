@@ -25,6 +25,8 @@ namespace hydro::forest {
 // the lowest (its lowest block's).
 using LatticePoint = std::array<std::int64_t, 3>;
 inline constexpr std::int64_t kRootLength = std::int64_t{1} << 30;  // P8EST_ROOT_LEN
+// The finest level a leaf can have (P8EST_QMAXLEVEL).
+inline constexpr int kMaxLevel = 29;
 
 // The lattice length of an octant's edge at level l.
 inline constexpr std::int64_t octant_length(int level) { return kRootLength >> level; }
@@ -154,6 +156,10 @@ class Forest {
 
   // Refines every leaf of a tree, recursively, up to level.
   void refine_tree(std::int64_t tree, int level);
+  // The same for every tree at once, tree t up to level[t]. Throws
+  // std::invalid_argument if level is not one per tree, std::out_of_range if
+  // a level is outside [0, P8EST_QMAXLEVEL].
+  void refine_trees(const std::vector<int>& level);
 
   // Refines, recursively, every leaf below level_at(x) at its center x: the
   // mapping of its octant's center to the box of spec (mesh::

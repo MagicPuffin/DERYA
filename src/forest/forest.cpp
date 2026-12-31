@@ -26,6 +26,7 @@
 namespace hydro::forest {
 
 static_assert(kRootLength == P8EST_ROOT_LEN, "forest.hpp's kRootLength is not p4est's");
+static_assert(kMaxLevel == P8EST_QMAXLEVEL, "forest.hpp's kMaxLevel is not p4est's");
 
 // The blocks (Forest's layout): their lattices, their trees, and which of
 // their sides, edges and corners other blocks share; p4est's connectivity,
@@ -72,6 +73,13 @@ int refine_in_tree(p8est_t* p8est, p4est_topidx_t which_tree,
                    p8est_quadrant_t* quadrant) {
   const auto* target = static_cast<const RefineTarget*>(p8est->user_pointer);
   return which_tree == target->tree && quadrant->level < target->level;
+}
+
+// What refine_trees asks: each tree's level, through user_pointer.
+int refine_to_tree_level(p8est_t* p8est, p4est_topidx_t which_tree,
+                         p8est_quadrant_t* quadrant) {
+  const auto* level = static_cast<const std::vector<int>*>(p8est->user_pointer);
+  return quadrant->level < (*level)[static_cast<std::size_t>(which_tree)];
 }
 
 void count_volume(p8est_iter_volume_info_t* info, void* user_data) {
@@ -814,6 +822,20 @@ void Forest::refine_tree(std::int64_t tree, int level) {
   RefineTarget target{static_cast<p4est_topidx_t>(tree), level};
   p8est_->user_pointer = &target;
   p8est_refine(p8est_, 1, refine_in_tree, nullptr);
+  p8est_->user_pointer = nullptr;
+}
+
+void Forest::refine_trees(const std::vector<int>& level) {
+  if (static_cast<std::int64_t>(level.size()) != num_trees()) {
+    throw std::invalid_argument("Forest::refine_trees: not one level per tree");
+  }
+  for (const int l : level) {
+    if (l < 0 || l > P8EST_QMAXLEVEL) {
+      throw std::out_of_range("Forest::refine_trees: level out of range");
+    }
+  }
+  p8est_->user_pointer = const_cast<std::vector<int>*>(&level);
+  p8est_refine(p8est_, 1, refine_to_tree_level, nullptr);
   p8est_->user_pointer = nullptr;
 }
 
