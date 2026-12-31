@@ -197,7 +197,8 @@ double kidder_h(double t, double t_focus) {
 
 double kidder_exact_density(const io::Kidder& k, double gamma, double t, double r) {
   const double h = kidder_h(t, kidder_focus_time(k, gamma));
-  return kidder_density(k, gamma, r / h) / (h * h);
+  const double h2 = h * h;
+  return kidder_density(k, gamma, r / h) / (k.dim == 3 ? h2 * h : h2);
 }
 
 lagrangian::EnergySource energy_source(const io::Deck& deck) {
@@ -388,7 +389,10 @@ HydroState initial_state_on(const io::Deck& deck, mesh::Mesh m) {
         st.pressure = taylor_green_pressure(*deck.taylor_green, centroid);
       }
       if (deck.kidder) {
-        st.density = kidder_density(*deck.kidder, deck.gamma, std::hypot(centroid[0], centroid[1]));
+        const double r = deck.kidder->dim == 3
+                             ? std::hypot(centroid[0], centroid[1], centroid[2])
+                             : std::hypot(centroid[0], centroid[1]);
+        st.density = kidder_density(*deck.kidder, deck.gamma, r);
         st.velocity = {0.0, 0.0, 0.0};
         st.pressure = std::pow(st.density, deck.gamma);
       }

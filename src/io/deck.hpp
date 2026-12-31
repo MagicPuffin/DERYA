@@ -46,14 +46,16 @@ struct TaylorGreen {
 // Kidder's isentropic shell (Georges' thesis Eq. 3.10), an initial profile
 // in place of the background and regions, sampled at each cell's centroid
 // radius r: rho^(gamma-1) linear in r^2 from rho_inner at r_inner to
-// rho_outer at r_outer, P = rho^gamma, at rest. The shell is the polar
-// mesh's r range (r_inner = mesh.x_min > 0, r_outer = mesh.x_max); the deck
-// gives only the densities.
+// rho_outer at r_outer, P = rho^gamma, at rest. The deck gives only the
+// densities; the shell is the mesh's: cylindrical (dim 2, r = |(x, y)|) on a
+// polar mesh, its r range (r_inner = mesh.x_min > 0, r_outer = mesh.x_max),
+// or spherical (dim 3, r = |x|) on the eighth shell, between its spheres.
 struct Kidder {
   double rho_inner = 1.0;
   double rho_outer = 2.0;
   double r_inner = 0.0;
   double r_outer = 0.0;
+  int dim = 2;
 };
 
 // A radial profile from a table (Guderley), an initial state in place of

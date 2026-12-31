@@ -23,10 +23,10 @@ double taylor_green_source(const io::TaylorGreen& tg, double gamma, const lagran
 // rho^gamma). kidder_focus_time: Eq. 3.12, t_foc = sqrt((gamma - 1) / 2
 // (r_out^2 - r_inn^2) / (a_out^2 - a_inn^2)), a^2 = gamma rho^(gamma-1).
 // kidder_h: Eq. 3.11, h = sqrt(1 - (t / t_foc)^2), the homothety rate
-// (R = h r). kidder_exact_density: the density at radius R and time t in
-// 2D, h^-2 rho0(R / h) (rho0 extended by its formula outside the shell).
-// The homothety solves Euler only at gamma = 1 + 2/d, 2 in 2D: at any
-// other gamma it is not the exact solution.
+// (R = h r). kidder_exact_density: the density at radius R and time t in d
+// = k.dim dimensions, h^-d rho0(R / h) (rho0 extended by its formula outside
+// the shell). The homothety solves Euler only at gamma = 1 + 2/d, 2 in 2D
+// and 5/3 in 3D: at any other gamma it is not the exact solution.
 double kidder_density(const io::Kidder& k, double gamma, double r);
 double kidder_focus_time(const io::Kidder& k, double gamma);
 double kidder_h(double t, double t_focus);

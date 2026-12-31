@@ -364,14 +364,23 @@ void parse_taylor_green(const json& j, Deck& deck) {
 void parse_kidder(const json& j, Deck& deck) {
   const std::string path = "initial.kidder";
   object(j, path, {"rho_inner", "rho_outer"});
-  if (deck.mesh.mapping != mesh::MeshMapping::Polar) fail(path, "needs mesh.mapping \"polar\"");
-  if (!(deck.mesh.x_min > 0.0)) fail(path, "needs an inner radius mesh.min[0] > 0");
+  if (deck.layout) {
+    if (deck.layout->type != LayoutType::EighthShell) {
+      fail(path, "needs a shell: mesh.layout \"eighth_shell\"");
+    }
+  } else {
+    if (deck.mesh.mapping != mesh::MeshMapping::Polar) {
+      fail(path, "needs mesh.mapping \"polar\" or mesh.layout \"eighth_shell\"");
+    }
+    if (!(deck.mesh.x_min > 0.0)) fail(path, "needs an inner radius mesh.min[0] > 0");
+  }
   Kidder k;
   auto positive = [](double v) { return v > 0.0; };
   optional_number(j, path, "rho_inner", k.rho_inner, positive, "must be > 0");
   optional_number(j, path, "rho_outer", k.rho_outer, positive, "must be > 0");
-  k.r_inner = deck.mesh.x_min;
-  k.r_outer = deck.mesh.x_max;
+  k.r_inner = deck.layout ? deck.layout->r_inner : deck.mesh.x_min;
+  k.r_outer = deck.layout ? deck.layout->radius : deck.mesh.x_max;
+  k.dim = deck.layout ? 3 : 2;
   deck.kidder = k;
 }
 

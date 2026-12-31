@@ -920,6 +920,32 @@ TEST_CASE("parse_deck: the Kidder shell profile", "[io]") {
   check_rejected(j, "initial.kidder: needs an inner radius mesh.min[0] > 0");
 }
 
+TEST_CASE("parse_deck: Kidder's shell on the eighth shell", "[io]") {
+  // The spherical shell between the layout's spheres, r = |x|; the polar
+  // mesh's stays cylindrical.
+  CHECK(parse_deck(read_deck_json("convergence/kidder_10").dump()).kidder->dim == 2);
+  for (const int n : {10, 20, 40}) {
+    const Deck d = parse_deck(read_deck_json("spherical/kidder_shell_" + std::to_string(n)).dump());
+    REQUIRE(d.kidder);
+    CHECK(d.kidder->dim == 3);
+    CHECK(d.kidder->rho_inner == 1.0);
+    CHECK(d.kidder->rho_outer == 2.0);
+    CHECK(d.kidder->r_inner == 0.9);
+    CHECK(d.kidder->r_outer == 1.0);
+    REQUIRE(d.layout);
+    CHECK(d.layout->type == hydro::io::LayoutType::EighthShell);
+    CHECK(d.layout->cells == n);
+    // The deck's constants are the closed form's (thesis Eqs. 3.12-3.14).
+    CHECK(d.gamma == 5.0 / 3.0);
+    const double t_focus = hydro::app::kidder_focus_time(*d.kidder, d.gamma);
+    CHECK_THAT(d.t_end, WithinRel(0.5 * std::sqrt(3.0) * t_focus, 1e-15));
+    CHECK_THAT(d.boundaries[hydro::io::kLayoutInner].pressure_law(d.t_end),
+               WithinRel(std::pow(0.5, -5.0), 1e-13));
+    CHECK_THAT(d.boundaries[hydro::io::kLayoutOuter].pressure_law(d.t_end),
+               WithinRel(std::pow(2.0, 5.0 / 3.0) * std::pow(0.5, -5.0), 1e-13));
+  }
+}
+
 TEST_CASE("kidder: the initial profile and the exact solution", "[app]") {
   using hydro::app::kidder_density;
   using hydro::app::kidder_exact_density;
@@ -965,6 +991,28 @@ TEST_CASE("kidder: the initial profile and the exact solution", "[app]") {
     return sum;
   };
   CHECK_THAT(mass(t1, 0.5), WithinRel(mass(0.0, 1.0), 1e-12));
+
+  // The spherical shell, gamma = 5/3: h^-3 the initial density at R / h, the
+  // boundary law's pressure on its surfaces and the integral of rho r^2 dr
+  // kept.
+  const hydro::io::Kidder k3{1.0, 2.0, 0.9, 1.0, 3};
+  const double g3 = 5.0 / 3.0, tf3 = kidder_focus_time(k3, g3);
+  const double t3 = 0.5 * std::sqrt(3.0) * tf3;
+  CHECK(kidder_exact_density(k3, g3, 0.0, 0.95) == kidder_density(k3, g3, 0.95));
+  CHECK_THAT(kidder_exact_density(k3, g3, t3, 0.45), WithinRel(8.0, 1e-13));
+  CHECK_THAT(kidder_exact_density(k3, g3, t3, 0.5), WithinRel(16.0, 1e-13));
+  CHECK_THAT(std::pow(kidder_exact_density(k3, g3, t3, 0.5), g3),
+             WithinRel(hydro::bc::kidder_pressure(std::pow(2.0, g3), tf3, g3)(t3), 1e-13));
+  auto mass3 = [&](double t, double h) {
+    const int n = 20000;
+    double sum = 0.0;
+    for (int i = 0; i < n; ++i) {
+      const double r = h * (0.9 + 0.1 * (i + 0.5) / n);
+      sum += kidder_exact_density(k3, g3, t, r) * r * r * h * 0.1 / n;
+    }
+    return sum;
+  };
+  CHECK_THAT(mass3(t3, 0.5), WithinRel(mass3(0.0, 1.0), 1e-12));
 }
 
 TEST_CASE("initial_state: the Kidder profile at the cell centroids", "[app]") {
@@ -987,6 +1035,33 @@ TEST_CASE("initial_state: the Kidder profile at the cell centroids", "[app]") {
     CHECK(s.vel_z[c] == 0.0);
     // P = rho^gamma (eta = 1), so eps = rho^(gamma - 1) / (gamma - 1) = rho.
     CHECK_THAT(s.total_energy[c], WithinRel(rho, 1e-14));
+  }
+}
+
+TEST_CASE("initial_state: Kidder's shell on the eighth shell, at r = |x_c|", "[app]") {
+  json j = read_deck_json("spherical/kidder_shell_10");
+  j["mesh"]["layout"]["cells"] = 2;
+  const Deck deck = parse_deck(j.dump());
+  const HydroState s = hydro::app::initial_state(deck);
+  const auto faces = hydro::lagrangian::cell_face_vectors(s.mesh);
+  REQUIRE(s.mesh.num_cells() == 96);
+  for (Index c = 0; c < 96; ++c) {
+    INFO("cell " << c);
+    const auto nodes = s.mesh.cell_nodes_of(c);
+    Vec3 x = {0.0, 0.0, 0.0};
+    for (const Index p : nodes) {
+      x[0] += s.mesh.node_x[p] / nodes.size();
+      x[1] += s.mesh.node_y[p] / nodes.size();
+      x[2] += s.mesh.node_z[p] / nodes.size();
+    }
+    const double g = 5.0 / 3.0;
+    const double rho = hydro::app::kidder_density(*deck.kidder, g, std::hypot(x[0], x[1], x[2]));
+    CHECK_THAT(s.mass[c] / hydro::lagrangian::cell_volume(s.mesh, c, faces),
+               WithinRel(rho, 1e-13));
+    CHECK(s.vel_x[c] == 0.0);
+    CHECK(s.vel_y[c] == 0.0);
+    CHECK(s.vel_z[c] == 0.0);
+    CHECK_THAT(s.total_energy[c], WithinRel(std::pow(rho, g - 1.0) / (g - 1.0), 1e-13));
   }
 }
 
@@ -1537,16 +1612,17 @@ TEST_CASE("parse_deck: rejects bad layouts, naming the key", "[io]") {
   j = shell_deck();
   j["boundaries"].erase("inner");
   check_rejected(j, "boundaries.inner: missing");
-  // No slab for a line source; AMR and Kidder's profile are not on a layout.
+  // No slab for a line source; AMR is not on a layout, Kidder's shell not on
+  // the eighth sphere.
   j = sphere;
   j["initial"]["energy_spike"] = {{"at", {0, 0, 0}}, {"energy_per_length", 1.0}};
   check_rejected(j, "initial.energy_spike.energy_per_length: a line source needs a box");
   j = sphere;
   j["amr"] = {{"criterion", {{"type", "ao2"}, {"threshold", 0.02}, {"max_level", 2}}}};
   check_rejected(j, "amr: not on mesh.layout");
-  j = shell_deck();
+  j = sphere;
   j["initial"] = {{"kidder", json::object()}};
-  check_rejected(j, "initial.kidder: needs mesh.mapping \"polar\"");
+  check_rejected(j, "initial.kidder: needs a shell: mesh.layout \"eighth_shell\"");
 }
 
 TEST_CASE("initial_mesh: a layout deck's mesh is its forest's", "[app]") {
@@ -1673,6 +1749,100 @@ TEST_CASE("hydro_run: Sedov on the eighth sphere, 20 x 64, symmetric and conserv
     // The exact shock at r = t^(2/5) (decisions.md, "v0.5 setups").
     CHECK_THAT(std::hypot(x[0], x[1], x[2]), WithinAbs(std::pow(d.t_end, 0.4), 0.05));
   }
+}
+
+namespace {
+
+struct ShellNumbers {
+  int order;
+  double l1, inner, outer, entropy;
+};
+
+void check_kidder_shell(const ShellNumbers& want) {
+  // decks/spherical/kidder_shell_10.json (v0.5 gate item 2, thesis Sec. 3.6)
+  // at one order: the L1 density error at r = |x_c|, the entropy error and
+  // the spheres' mean radii as scripts/kidder_shell.py measures them, mass
+  // conserved, the state its images' under the permutations of (x, y, z).
+  // The gate itself is the script's, at 10, 20 and 40.
+  const json base = read_deck_json("spherical/kidder_shell_10");
+  const hydro::mesh::Mesh initial = hydro::app::initial_mesh(parse_deck(base.dump()));
+  const auto images = permutation_images(initial, 1e-9);
+  INFO("order " << want.order);
+  json j = base;
+  j["scheme"] = {{"order", want.order}};
+  j["output"] = {{"log_every", 0}};
+  const Deck d = parse_deck(j.dump());
+  double m0 = 0.0, m1 = 0.0;
+  for (const double m : hydro::app::initial_state(d).mass) m0 += m;
+  std::ostringstream log;
+  const auto r = hydro::app::run(d, log);
+  CHECK(r.t == d.t_end);
+  const auto& mesh = r.state.mesh;
+  const auto faces = hydro::lagrangian::cell_face_vectors(mesh);
+  std::vector<double> rho(images.size());
+  double entropy = 0.0, error = 0.0;
+  for (Index c = 0; c < mesh.num_cells(); ++c) {
+    const double volume = hydro::lagrangian::cell_volume(mesh, c, faces);
+    rho[c] = r.state.mass[c] / volume;
+    m1 += r.state.mass[c];
+    const double kinetic = 0.5 * (r.state.vel_x[c] * r.state.vel_x[c] +
+                                  r.state.vel_y[c] * r.state.vel_y[c] +
+                                  r.state.vel_z[c] * r.state.vel_z[c]);
+    const double p = (d.gamma - 1.0) * rho[c] * (r.state.total_energy[c] - kinetic);
+    entropy = std::max(entropy, std::abs(p / std::pow(rho[c], d.gamma) - 1.0));
+    const auto nodes = mesh.cell_nodes_of(c);
+    Vec3 x = {0.0, 0.0, 0.0};
+    for (const Index q : nodes) {
+      x[0] += mesh.node_x[q] / nodes.size();
+      x[1] += mesh.node_y[q] / nodes.size();
+      x[2] += mesh.node_z[q] / nodes.size();
+    }
+    error += volume * std::abs(rho[c] - hydro::app::kidder_exact_density(
+                                            *d.kidder, d.gamma, d.t_end,
+                                            std::hypot(x[0], x[1], x[2])));
+  }
+  double worst = 0.0;
+  Index missing = 0;
+  for (std::size_t c = 0; c < images.size(); ++c) {
+    for (const Index i : images[c]) {
+      if (i < 0) {
+        ++missing;
+      } else {
+        worst = std::max(worst, std::abs(rho[c] - rho[i]) / std::min(rho[c], rho[i]));
+      }
+    }
+  }
+  // The spheres' nodes, by their radius at t = 0.
+  std::array<double, 2> radius{};
+  std::array<Index, 2> count{};
+  for (Index q = 0; q < mesh.num_nodes(); ++q) {
+    const double r0 = std::hypot(initial.node_x[q], initial.node_y[q], initial.node_z[q]);
+    for (const int k : {0, 1}) {
+      if (std::abs(r0 - (k == 0 ? 0.9 : 1.0)) > 1e-6) continue;
+      radius[k] += std::hypot(mesh.node_x[q], mesh.node_y[q], mesh.node_z[q]);
+      ++count[k];
+    }
+  }
+  CHECK(count == std::array<Index, 2>{1261, 1261});  // 12 n^2 + 6 n + 1
+  CHECK_THAT(m1, WithinRel(m0, 1e-14));
+  CHECK(missing == 0);
+  CHECK(worst < 1e-12);
+  CHECK_THAT(error, WithinRel(want.l1, 0.01));
+  CHECK_THAT(radius[0] / count[0], WithinAbs(want.inner, 1e-5));
+  CHECK_THAT(radius[1] / count[1], WithinAbs(want.outer, 1e-5));
+  CHECK_THAT(entropy, WithinRel(want.entropy, 0.02));
+}
+
+}  // namespace
+
+// Two cases, so ctest runs them side by side (order 2 ~2 min at one thread).
+TEST_CASE("hydro_run: Kidder's shell on the eighth shell to tau_1, 10 x 40, order 1",
+          "[app][integration]") {
+  check_kidder_shell({1, 6.553e-3, 0.44214, 0.49800, 0.1868});
+}
+TEST_CASE("hydro_run: Kidder's shell on the eighth shell to tau_1, 10 x 40, order 2",
+          "[app][integration]") {
+  check_kidder_shell({2, 4.599e-3, 0.44858, 0.49877, 0.0167});
 }
 
 TEST_CASE("thin_slab_warnings: a thin extrusion warns, cubic cells do not", "[io]") {
@@ -3700,6 +3870,9 @@ TEST_CASE("hydro_run: every forest deck gives the same dump on 1, 2 and 4 ranks"
       {"convergence/sod_50", 0.0679},
       {"convergence/sod_100", 0.0339},
       {"convergence/sod_200", 0.0169},
+      {"spherical/kidder_shell_10", 0.0477},
+      {"spherical/kidder_shell_20", 0.0240},
+      {"spherical/kidder_shell_40", 0.0020},  // 768,000 cells: ~5 steps
       {"spherical/sedov_cube_20", 0.0154},
       {"spherical/sedov_cube_40", 0.00273},
       {"spherical/sedov_cube_80", 0.000482},

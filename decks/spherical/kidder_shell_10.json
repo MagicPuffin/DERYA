@@ -1,0 +1,19 @@
+{
+  "mesh": {"layout": {"type": "eighth_shell", "r_inner": 0.9, "r_outer": 1.0, "cells": 10}},
+  "eos": {"type": "ideal_gas", "gamma": 1.6666666666666667},
+  "boundaries": {
+    "x_min": "symmetry",
+    "y_min": "symmetry",
+    "z_min": "symmetry",
+    "inner": {"type": "pressure", "law": "kidder", "p0": 1.0, "t_focus": 0.25434572256858173},
+    "outer": {"type": "pressure", "law": "kidder", "p0": 3.174802103936399, "t_focus": 0.25434572256858173}
+  },
+  "initial": {"kidder": {"rho_inner": 1.0, "rho_outer": 2.0}},
+  "time": {
+    "t_end": 0.2202698570883008
+  },
+  "output": {
+    "path": "kidder_shell_10_final.json",
+    "log_every": 100
+  }
+}

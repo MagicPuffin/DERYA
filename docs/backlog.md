@@ -3103,6 +3103,21 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   10/20/40 at both orders against the gate (item 2), tau_2 reported, the
   junction looked at. If SP-V misses the entropy bound, the task stops
   and reports: its own task, the gate not loosened. ~3.5 h of runs
+  **Run: seven of the gate's eight checks pass, order 2's entropy bound
+  fails (0.150 at 40)**, stopped there ("Task 49" below, Task 49c)
+- **Task 49c — The jet at the shell's junction at order 2** (PROPOSED by
+  Task 49, Luca to decide whether and when): gate item 2 stays open on it.
+  Known: at tau_1 the outer junction node is 4.3%, 6.6% and 12.6% too far
+  out at 10, 20 and 40; order 1 has no jet; at 10 and 20 the unlimited
+  scheme jets as much as SP-V, so the limiter does not cause it there.
+  Not known: whether it is the mesh's 3-cell line amplified by the
+  compression (the thesis's explanation) or a defect of the order-2
+  scheme there. Steps, on 10 and 20 (minutes each), 40 (~4 h) only to
+  confirm: (1) dumps over time, the junction's offset against the growth
+  expected of a perturbation of the outer face; (2) the order-2 gradients
+  and the pressure boundary's control values at the 3-cell line at t = 0,
+  against the exact field; (3) by outcome, a root fix with the full
+  re-validation, or, if it is the mesh, Luca decides on item 2
 - **Task 49b — Why order 2 loses to order 1 on the eighth sphere**
   (Luca, 2026-12-31; before Task 50, after Task 49, which the finding
   does not touch: the shell has no cube and held a spherical shock to
@@ -3499,3 +3514,34 @@ refined to level 19, which this p4est allows (`P8EST_QMAXLEVEL` 29, not
       "[layouts]" cases, 5 new deck cases), 236 of 236 in `build-mpi/`
       (the three `sedov_eighth` decks in the ranks test on 1, 2 and 4
       ranks)
+
+## Task 49 — Kidder on the eighth shell (thesis Sec. 3.6) — run; stop condition reached (gate item 2 not met: order 2's entropy; the jet proposed as Task 49c)
+
+Files: `src/io/deck.{hpp,cpp}`, `src/app/driver.{hpp,cpp}`;
+`decks/spherical/kidder_shell_{10,20,40}.json`, `scripts/kidder_shell.py`
+(new); `tests/unit/test_driver.cpp`; `docs/{deck_format,vv_catalog,
+decisions,backlog,roadmap,NOTES}.md`, `docs/figures/kidder_shell.png`
+(new), `README.md`. No solver change.
+- [x] `initial.kidder` on `mesh.layout` `eighth_shell`: r = |x_c|, the
+      shell's radii from the layout, the exact density h^-3 rho_0(r / h);
+      an eighth sphere is refused. The pressure laws needed no change
+- [x] Tests (`test_driver.cpp`): the decks parsed and refused; the
+      profile and exact solution at gamma = 5/3; 10 x 40 to tau_1 at both
+      orders against its recorded numbers, mass and permutations to
+      round-off; the three decks in the ranks test
+- [x] 10, 20 and 40 at both orders to tau_1, against gate item 2
+      (`vv_catalog.md`, "Kidder on the eighth shell"): **not met**. Order
+      2's max |P / rho^gamma - 1| at 40 is **0.150** (bound 1e-2), and
+      grows with resolution. The other conditions hold: L1 falls, order 2
+      below order 1, radii at 40 within 0.40% (order 1) and 0.02% (order
+      2), order 2's rate 1.47 above order 1's 0.84
+- [x] The junction looked at: a jet at its outer end at order 2, none at
+      order 1; as large without the limiter at 10 and 20 (`NOTES.md`)
+- [x] tau_2 reported, at 10 and 20 (40 not run): order 1 reaches it;
+      order 2 stops before it, the nodal solver not converging, at t =
+      0.2464 (10) and 0.2444 (20)
+- [x] Threads (1, 2, 4), ranks (1, 2, 4) and the build without OpenMP:
+      identical dumps on the new decks, cut short
+- [x] ctest: 235 of 235 in `build/` and `build-serial/`, 240 of 240 in
+      `build-mpi/`
+- [ ] Gate item 2 met: open, Task 49c (proposed, Luca to decide)

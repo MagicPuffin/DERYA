@@ -262,7 +262,12 @@ factors (0.05, 1%, 1e-2, 1.2x) are v0.3's and v0.4's.
    and order 2's rate above order 1's. Reported: the radial scatter
    (thesis Fig. 3.19), the cells along the junction x = y = z, tau_2 if
    it runs. If SP-V cannot meet this, that is a finding for its own
-   task; the gate is not loosened.
+   task; the gate is not loosened. **Not met** (Task 49,
+   `scripts/kidder_shell.py`; `vv_catalog.md`, "Kidder on the eighth
+   shell"): order 2's entropy error at 40 is 0.150, in a jet at the
+   junction's outer end that grows with resolution (0.017, 0.035, 0.150
+   at 10, 20, 40). Every other condition holds. Open: Task 49c,
+   proposed (`backlog.md`).
 3. *Sedov on the eighth sphere* (paper Sec. 6.4; E = 0.106384, t = 1),
    uniform 20 x 64, 40 x 128 and 80 x 256 (cells along a radius x per
    great circle), both orders: every run reaches t = 1; the L1 falls

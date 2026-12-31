@@ -2599,3 +2599,45 @@ order 2 (747, 397 s, 50 MB); each deck's three repeats identical, each
 hash that of the s = 4 variant's run from `build-serial/`. The eighth
 shell has no deck yet (Kidder's profile on it is Task 49's), so none of
 its runs is in the reference.
+
+## Task 49 — Kidder on the eighth shell (2026-12-31)
+
+The results against gate item 2 are in `vv_catalog.md`, "Kidder on the
+eighth shell": not met, order 2's entropy error 0.0167, 0.0349, 0.1504 at
+10, 20, 40. Here, what else was measured. Dumps and logs in
+`build/kidder_shell/` (git-ignored), one frozen `hydro_run` for all.
+
+**Costs** at 4 threads: order 1 23 s, 161 s, 3218 s at 10, 20, 40; order 2
+52 s, 709 s, 14323 s (the 20 with other work on the machine). The whole
+family ~5.1 h, not the ~3.5 h planned.
+
+**The jet along the junction**, r / (h r_0) - 1 of the nodes on x = y = z
+at tau_1. Order 2 at 40: -7e-4 at the inner sphere, below 1e-3 in size
+over the inner 23 of 40 layers, then growing smoothly outward, 1.2e-2 at
+node 32 (of 0 to 40), 4.1e-2 at 36, 0.126 at 40. Order 1 at 40: -4.2e-3 to
+-2.2e-3, no jet. The largest entropy error per layer follows it: ~1e-4
+over most of the inner half, 1e-2 passed in the outer 6 layers, 0.150 in
+the last.
+
+**Without the limiter** (order 2, `kidder_shell_{10,20}_onone`): the outer
+junction node +4.35% and +6.89% against SP-V's +4.3% and +6.6%, entropy
+0.0166 and 0.0379 against 0.0167 and 0.0349. So the limiter neither
+causes nor holds the jet at 10 and 20. Not run at 40.
+
+**tau_2** (4 threads): order 1 26 s and 440 s at 10 and 20; order 2
+stopped after 88 s and 2341 s, "nodal solver: Newton did not converge in
+50 iterations" at second order and in the first-order redo, one step after
+a first such failure whose redo passed. dt had fallen to 4.5e-6 at 20 by t
+= 0.2441. Where on the mesh it fails was not looked at.
+
+**Symmetry:** the permutation error is 2.9e-14 to 2.6e-13 at order 1,
+4.9e-14 to 1.8e-12 at order 2: the jet is the same in the three blocks,
+not round-off growing.
+
+**Identity.** 10 to t = 0.0477 and 20 to t = 0.0100 at both orders:
+byte-identical dumps at 1, 2 and 4 threads and from `build-serial/`; the
+three decks cut short in the MPI build's ranks test, the same on 1, 2 and
+4 ranks. ctest 235 of 235 in `build/` and `build-serial/`, 240 of 240 in
+`build-mpi/`. `benchmark.py --repeat 1 --threads 4`: 7 of 7 dumps
+identical to the forest reference, 3 of 3 to the multi-block one. That reference is written
+once (Task 48), so the shell is not in it.

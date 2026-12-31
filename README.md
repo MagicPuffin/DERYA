@@ -58,7 +58,10 @@ needs is in (Task 47), every brick forest dump unchanged, and so are the
 eighth sphere's and eighth shell's meshes and decks (Task 48). Found on
 the way, for item 3: Sedov on the eighth sphere at order 2 does not yet
 converge from 20 x 64 to 40 x 128, and at 40 its L1 is above order 1's
-([NOTES](docs/NOTES.md), "Task 48").
+([NOTES](docs/NOTES.md), "Task 48"). Item 2, Kidder on the eighth shell,
+is **not met** (Task 49): at order 2 a jet grows where the three blocks
+meet, and the entropy error there is 0.150 at 40 cells against a bound
+of 0.01; every other condition of the item holds.
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)
@@ -267,6 +270,12 @@ converge from 20 x 64 to 40 x 128, and at 40 its L1 is above order 1's
   sectors, n x 2n x 2n each), both mapped onto themselves bit for bit by
   the six permutations of x, y, z, their volumes converging at second
   order. Sedov on the eighth sphere in `decks/spherical/sedov_eighth_<n>.json`
+- Kidder's spherical shell on the eighth shell (Task 49, thesis Sec. 3.6;
+  `decks/spherical/kidder_shell_<n>.json`, gamma = 5/3), run and measured
+  by `python3 scripts/kidder_shell.py` (~5.1 h). At 40 cells along the
+  radius the mean radii are within 0.40% (order 1) and 0.02% (order 2) and
+  order 2 has the lower density error, but it jets at the junction of the
+  three blocks (Status, above; [vv_catalog](docs/vv_catalog.md))
 - Taylor-Green vortex (`decks/taylor_green.json`, with the prescribed
   energy source that keeps it stationary): the second-order scheme
   converges at order ~2 on this smooth flow (L1 pressure order 1.95 at

@@ -1699,7 +1699,7 @@ stop and report rather than deciding to override it.
     in `boundaries` as `x_min`, `y_min`, `z_min`, `outer` and (the shell)
     `inner`. A point energy spike only (no slab for a line source); no
     `amr` on a layout until Task 51 brings its relative maximum level;
-    Kidder's profile on the shell is Task 49's.
+    Kidder's profile on the shell came with Task 49.
   - *Sedov's runs on it:* the uniform family at both orders, gated as
     v0.3's Sedov (the shock within 0.05 of 1 at 80 x 256). Lagrange-AMR on
     the base 20 x 64 with v0.4's parameters (Ao2 at T = 0.02, Adiff at
@@ -1730,6 +1730,10 @@ stop and report rather than deciding to override it.
     and 2n per sector side (4n along a quarter great circle, as v0.3's 4n
     over 90 degrees; the thesis's 10 x 40 read so) at **n = 10, 20, 40**:
     12 n^3 cells, 12,000 to 768,000. Gated with v0.3's Kidder bounds.
+    *Run in Task 49:* all conditions met but order 2's entropy bound
+    (0.150 at 40 against 1e-2), in a jet at the junction; the gate is
+    unchanged and the jet is left to its own task (`backlog.md`, "Task
+    49c", proposed).
   - *Sedov on the cube* (thesis Sec. 3.5): [0, 1.2]^3 on the brick, n^3
     at 20 and 40, both orders, and 40 in Euler mode; 80^3 once, in its
     task. E = 0.106384 in the origin cell, symmetry walls on all six
