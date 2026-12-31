@@ -267,7 +267,7 @@ factors (0.05, 1%, 1e-2, 1.2x) are v0.3's and v0.4's.
    shell"): order 2's entropy error at 40 is 0.150, in a jet at the
    junction's outer end that grows with resolution (0.017, 0.035, 0.150
    at 10, 20, 40). Every other condition holds. Open: Task 49c,
-   proposed (`backlog.md`).
+   after Task 49b (`backlog.md`; Luca, 2026-12-31).
 3. *Sedov on the eighth sphere* (paper Sec. 6.4; E = 0.106384, t = 1),
    uniform 20 x 64, 40 x 128 and 80 x 256 (cells along a radius x per
    great circle), both orders: every run reaches t = 1; the L1 falls

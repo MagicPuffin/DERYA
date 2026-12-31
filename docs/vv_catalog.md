@@ -1372,7 +1372,7 @@ the same thing at 10 x 40, its only mesh: the junction is a mesh defect
 that the compression amplifies, order 2 has less dissipation to hold it,
 and its CW limiter jets by tau_1; its order-2 results are with its MM
 limiter, which this code no longer has (Task 24b). That the mesh defect
-is the whole cause here is not shown (`backlog.md`, "Task 49c", proposed).
+is the whole cause here is not shown (`backlog.md`, "Task 49c").
 
 *To tau_2* = 0.99 t_foc = 0.251802 (h = 0.141, exact radii 0.12696 and
 0.14107; reported, not gated; `--tau2`), at 10 and 20. **Order 2 does not

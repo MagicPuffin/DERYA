@@ -1733,7 +1733,7 @@ stop and report rather than deciding to override it.
     *Run in Task 49:* all conditions met but order 2's entropy bound
     (0.150 at 40 against 1e-2), in a jet at the junction; the gate is
     unchanged and the jet is left to its own task (`backlog.md`, "Task
-    49c", proposed).
+    49c"; Luca, 2026-12-31: after Task 49b).
   - *Sedov on the cube* (thesis Sec. 3.5): [0, 1.2]^3 on the brick, n^3
     at 20 and 40, both orders, and 40 in Euler mode; 80^3 once, in its
     task. E = 0.106384 in the origin cell, symmetry walls on all six
