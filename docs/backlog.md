@@ -3103,9 +3103,34 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   10/20/40 at both orders against the gate (item 2), tau_2 reported, the
   junction looked at. If SP-V misses the entropy bound, the task stops
   and reports: its own task, the gate not loosened. ~3.5 h of runs
+- **Task 49b — Why order 2 loses to order 1 on the eighth sphere**
+  (Luca, 2026-12-31; before Task 50, after Task 49, which the finding
+  does not touch: the shell has no cube and held a spherical shock to
+  1e-4): Task 48 found Sedov's order-2 L1 rising from 20 x 64 to 40 x 128
+  and above order 1's at 40 on every mapping tried, the axes' shock ahead
+  and the diagonal's behind, imprinted in the inner region (the cube and
+  the blend) early in the blast (`NOTES.md`, "Task 48"). Steps, in order:
+  1. 80 x 256 at both orders (~1.5-2 h; Task 50's own runs, the dumps
+     kept for it): does the axis-diagonal gap keep growing, or shrink as
+     on the cube at 80^3?
+  2. Where and when order 2 first departs from order 1: dumps over time
+     at both orders, the gap by direction.
+  3. The suspects, in throwaway diagnostic builds (never committed):
+     order 1 near the origin and order 2 elsewhere; the second-order
+     gradients where two symmetry walls meet (the axes, where the shock
+     runs ahead, on the cube too).
+  Stop condition: 2-3 genuine hypotheses, then report. By outcome: a
+  defect, fixed at its root, the full re-validation (~3.3 h), then Task
+  50; the mesh, a new mapping, the multi-block hashes rewritten only by
+  Luca's decision; a limit of SP-V on this geometry (the paper's own
+  caveat), Luca decides: item 3 stays gated and v0.5 waits for a limiter
+  task, or item 3's two convergence conditions become reported with the
+  reasons recorded (as item 6 in v0.4, Tasks 40c and 43). Not changed in
+  passing; even a clean 80 x 256 does not meet item 3 as worded, which
+  asks for the fall at each step and order 2 below order 1 at 40 too
 - **Task 50 — Sedov on the eighth sphere, uniform**: 20 x 64, 40 x 128,
   80 x 256 at both orders against the gate (item 3); Fig. 29's left
-  panel for parity. ~1.5 h of runs
+  panel for parity. ~1.5 h of runs. After Task 49b (above)
 - **Task 51 — Sedov-AMR on the eighth sphere**, both modes: each tree's
   maximum level its initial + 2 (a deck key), coarsening down to level 0;
   Lagrange-AMR Ao2 gated, Adiff reported; Euler-AMR with both criteria

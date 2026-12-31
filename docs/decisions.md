@@ -1689,6 +1689,9 @@ stop and report rather than deciding to override it.
       out through the eighth shell stays spherical to 1e-4 at both
       orders. Something in the inner region (the cube block, the blend)
       at order 2; not resolved here (`NOTES.md`, "Task 48").
+      *Luca (2026-12-31):* Task 49b investigates it before Task 50, after
+      Task 49 (the shell has no cube); the gate is not changed in passing
+      (`backlog.md`, "Task 49b").
   - *The deck format* (Task 48, `deck_format.md`): `mesh.layout`, `{"type":
     "eighth_sphere", "radius": R, "cells": n}` or `{"type":
     "eighth_shell", "r_inner": r0, "r_outer": r1, "cells": n}`, in place

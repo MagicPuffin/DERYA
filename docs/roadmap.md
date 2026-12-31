@@ -274,7 +274,8 @@ factors (0.05, 1%, 1e-2, 1.2x) are v0.3's and v0.4's.
    *Seen before its run* (Task 48, `NOTES.md`; the bounds unchanged): on
    every inner mapping tried, order 2's L1 rose from 20 x 64 to 40 x 128
    and was above order 1's at 40, the axes' shock ahead and the
-   diagonal's behind; not the junction.
+   diagonal's behind; not the junction. Investigated before Task 50, in
+   Task 49b (Luca, 2026-12-31).
 4. *Sedov-AMR on the eighth sphere*, base 20 x 64, each tree's maximum
    level its initial level + 2, v0.4's AMR parameters:
    - Lagrange-AMR (Ao2, T = 0.02): shock within 0.05 of 1; L1 at most
