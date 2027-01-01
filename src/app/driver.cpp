@@ -489,9 +489,10 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
     amr_topology = forest->mesh(deck.mesh);
     amr_topology.mesh = mesh::Mesh{};
   }
-  // The node corners and the SP-V limiters' stencils, fixed by the mesh
-  // topology (until a regrid changes it).
-  lagrangian::StepTopology topology = lagrangian::step_topology(r.state.mesh, deck.scheme);
+  // The node corners and the SP-V limiters' stencils and walls, fixed by the
+  // mesh topology (until a regrid changes it).
+  lagrangian::StepTopology topology =
+      lagrangian::step_topology(r.state.mesh, deck.scheme, deck.boundaries);
   // Indirect Euler: the mesh every step is remapped back to, and the remap's
   // stencils (Euler-AMR: the regridded mesh, after each regrid).
   const bool euler = deck.ale.mode == io::AleMode::Euler;
@@ -577,7 +578,7 @@ RunResult run(const io::Deck& deck, std::ostream& log, const Probes& probes) {
           // The leaves evenly over the ranks again, families together
           // (paper Sec. 4.1.2).
           amr::repartition(*forest, amr_topology, r.state, node_velocity);
-          topology = lagrangian::step_topology(r.state.mesh, deck.scheme);
+          topology = lagrangian::step_topology(r.state.mesh, deck.scheme, deck.boundaries);
           if (euler) {
             reference = remap::positions(r.state.mesh);
             remap_stencils = lagrangian::node_neighborhoods(r.state.mesh);

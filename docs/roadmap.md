@@ -139,8 +139,9 @@ paper's: it reports curves, not bounds.
 4. *Sedov-AMR* (cylindrical quarter plane, base 30 x 30 x 1, finest
    in-plane 120):
    - Lagrange-AMR: shock radius (densest cell) within 0.05 of 1, the
-     v0.3 bound; L1 at most 1.2x v0.3's uniform 120 at order 2 (1.930e-2;
-     1.896e-2 until Task 46b corrected the Sedov oracle, 2026-12-30).
+     v0.3 bound; L1 at most 1.2x v0.3's uniform 120 at order 2 (3.050e-2
+     since Task 49d's mirror images in SP-V, Luca 2027-01-01; 1.930e-2
+     before, and 1.896e-2 until Task 46b corrected the Sedov oracle).
      Reported: the diagonal symmetry, the cell count over time, the
      runtime against the uniform 120's 19.5 min.
    - Euler-AMR: reported, not gated (at lmax = 2 the paper's own
@@ -270,17 +271,21 @@ factors (0.05, 1%, 1e-2, 1.2x) are v0.3's and v0.4's.
    after Task 49b (`backlog.md`; Luca, 2026-12-31).
 3. *Sedov on the eighth sphere* (paper Sec. 6.4; E = 0.106384, t = 1),
    uniform 20 x 64, 40 x 128 and 80 x 256 (cells along a radius x per
-   great circle), both orders: every run reaches t = 1; the L1 falls
-   with resolution and order 2's is below order 1's at every resolution;
-   at 80 x 256 the shock radius (the densest cell's) within 0.05 of 1 at
-   both orders. Reported: the rates, the peak density against Fig. 29,
+   great circle), both orders: every run reaches t = 1; at 80 x 256 the
+   shock radius (the densest cell's) within 0.05 of 1 at both orders.
+   Reported (gated until Task 49b; Luca, 2026-12-31): whether the L1
+   falls with resolution and order 2's is below order 1's; the rates, the peak density against Fig. 29,
    the spread over radial bins, the permutation error (`decisions.md`),
    the junction.
    *Seen before its run* (Task 48, `NOTES.md`; the bounds unchanged): on
    every inner mapping tried, order 2's L1 rose from 20 x 64 to 40 x 128
    and was above order 1's at 40, the axes' shock ahead and the
-   diagonal's behind; not the junction. Investigated before Task 50, in
-   Task 49b (Luca, 2026-12-31).
+   diagonal's behind; not the junction. *Investigated in Task 49b*
+   (`NOTES.md`): at 80 x 256 order 2's L1 falls (0.0588) but is above
+   order 1's (0.0467), with or without the limiter at 40; the spike's
+   first stage dents the blast and order 2 does not damp it. Hence the
+   two convergence conditions reported, not gated. Run in Task 50, after
+   the limiter's wall fix (Task 49d, done 2027-01-01).
 4. *Sedov-AMR on the eighth sphere*, base 20 x 64, each tree's maximum
    level its initial level + 2, v0.4's AMR parameters:
    - Lagrange-AMR (Ao2, T = 0.02): shock within 0.05 of 1; L1 at most

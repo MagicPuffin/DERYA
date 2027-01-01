@@ -148,9 +148,9 @@ stop and report rather than deciding to override it.
     state near the boundary is uniform (Sod); revisit if an outflow
     boundary misbehaves at second order.
   - *Limiter: SP-V* as in the paper (Eqs. 7-8): Barth-Jespersen with
-    controls on the cells sharing a node with c (`C(P(c))`, c included, no
-    ghost cells at boundaries: our choice) and extrapolated values at c's
-    own nodes; velocity limited as a whole by one factor, from its
+    controls on the cells sharing a node with c (`C(P(c))`, c included; at
+    Symmetry walls their mirror images too, *Mirror images* below, no
+    other ghost cells: our choice) and extrapolated values at c's own nodes; velocity limited as a whole by one factor, from its
     projection on `V_c/|V_c|`. Our choice for `V_c = 0`: project on the
     pressure-gradient direction, else `e_x` (the thesis SP rule). Changed
     in Task 13 from "exactly 0" to "`|V_c|` <= 1e-8 of the largest `|V_c'|`
@@ -192,6 +192,22 @@ stop and report rather than deciding to override it.
     second, mesh-dependent scale for the same idea, and it would switch
     in smooth flows (Taylor-Green's stagnation corners) where V_c's
     direction is meaningful.
+    *Mirror images* (Task 49d, found in Task 49b; kept by Luca
+    2027-01-01): the velocity controls also take, across each set S of
+    Symmetry walls holding a node shared by c and c', the mirror image of
+    V_c' for each c' of C(P(c)), c included (`bc::image_sets`, the rule of
+    the remap's stencils, shared with it in `src/bc/walls.hpp`). A
+    symmetric part of a domain is then limited as the whole: Sedov on an
+    octant equals the full cube to round-off, 2.4e-2 apart in density
+    without them. A mirrored pressure is the same number and an image has
+    its cell's speed, so P and the near-rest test need none. Piston walls
+    get none: no symmetric domain lies behind them. It is kept for
+    consistency, not accuracy: Noh gains 31%, but Sedov 120's L1 goes from
+    1.930e-2 to 3.050e-2. Sedov's change comes from the one cell at the
+    origin (all of it at 30, where it was tested), which had chi ~0 while the blast started; that delay
+    partly cancelled order 2's own overshoot of the shock radius
+    (`NOTES.md`, "Task 49d"). Numbers in this file measured before Task
+    49d are without the images.
     *Boundary values* (Task 23b, option (a) of Task 23, decided by Luca
     2026-11-30): the controls of a cell with a face on a **Pressure**
     boundary also include that face's first-order nodal values, the ones
@@ -865,9 +881,10 @@ stop and report rather than deciding to override it.
     - *Sedov-AMR:* v0.3's quarter plane (`decks/convergence/sedov_*`,
       E = 0.246019 per unit length, t = 1). The AMR base is 30 x 30 x 1,
       lmax = 2, so the finest in-plane cell is v0.3's 120 mesh. The
-      comparator is v0.3's uniform 120 at order 2 (L1 1.930e-2, shock
-      0.999; 1.896e-2 against the first Sedov oracle, until Task 46b,
-      2026-12-30: the value corrected, the bound's wording unchanged).
+      comparator is v0.3's uniform 120 at order 2 (L1 3.050e-2, shock
+      1.000, since Task 49d; 1.930e-2 before, and 1.896e-2 against the
+      first Sedov oracle, until Task 46b: the value re-measured, the
+      bound's wording unchanged).
       In Lagrange-AMR it is gated, in Euler-AMR reported: at lmax = 2 the
       paper's own Euler-AMR under-resolves the shock (Fig. 29).
     - *AMR parameters,* the paper's: criterion **Ao2** (Sec. 5.3.2) at
@@ -1691,7 +1708,12 @@ stop and report rather than deciding to override it.
       at order 2; not resolved here (`NOTES.md`, "Task 48").
       *Luca (2026-12-31):* Task 49b investigates it before Task 50, after
       Task 49 (the shell has no cube); the gate is not changed in passing
-      (`backlog.md`, "Task 49b").
+      (`backlog.md`, "Task 49b"). *Done:* the spike's first stage dents
+      the blast at both orders, order 1 damps the dent, order 2 does not;
+      still above order 1 at 80 x 256 (`NOTES.md`, "Task 49b"). Luca
+      (2026-12-31): item 3's two convergence conditions (the L1 falling,
+      order 2 below order 1) are reported, not gated; without the limiter
+      order 2 is above order 1 too, so a limiter task would not meet them.
   - *The deck format* (Task 48, `deck_format.md`): `mesh.layout`, `{"type":
     "eighth_sphere", "radius": R, "cells": n}` or `{"type":
     "eighth_shell", "r_inner": r0, "r_outer": r1, "cells": n}`, in place
@@ -1700,8 +1722,9 @@ stop and report rather than deciding to override it.
     `inner`. A point energy spike only (no slab for a line source); no
     `amr` on a layout until Task 51 brings its relative maximum level;
     Kidder's profile on the shell came with Task 49.
-  - *Sedov's runs on it:* the uniform family at both orders, gated as
-    v0.3's Sedov (the shock within 0.05 of 1 at 80 x 256). Lagrange-AMR on
+  - *Sedov's runs on it:* the uniform family at both orders, gated on
+    the shock within 0.05 of 1 at 80 x 256 (v0.3's convergence conditions
+    reported since Task 49b). Lagrange-AMR on
     the base 20 x 64 with v0.4's parameters (Ao2 at T = 0.02, Adiff at
     0.05 reported, eps_T = 1/5, a 1-cell buffer, stride 10, second-order
     remap), each tree's **maximum level its initial level + 2**, coarsening

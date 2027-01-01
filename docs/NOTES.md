@@ -2641,3 +2641,200 @@ three decks cut short in the MPI build's ranks test, the same on 1, 2 and
 `build-mpi/`. `benchmark.py --repeat 1 --threads 4`: 7 of 7 dumps
 identical to the forest reference, 3 of 3 to the multi-block one. That reference is written
 once (Task 48), so the shell is not in it.
+
+## Task 49b — Why order 2 loses to order 1 on the eighth sphere (2026-12-31)
+
+Steps 1-3 of the plan (`backlog.md`). No source changed: the switches below
+were throwaway builds, kept as patches with their decks, logs and measuring
+scripts in `build/sedov_eighth/diag/` (git-ignored); the uniform family's
+dumps, from the unmodified build and the plain decks, in
+`build/sedov_eighth/`, for Task 50. With the switches off the build gives
+the reference hash of 20 x 64 at order 2; the family's 40 x 128 at order 2
+gives its own.
+
+**80 x 256.** L1 = sum |rho - rho(r_c)| V_c, as in Task 48. "Gap": the
+radius where the density falls through 2.5 ahead of its peak, interpolated
+between the mean cells of layers of equal initial radius, within 8 degrees
+of an axis less within 8 degrees of the diagonal, over the exact shock
+radius (positive: the axes ahead). It is not Task 48's densest-cell measure.
+
+| | L1 o1 | L1 o2 | gap o1 | gap o2 | steps o1 / o2 |
+|---|---|---|---|---|---|
+| 20 x 64 | 0.1005 | 0.0888 | -0.0014 | +0.0118 | 363 / 359 |
+| 40 x 128 | 0.0750 | 0.0934 | +0.0080 | +0.0172 | 741 / 747 |
+| 80 x 256 | 0.0467 | 0.0588 | +0.0072 | +0.0113 | 1704 / 1811 |
+
+So the gap shrinks from 40 to 80 and order 2 converges there (rate 0.67,
+order 1 0.68), but its L1 stays 26% above order 1's: gate item 3 fails at 40
+and at 80. Densest cell at 80: 0.9970 (order 1), 1.0027 (order 2), inside
+the item's 0.05. Permutation error 6.0e-14 and 3.8e-13. Order 2's excess at
+80 is ahead of r = 1 (0.0283 of L1 in [1, 1.05), order 1 0.0167). Wall time
+3426 s at 1 thread and 8659 s at 2, with other runs on the machine.
+
+**When.** The gap against the shock radius R, 40 x 128 (nan: no crossing in
+a cone, the shock still inside too few layers):
+
+| R | 0.30 | 0.40 | 0.50 | 0.60 | 0.70 | 0.80 | 0.90 | 1.00 |
+|---|---|---|---|---|---|---|---|---|
+| order 1 | -0.055 | -0.029 | -0.008 | -0.000 | +0.005 | +0.006 | +0.008 | +0.008 |
+| order 2 | -0.046 | +0.001 | +0.029 | +0.023 | +0.022 | +0.028 | +0.019 | +0.017 |
+
+Both orders leave the inner region with the same dent, the diagonal ahead by
+~5% at R = 0.3. At order 1 it dies nearly monotonically; at order 2 it
+swings through zero and overshoots, the axes ahead. At 20 x 64 likewise,
+later: order 2 -0.058 at 0.3, zero near 0.7, +0.012 at 1.
+
+**Where.** Order 1 (chi_P = chi_V = 0) in the cells whose initial centroid
+is within r_1, order 2 outside:
+
+| r_1 | L1 20 | gap 20 | L1 40 | gap 40 |
+|---|---|---|---|---|
+| none (order 2) | 0.0888 | +0.0118 | 0.0934 | +0.0172 |
+| 0.06 (the cube) | 0.0888 | +0.0118 | - | - |
+| 0.12 | 0.0795 | +0.0082 | - | - |
+| 0.24 (cube and blend) | 0.0752 | +0.0074 | 0.0757 | +0.0170 |
+| 0.48 | 0.0977 | +0.0004 | **0.0530** | +0.0078 |
+| all (order 1) | 0.1005 | -0.0014 | 0.0750 | +0.0080 |
+
+(0.06 changes nothing at 20: the limiter already gives the spike's one cell
+chi = 0.) With the first half of the radius at order 1, order 2 outside is
+29% below order 1 at 40: the loss is made inside r ~0.5, not where the shock
+ends. Not a fix, a diagnosis: r_1 is a radius of this problem.
+
+**Not the propagation.** The same meshes started from the exact profile at R
+= 0.42 (outside the blend; the oracle scaled, averaged radially over each
+cell): at order 2 the gap at 40 x 128 is within 7e-4 from R = 0.6 to 1, and
+at 20 x 64 it is 9e-4 at R = 1 (up to 6.5e-3 on the way). With a dent put in
+(the axes 3.3% ahead, the cubic harmonic, 20 x 64) it falls to 0.9% at order
+1 and 0.8% at order 2. Only the roundness is read from these: the sampled
+start puts the shock 2-5% ahead, so their L1 says nothing, and that order 2
+beats order 1 from a round start was not shown.
+
+**Not the limiter.** `"limiter": "none"`: L1 0.1335 and 0.0981, gap +0.0052
+and +0.0111 at 20 and 40; above order 1's L1 at both.
+
+**Conclusion.** The point spike's first stage, a few cells across, leaves a
+dented blast at both orders; order 1's dissipation removes the dent, order 2
+keeps it and it overshoots. Which part of that stage makes the dent (the
+cube-shaped spike cell, the Cartesian cells, the blend) was not separated.
+
+**A defect found on the way: SP-V at a symmetry wall.** `velocity_limiters`
+takes its controls from the real cells of C(P(c)) only (`decisions.md`,
+"Limiter: SP-V", "no ghost cells": our choice). A mirrored pressure is the
+same number, a mirrored velocity is not, so a wall cell is limited more than
+the same cell of the full domain. Sedov on the octant [0, 0.6]^3 (8^3)
+against the full cube [-0.6, 0.6]^3 (16^3, 8 E) to t = 0.1, the largest
+relative density difference: order 1 4.4e-12, order 2 **2.4e-2**, order 2
+with the mirror images among the controls (each c' of C(P(c)) across each
+set of walls holding a node shared by c and c', as the remap's stencil)
+1.4e-13. It does not cause the finding above: with the images the eighth
+sphere's L1 is 0.0928 and 0.1006 at 20 and 40, gap +0.0125 and +0.0180. On
+the 2D problems, order 2 (the switch knows only walls at coordinate 0, so
+not the channels of Sod and Saltzman):
+
+| | SP-V | with the images |
+|---|---|---|
+| Noh 50 / 100 | 3.098e-2 / 1.562e-2 | 2.129e-2 / 1.077e-2 |
+| Sedov 30 / 60 | 1.101e-1 / 5.027e-2 | 7.526e-2 / **5.934e-2** |
+| Kidder 10 / 20 | 2.836e-3 / 8.276e-4 | the same |
+| Guderley 50, at 0.6 / 0.9 | 8.511e-2 / 1.209e-1 | the same; spread at 0.9 3.15 to 0.00 |
+
+Not adopted here: it changes published numbers, Sedov 60 for the worse, and
+is not this task's cure. Its own task,
+before Task 50 (Luca, 2026-12-31: Task 49d).
+
+## Task 49d — SP-V's mirror images at symmetry walls (2027-01-01)
+
+The rule is in `decisions.md`, "Limiter: SP-V", *Mirror images*. The wall
+code of the remap's stencils moved to `src/bc/walls.{hpp,cpp}`, shared by
+both; the limiter takes Symmetry walls only, found once per `StepTopology`
+(start and regrid). Every run below from one frozen binary; its dumps, logs
+and scripts are in `build/reval49d/` (git-ignored).
+
+**What must not change does not** (old and new binary, short runs): order 1,
+unlimited order 2, and order 2 with no Symmetry wall are bit-identical. At
+order 2 with walls but 1D or radial flow along them (Sod, Kidder) the change
+is round-off, 1e-13 at most. The octant equals the full cube to 1.4e-13 in
+density; order-2 dumps are the same on 1, 2 and 4 ranks.
+
+**Re-validation.** `convergence.py`: passes at both orders, every order-1
+number unchanged. `amr_gate.py`, both modes: one failure, Sedov-AMR's L1
+2.974e-2, 1.541x the old uniform 120 (bound 1.2x). Kidder on 4 layers
+passes; the eighth shell at 10 and 20 as in Task 49 (still failing on its
+entropy, Task 49c). Order 2, L1:
+
+| | before | with the images |
+|---|---|---|
+| Noh 50 / 100 / 200 | 3.098e-2, 1.562e-2, 7.914e-3 | 2.129e-2, 1.077e-2, 5.500e-3 |
+| Saltzman 50 / 100 / 200 | 7.041e-2, 3.104e-2, 1.557e-2 | 6.940e-2, 3.106e-2, 1.559e-2 |
+| Sedov 30 / 60 / 120 | 1.101e-1, 5.027e-2, 1.930e-2 | 7.526e-2, **5.934e-2, 3.050e-2** |
+| Sedov-AMR, Ao2 | 1.907e-2 | **2.974e-2** |
+| Woodward-Colella 125 / Ao2 | 7.848e-2, 8.598e-3 | 8.658e-2, 9.176e-3 (new reference) |
+| Woodward-Colella Euler-AMR, Ao2 | 9.711e-2 | 9.307e-2 |
+| Eighth sphere 20 x 64 | 0.0888 | 0.0928 |
+| Sod, LeBlanc, Kidder, Guderley | | the same digits |
+| Guderley 50 / 100 at 0.9, ring spread | 2.3-3.2 | 1.1e-11, 6.1e-8 |
+
+**Why Sedov 60 and 120 get worse.** A throwaway build chose the cells and
+the times that get images. Sedov 30:
+
+| images | L1 |
+|---|---|
+| none | 1.1006e-1 |
+| everywhere | 7.5263e-2 |
+| the origin cell only | 7.5263e-2 |
+| everywhere but the origin cell | 1.1006e-1 |
+| everywhere, t < 0.01 / t < 0.05 / t > 0.05 | 1.0966e-1 / 7.8856e-2 / 7.3911e-2 |
+| none, on the full plane [-1.2, 1.2]^2 | 7.5263e-2 |
+
+So it is one cell, and the old quarter-plane number was not the full
+plane's. At 120 the extra error is a shift of the shock outward by
+0.06-0.22% at every angle. From a resolved start (the exact profile at R =
+0.32, core density floored at 0.01; Sedov 30) images or none differ by 0.02%
+in L1; the L1 itself is not meaningful, the sampled start having 20% too
+much energy.
+
+Is the one-cell source the cause of the overshoot? No. Size 30's source (a
+0.04 square) on finer meshes, to t = 0.1, order 2, R_eff / sqrt(t) (the
+blast radius from the second moment of mass, 1 for the exact point blast):
+
+| cells across the source | no images | images |
+|---|---|---|
+| 1 | 0.9826 | 1.0008 |
+| 2 | 1.0018 | 1.0066 |
+| 4 | 1.0025 | 1.0031 |
+| 8 | 1.0005 | 1.0006 |
+
+Both tend to ~1.0005, so the overshoot is order 2's own error on a coarse
+blast. With one cell across, as the decks start, no images means 1.8% too
+slow early on, and that hid part of the later overshoot: at t = 1 R_eff is
+1.0018, 1.0033, 1.0028 at 30, 60, 120 without them, 1.0083, 1.0058, 1.0037
+with them. Why order 2 overshoots there was not traced.
+
+**Decided by Luca (2027-01-01):** the images stay, and `amr_gate.py`'s
+comparator is re-measured with the same limiter, 1.930e-2 to 3.050e-2. The
+gate then passes on these dumps, Sedov-AMR at 0.975x.
+
+**Sedov on the cube** (order 2, not gated, re-run after that decision): L1
+1.259e-1 to 1.495e-1 at 20^3 and 9.327e-2 to 1.013e-1 at 40^3. Order 1 has
+1.383e-1 and 1.016e-1, so order 2 no longer beats it at 20 and is level at
+40. 80^3 and the Euler run were not re-run. For Task 50: the eighth sphere
+was already above order 1 at 40 and 80 before the images, which add 4% and
+8% at 20 and 40.
+
+**Reference hashes** (`benchmark.py`, one thread, nothing written): order 1
+and Taylor-Green (unlimited) identical for every producer. The 11 order-2
+SP-V decks, all with symmetry walls, differ (16 dumps):
+
+| producer | differ | largest relative density difference |
+|---|---|---|
+| structured | sod_200, kidder_20, guderley_50 (t = 0.1 to 0.6, 6 dumps) | round-off (Sod 6.6e-13, Kidder 4.1e-13, Guderley 3.5e-14 at 0.4) |
+| structured | noh_200, sedov_60 | real |
+| forest | sod_200, kidder_20 | round-off |
+| forest | noh_200, sedov_60 | real |
+| blocks | sedov_eighth_20, sedov_eighth_40 | real |
+
+(Sizes from the kept convergence dumps, old against new.) Rewritten by
+Luca's decision (2027-01-01): the hashes and step counts of these 11 decks
+only, each file's `rehashed` entry names them; the timings stay the original
+builds', `benchmark.py`'s speed baseline.

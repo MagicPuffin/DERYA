@@ -38,26 +38,29 @@ Re-run in Task 39b: every number unchanged, though the entropy limiter
 (`decisions.md`, "Second-order extension") acts on Saltzman 100 and 200 at
 order 2 (L1 2e-5 lower, relative; density by up to 1.2e-3 at 200, too
 little to show in the figures, which were not redrawn; `NOTES.md`, "Task
-39b").
+39b"). Order 2 re-run in Task 49d (2027-01-01) with SP-V's mirror images
+at symmetry walls (`decisions.md`, "Limiter: SP-V"), figures redrawn: Noh
+31% better (was 3.098e-02, 1.562e-02, 7.914e-03), Saltzman within 1.5%
+(was 7.041e-02, 3.104e-02, 1.557e-02), Sod the same.
 
 | Problem | Cells | Order 1 L1 | rate | Order 2 L1 | rate |
 |---|---|---|---|---|---|
 | Sod | 50 | 2.809e-02 | | 1.241e-02 | |
 | Sod | 100 | 1.909e-02 | 0.56 | 6.850e-03 | 0.86 |
 | Sod | 200 | 1.236e-02 | 0.63 | 3.528e-03 | 0.96 |
-| Noh | 50 | 3.899e-02 | | 3.098e-02 | |
-| Noh | 100 | 1.941e-02 | 1.01 | 1.562e-02 | 0.99 |
-| Noh | 200 | 9.624e-03 | 1.01 | 7.914e-03 | 0.98 |
-| Saltzman | 50 | 9.090e-02 | | 7.041e-02 | |
-| Saltzman | 100 | 4.535e-02 | 1.00 | 3.104e-02 | 1.18 |
-| Saltzman | 200 | 2.190e-02 | 1.05 | 1.557e-02 | 1.00 |
+| Noh | 50 | 3.899e-02 | | 2.129e-02 | |
+| Noh | 100 | 1.941e-02 | 1.01 | 1.077e-02 | 0.98 |
+| Noh | 200 | 9.624e-03 | 1.01 | 5.500e-03 | 0.97 |
+| Saltzman | 50 | 9.090e-02 | | 6.940e-02 | |
+| Saltzman | 100 | 4.535e-02 | 1.00 | 3.106e-02 | 1.16 |
+| Saltzman | 200 | 2.190e-02 | 1.05 | 1.559e-02 | 0.99 |
 
 ![L1 density error against resolution](figures/convergence_v0.2.png)
 
 Reading the rates: with shocks, every scheme converges at order <= 1 in L1,
 and a contact at order m/(m+1) for a formal order m (~1/2 and ~2/3). So
 second order shows as a smaller error constant: 3.5x smaller on Sod at 200
-cells, where the contact and rarefaction dominate, but only 1.2-1.4x on Noh
+cells, where the contact and rarefaction dominate, but only 1.3-1.8x on Noh
 and Saltzman, whose error is the shock's width and the wall-heating or
 start-up error. Order ~2 itself is shown on the smooth Taylor-Green vortex
 (above). Order 2 at 200 cells, optimized, alone: Sod 14 s, Noh 21 s;
@@ -135,7 +138,9 @@ relative; density by up to 3e-3 at t = 0.9, too little to show in the
 figures, which were not redrawn; `NOTES.md`, "Task 39b"). Sedov's rows
 re-printed in Task 46b (2026-12-30) against its corrected oracle, 0-5.5%
 higher than before (section "Sedov", below); its dumps byte-identical to
-Task 41's.
+Task 41's. Order 2 re-run in Task 49d (2027-01-01) with SP-V's mirror
+images at symmetry walls, figure redrawn: only Sedov moves (section
+"Sedov"); LeBlanc, Kidder and Guderley keep every digit.
 
 | Problem | n | Order 1 L1 | rate | Order 2 L1 | rate |
 |---|---|---|---|---|---|
@@ -145,9 +150,9 @@ Task 41's.
 | LeBlanc, refined layer | 225 | 7.234e-02 |  | 1.270e-02 |  |
 | LeBlanc, refined layer | 450 | 4.437e-02 | 0.71 | 5.728e-03 | 1.15 |
 | LeBlanc, refined layer | 900 | 2.659e-02 | 0.74 | 2.115e-03 | 1.44 |
-| Sedov | 30 | 1.664e-01 |  | 1.101e-01 |  |
-| Sedov | 60 | 1.161e-01 | 0.52 | 5.027e-02 | 1.13 |
-| Sedov | 120 | 5.437e-02 | 1.09 | 1.930e-02 | 1.38 |
+| Sedov | 30 | 1.664e-01 |  | 7.526e-02 |  |
+| Sedov | 60 | 1.161e-01 | 0.52 | 5.934e-02 | 0.34 |
+| Sedov | 120 | 5.437e-02 | 1.09 | 3.050e-02 | 0.96 |
 | Kidder | 10 | 6.780e-03 |  | 2.836e-03 |  |
 | Kidder | 20 | 3.842e-03 | 0.82 | 8.276e-04 | 1.78 |
 | Kidder | 40 | 2.090e-03 | 0.88 | 2.315e-04 | 1.84 |
@@ -167,14 +172,15 @@ runs:
    2026-12-20).
 2. The error falls with resolution at both orders in every family, at
    both of Guderley's times. Rates on the gated shocked problems: order 1
-   0.52-1.09, order 2 0.78-1.44, above 1 where the start-up error is gone
-   (LeBlanc's layer, Sedov) and the error is the waves' widths; Kidder,
+   0.52-1.09, order 2 0.34-1.44, above 1 where the start-up error is gone
+   (LeBlanc's layer) and the error is the waves' widths; Sedov 0.34 and
+   0.96, its blast's start still in it; Kidder,
    smooth, 0.88 and 1.84 (finest pair).
 3. Order 2 below order 1 at every resolution, by 1.05-12.6x: least on
    Guderley at t = 0.6 (1.05-1.13x; 1.5-1.7x at 0.9), most on LeBlanc's
-   layer (5.7-12.6x); Sedov 1.5-2.8x, Kidder 2.4-9.0x.
+   layer (5.7-12.6x); Sedov 1.8-2.2x, Kidder 2.4-9.0x.
 4. At the finest resolution, both orders: LeBlanc's layered shock at 8.006
-   and 7.988 (within 0.1 of 7.975); Sedov's at 0.992 and 0.999 (within
+   and 7.988 (within 0.1 of 7.975); Sedov's at 0.992 and 1.000 (within
    0.05 of 1); Kidder's radii within 0.6% and 0.02%, order 2's entropy
    0.0050 (<= 1e-2), its rate 1.84 above 0.88; Guderley's shock at t =
    0.6 at 0.2623 and 0.2584 at 100 (within 0.02 of 0.2607; 0.2617 and
@@ -345,14 +351,35 @@ length at the centroid radius; shock = the densest cell's radius; spread =
 the largest max - min of density in a radial bin one cell wide, over the
 bins behind the shock.
 
-Both orders (`convergence.py --problems sedov`; order 2 with SP-V and
-the near-rest rule of Task 22b, below):
+Both orders (`convergence.py --problems sedov`; order 2 with SP-V, the
+near-rest rule of Task 22b, below, and since Task 49d the mirror images at
+the walls):
 
 | n | Order 1 L1 | rate | shock | peak rho | spread | steps | Order 2 L1 | rate | shock | peak rho | spread | steps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 30 | 1.664e-01 | | 0.968 | 5.01 | 2.11 | 508 | 1.101e-01 | | 0.981 | 5.65 | 1.51 | 512 |
-| 60 | 1.161e-01 | 0.52 | 0.981 | 5.45 | 1.91 | 1601 | 5.027e-02 | 1.13 | 0.991 | 6.01 | 1.34 | 1616 |
-| 120 | 5.437e-02 | 1.09 | 0.992 | 5.70 | 0.91 | 5185 | 1.930e-02 | 1.38 | 0.999 | 6.18 | 0.73 | 5233 |
+| 30 | 1.664e-01 | | 0.968 | 5.01 | 2.11 | 508 | 7.526e-02 | | 0.989 | 5.63 | 1.46 | 489 |
+| 60 | 1.161e-01 | 0.52 | 0.981 | 5.45 | 1.91 | 1601 | 5.934e-02 | 0.34 | 0.995 | 6.00 | 1.30 | 1531 |
+| 120 | 5.437e-02 | 1.09 | 0.992 | 5.70 | 0.91 | 5185 | 3.050e-02 | 0.96 | 1.000 | 6.18 | 1.08 | 4946 |
+
+**Order 2 before Task 49d** (2027-01-01), without the mirror images: L1
+1.101e-01, 5.027e-02, 1.930e-02 (rates 1.13, 1.38), steps 512, 1616, 5233.
+So 30 is 32% better and **60 and 120 are 18% and 58% worse**. At 30 the
+old limiter on the full plane [-1.2, 1.2]^2 gives the new quarter-plane L1
+(7.5263e-02 both), not the old one. At 120 the extra error is the shock's
+position: 0.06-0.22% further out at every angle, not at the walls. All of
+it (at 30) comes from the corner cell at the origin, which the missing
+images held at first order. The blast radius from the second moment of
+mass, R_eff = (sum m r^2 - initial, over the exact one)^(1/4), at t = 1:
+
+| n | order 1 | order 2, before | order 2, with the images |
+|---|---|---|---|
+| 30 | 1.0017 | 1.0018 | 1.0083 |
+| 60 | 1.0020 | 1.0033 | 1.0058 |
+| 120 | 1.0017 | 1.0028 | 1.0037 |
+
+With the images the overshoot falls with n; before, a slow start hid part
+of it (`NOTES.md`, "Task 49d"). Numbers below this table, and in the other
+sections' comparisons of limiters, are from before Task 49d.
 
 (Re-printed in Task 46b, 2026-12-30. Until then the L1 were against the
 first `sedov.json`, asked every 0.001: ExactPack evaluates on its own
@@ -374,8 +401,8 @@ these dumps, while ExactPack called at the centroids gives 1.153e-01 at
 (0.2460225960 per unit length: the spike plus the background's 3.6e-6),
 v_z below 4e-16, mirror symmetry about the diagonal to 1.5e-12, the gas
 ahead untouched. The shock is within 0.05 of 1 at every resolution and
-both orders, and order 2 is below order 1 everywhere (1.5x, 2.3x,
-2.8x): the v0.3 Sedov gate is met. The spread mixes in the
+both orders, and order 2 is below order 1 everywhere (2.2x, 2.0x,
+1.8x; 1.5x, 2.3x, 2.8x before Task 49d): the v0.3 Sedov gate is met. The spread mixes in the
 steep radial gradient across a bin next to the shock, so it is large
 near the shock by construction; it falls with resolution. The steps grow
 ~3.2x per doubling, not 2x: dt is set by the hot cells at the origin.
@@ -602,8 +629,8 @@ Both orders (order 2 with SP-V); n is the cell count on [0, 2] (the mesh
 
 | n | Order 1 L1 at 0.6 | rate | L1 at 0.9 | rate | shock | trajectory | steps | Order 2 L1 at 0.6 | rate | L1 at 0.9 | rate | shock | trajectory | steps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 50 | 9.633e-02 | | 1.828e-01 | | 0.2617 | 0.0064 | 3519 | 8.511e-02 | | 1.209e-01 | | 0.2556 | 0.0075 | 3930 |
-| 100 | 5.208e-02 | 0.89 | 1.041e-01 | 0.81 | 0.2623 | 0.0035 | 14061 | 4.968e-02 | 0.78 | 6.155e-02 | 0.97 | 0.2584 | 0.0032 | 15044 |
+| 50 | 9.633e-02 | | 1.828e-01 | | 0.2617 | 0.0064 | 3519 | 8.511e-02 | | 1.209e-01 | | 0.2556 | 0.0075 | 3872 |
+| 100 | 5.208e-02 | 0.89 | 1.041e-01 | 0.81 | 0.2623 | 0.0035 | 14061 | 4.968e-02 | 0.78 | 6.155e-02 | 0.97 | 0.2584 | 0.0032 | 14831 |
 | 200 | 2.792e-02 | 0.90 | not run | | 0.2617 | 0.0015 | 767 (to 0.6) | 2.573e-02 | 0.95 | not run | | 0.2600 | 0.0018 | 1155 (to 0.6) |
 
 (The trajectory column is over t = 0.1-0.6; `convergence.py` and
@@ -623,7 +650,9 @@ and 0.2584) and at 200 too (0.2617, 0.2600). Order 2 is below order 1 at every r
 where measured (1.13x, 1.05x, 1.09x at 0.6; 1.51x, 1.69x at 0.9). The
 rates are below 1, as for every shocked problem. The rings are uniform to
 1e-11 at t = 0.6 at every mesh and order; at 0.9 order 1 to 3e-11, order 2
-not (2.3-3.2, the axis cells, below).
+not until Task 49d (2.3-3.2, the axis cells, below): with SP-V's mirror
+images at the walls they are to 1.1e-11 at 50 and 6.1e-8 at 100 (`NOTES.md`, "Task 49d"; steps 3872 and
+14831, were 3930 and 15044).
 
 **MM next to SP-V** (the Task 23c decision: MM stays opt-in until
 Guderley reports it, removed if it is not better there). Order 2 with
@@ -652,7 +681,8 @@ start next to the shock at r = 1 keep a density deficit for the whole run
 entropy error, as Noh's wall heating; it shrinks in mass with the mesh.
 Away from them the density behind the shock at t = 0.6 is within 1% of
 exact at 50 (r in [0.45, 1], both orders). *The axis after the
-reflection, order 2 only:* the axis prisms vary smoothly from the walls
+reflection, order 2 only, until Task 49d* (the missing mirror images; gone
+with them)*:* the axis prisms vary smoothly from the walls
 to the diagonal (ring 0 at 50: 41.2 on the walls to 38.0 at 45 degrees,
 8%; ring 1 0.8%, the rest below 0.1%), mirror symmetric to 2e-12; it is
 the backlog's "degenerate axis cells" risk, and ring 0 is 4e-5 of the
@@ -790,7 +820,15 @@ in Task 46b (2026-12-30) against its corrected oracle (section "Sedov"):
 before, against the first, the uniform 120 1.896e-2, Ao2 1.845e-2
 (0.973x) and Adiff 1.896e-2 (1.000x). The re-run's dumps are
 byte-identical to Task 42's, so every other number stands; the Sedov L1
-of the re-runs listed below are against the first oracle.
+of the re-runs listed below are against the first oracle. **Re-run in Task
+49d** (2027-01-01) with SP-V's mirror images at symmetry walls, the values
+in the table: Sod's digits hold; Woodward-Colella's uniform 125 was
+7.848e-2, Ao2 8.598e-3 (0.110x), Adiff 5.370e-3 (its reference, the
+uniform 500, is re-run with the images too); Sedov's uniform 120 was
+1.930e-2, Ao2 1.907e-2 (0.988x), Adiff 1.930e-2. Against the old uniform
+120 Ao2 would be 1.541x, over the bound: the comparator was re-measured
+with the same limiter by Luca's decision (2027-01-01). The notes below the
+table are from before Task 49d unless they say so.
 
 | Problem | Run | L1 density | against | cells after a regrid, at most | steps | regrids |
 |---|---|---|---|---|---|---|
@@ -798,12 +836,12 @@ of the re-runs listed below are against the first oracle.
 | | **Ao2** | 3.651e-3 | **1.035x** (≤ 1.2) | **736** (≤ 1600) | 427 | 41 |
 | | Ao2, no striding | 3.823e-3 | 1.083x | 750 | 427 | 389 |
 | | Adiff, T = 0.05 | 3.502e-3 | 0.993x | 834 | 427 | 39 |
-| Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1 | 7.848e-2 | | 125 | 1829 | |
-| | **Ao2** | 8.598e-3 | **0.110x** (≤ 0.5) | **1462** (≤ 4000) | 7319 | 730 |
-| | Adiff, T = 0.05 | 5.370e-3 | 0.068x | 1742 | 7322 | 586 |
-| Sedov (base 30 x 30 x 1) | v0.3 uniform 120 | 1.930e-2 | | 14400 | 5233 | |
-| | **Ao2** | 1.907e-2 | **0.988x** (≤ 1.2) | 24721 | 5233 | 482 |
-| | Adiff, T = 0.05 | 1.930e-2 | 1.000x | 34969 | 5233 | 445 |
+| Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1 | 8.658e-2 | | 125 | 1823 | |
+| | **Ao2** | 9.176e-3 | **0.106x** (≤ 0.5) | **1462** (≤ 4000) | 7321 | 730 |
+| | Adiff, T = 0.05 | 4.792e-3 | 0.055x | 1707 | 7324 | 594 |
+| Sedov (base 30 x 30 x 1) | v0.3 uniform 120 | 3.050e-2 | | 14400 | 4946 | |
+| | **Ao2** | 2.974e-2 | **0.975x** (≤ 1.2) | 24777 | 4946 | 465 |
+| | Adiff, T = 0.05 | 3.050e-2 | 1.000x | 35067 | 4946 | 445 |
 
 - *Conservation* (item 1): across every regrid of every run, mass,
   momentum and total energy change by at most 9.2e-15 relative, the mesh
@@ -900,7 +938,11 @@ acceptance" below). Run at one thread per job, 3-4 jobs at once, on a
 loaded machine: the times are not measurements. Sedov's rows re-printed
 in Task 46b (2026-12-30) against its corrected oracle: before, against
 the first, 1.896e-2 and Euler-AMR 1.087e-1 (5.73x); the Sedov L1 of the
-re-runs listed below are against the first oracle.
+re-runs listed below are against the first oracle. **Re-run in Task 49d**
+(2027-01-01) with SP-V's mirror images, the values in the table: Sod's
+digits hold; Woodward-Colella's uniform 125 was 2.440e-1, Ao2 9.711e-2
+(0.398x), Adiff 9.010e-2; Sedov Euler-AMR 1.100e-1. The notes below the
+table are from before it.
 
 | Problem | Run | L1 density | against | cells after a regrid, at most | steps | regrids |
 |---|---|---|---|---|---|---|
@@ -909,11 +951,11 @@ re-runs listed below are against the first oracle.
 | | **Euler-AMR, Ao2** | 4.038e-3 | **1.091x** uniform Euler (≤ 1.2) | **925** (≤ 1600) | 211 | 21 |
 | | Euler-AMR, Ao2, no striding | 3.853e-3 | 1.041x | 876 | 214 | 142 |
 | | Euler-AMR, Adiff, T = 0.05 | 3.632e-3 | 0.981x | 1093 | 210 | 20 |
-| Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1, Euler | 2.440e-1 | | 125 | 576 | |
-| | **Euler-AMR, Ao2** | 9.711e-2 | **0.398x** (< 1) | 1658 | 2280 | 219 |
-| | Euler-AMR, Adiff, T = 0.05 | 9.010e-2 | 0.369x | 2421 | 2284 | 223 |
-| Sedov (base 30 x 30 x 1), reported | v0.3 uniform 120, Lagrange | 1.930e-2 | | 14400 | 5233 | |
-| | Euler-AMR, Ao2 | 1.100e-1 | 5.70x | 32820 | 4913 | 451 |
+| Woodward-Colella (base 125 x 1 x 1) | uniform 125 x 1 x 1, Euler | 2.457e-1 | | 125 | 575 | |
+| | **Euler-AMR, Ao2** | 9.307e-2 | **0.379x** (< 1) | 1630 | 2280 | 224 |
+| | Euler-AMR, Adiff, T = 0.05 | 9.016e-2 | 0.367x | 2393 | 2284 | 223 |
+| Sedov (base 30 x 30 x 1), reported | v0.3 uniform 120, Lagrange | 3.050e-2 | | 14400 | 4946 | |
+| | Euler-AMR, Ao2 | 1.101e-1 | 3.61x | 32792 | 4768 | 442 |
 
 - *Conservation* (item 1): across every regrid of every Euler-AMR run, mass,
   momentum and total energy change by at most 8.3e-15 relative, the mesh
@@ -1240,10 +1282,21 @@ costs in `NOTES.md`, "Task 46".
 |---|---|---|---|---|---|---|
 | 20, 1 | 1.383e-01 | 0.989 | 4.13 | 1.86 | 2.3e-14 | 332 |
 | 40, 1 | 1.016e-01 (0.44) | 0.991 | 4.85 | 2.46 | 4.7e-14 | 712 |
-| 20, 2 | 1.259e-01 | 0.993 | 4.95 | 1.53 | 2.1e-14 | 340 |
-| 40, 2 | 9.327e-02 (0.43) | 0.998 | 5.61 | 2.14 | 4.6e-14 | 749 |
-| 80, 2 | 5.579e-02 (0.74) | 1.000 | 5.97 | 1.13 | 1.2e-13 | 1802 |
-| 40, 2, Euler | 2.165e-01 | 0.996 | 3.13 | 0.92 | 2.5e-13 | 1934 |
+| 20, 2 | **1.495e-01** | 0.995 | 4.94 | 1.50 | 1.8e-14 | 336 |
+| 40, 2 | 1.013e-01 (0.56) | 0.999 | 5.61 | 2.14 | 4.6e-14 | 727 |
+| 20, 2, before Task 49d | 1.259e-01 | 0.993 | 4.95 | 1.53 | 2.1e-14 | 340 |
+| 40, 2, before Task 49d | 9.327e-02 (0.43) | 0.998 | 5.61 | 2.14 | 4.6e-14 | 749 |
+| 80, 2, before Task 49d | 5.579e-02 (0.74) | 1.000 | 5.97 | 1.13 | 1.2e-13 | 1802 |
+| 40, 2, Euler, before Task 49d | 2.165e-01 | 0.996 | 3.13 | 0.92 | 2.5e-13 | 1934 |
+
+**Since Task 49d** (2027-01-01, SP-V's mirror images at the walls) order
+2's L1 is 19% and 9% higher at 20 and 40: **above order 1's at 20** (1.495e-1
+against 1.383e-1) and level with it at 40 (1.013e-1 against 1.016e-1).
+80^3 (~6 h) and Euler (~2 h) were not re-run, so their rows, the text, the
+tables and the figure below are from before it. The node crossing and the
+non-convex cells stay (7 cells with a non-positive corner volume at 40, was
+10). The same start-up effect as the 2D Sedov's is likely, not checked here
+(`NOTES.md`, "Task 49d").
 
 Every run reaches t = 1 with no step redone at first order and no
 entropy-limited cell-stage. The shock is within 0.011 of 1 in every run,

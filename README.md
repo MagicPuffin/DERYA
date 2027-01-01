@@ -42,9 +42,10 @@ threads with `-DHYDRO_OPENMP=OFF`. `make_report.py --expensive` then took
 1 h 16 min (was ~2.5 h). **v0.4's gate is met** (Task 41; AMR on the
 p4est forest, Lagrange and indirect Euler, MPI): Sod-AMR's L1 1.035x the
 uniform 200 x 4 x 4's with at most 736 of its 3200 cells (Euler-AMR
-1.091x the uniform Euler run's, 925 cells), Woodward-Colella-AMR 0.110x
-the uniform 125's (Euler-AMR 0.398x), Sedov-AMR 0.988x v0.3's uniform
-120 (Task 46b's corrected oracle; 0.973x before); mass, momentum and
+1.091x the uniform Euler run's, 925 cells), Woodward-Colella-AMR 0.106x
+the uniform 125's (Euler-AMR 0.379x), Sedov-AMR 0.975x v0.3's uniform
+120 (values of Task 49d, which put mirror images at symmetry walls into
+the velocity limiter); mass, momentum and
 energy conserved across every regrid to ~1e-14; v0.3's tables unchanged
 with its decks on the forest; every dump
 bit-identical at 1, 2 and 4 threads, without OpenMP and on 1, 2 and 4 MPI
@@ -131,7 +132,7 @@ of 0.01; every other condition of the item holds.
   [docs/vv_catalog.md](docs/vv_catalog.md))
 - Cylindrical Sedov (`decks/convergence/sedov_*.json`, v0.3, a point
   blast set with `initial.energy_spike`): runs at both orders with the
-  shock within 0.01 of the exact r = 1 at 120x120, second order 1.5-2.8x
+  shock within 0.01 of the exact r = 1 at 120x120, second order 1.8-2.2x
   more accurate than first (see [docs/vv_catalog.md](docs/vv_catalog.md))
 - Kidder's isentropic shell compression (`decks/convergence/kidder_*.json`,
   v0.3, `initial.kidder` on a polar quarter shell, Kidder's pressure law on

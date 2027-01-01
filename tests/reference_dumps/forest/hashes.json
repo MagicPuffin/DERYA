@@ -2,6 +2,16 @@
   "build": "cecc5d2-dirty",
   "machine": "Intel(R) Core(TM) i7-7500U CPU @ 2.70GHz",
   "repeat": 3,
+  "rehashed": {
+    "task": "49d",
+    "decks": [
+      "sod_200_o2",
+      "noh_200_o2",
+      "sedov_60_o2",
+      "kidder_20_o2"
+    ],
+    "what": "dumps and steps only; timings are the original build's"
+  },
   "decks": {
     "sod_200_o1": {
       "dumps": {
@@ -14,7 +24,7 @@
     },
     "sod_200_o2": {
       "dumps": {
-        "final": "bf781bb1433ddfdcd9cea2167b14a945261a3da0892ff16597040c0f6294d648"
+        "final": "c83eebcee8e793cc8f07e443bb43d33050c6b1aa68720ddb77a9c7e618a343fb"
       },
       "steps": 427,
       "cpu_s": 7.743,
@@ -32,7 +42,7 @@
     },
     "noh_200_o2": {
       "dumps": {
-        "final": "fc884966b370abffc16641b25f6344de2684b5ae2aab21038b88d003b5cf0531"
+        "final": "7999821160d00e8f89e29e7bbd083831158b02407bdcdb1faa322ed956f2ed17"
       },
       "steps": 1836,
       "cpu_s": 12.153,
@@ -41,16 +51,16 @@
     },
     "sedov_60_o2": {
       "dumps": {
-        "final": "8c021728b10f1e1b35965f054441a8a18244a230c287886ad65ccc7550555b72"
+        "final": "04d24e090bad147db2353a804456f9fa26f459cddd222c5d6156f296ed1a9369"
       },
-      "steps": 1616,
+      "steps": 1531,
       "cpu_s": 176.012,
       "wall_s": 176.202,
       "peak_rss_mb": 21.9
     },
     "kidder_20_o2": {
       "dumps": {
-        "final": "83396c16beee92a20bfd25506fd8a367dc39ae961201cbbc0ebd5f8fe2c4fa16"
+        "final": "6b75695845189b66257566214b3fd746e40284f2dac5f40cee53a2c05c8b5072"
       },
       "steps": 456,
       "cpu_s": 16.035,

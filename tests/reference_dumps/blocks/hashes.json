@@ -2,6 +2,14 @@
   "build": "6f4a243-dirty",
   "machine": "Intel(R) Core(TM) i7-7500U CPU @ 2.70GHz",
   "repeat": 3,
+  "rehashed": {
+    "task": "49d",
+    "decks": [
+      "sedov_eighth_20_o2",
+      "sedov_eighth_40_o2"
+    ],
+    "what": "dumps and steps only; timings are the original build's"
+  },
   "decks": {
     "sedov_eighth_20_o1": {
       "dumps": {
@@ -14,18 +22,18 @@
     },
     "sedov_eighth_20_o2": {
       "dumps": {
-        "final": "e64e6bd829613c4e0b0d4c3ea42d94b2d9bff54465ba58fe67c2ad38ef05b6da"
+        "final": "5039546041978376788ff67d5cc4441335fc6b9e141bab81355786e652875710"
       },
-      "steps": 359,
+      "steps": 358,
       "cpu_s": 22.683,
       "wall_s": 22.689,
       "peak_rss_mb": 20.0
     },
     "sedov_eighth_40_o2": {
       "dumps": {
-        "final": "555b74e426a7557130d8562290c335a526f6df1abb062a46fd0f1aff9567558b"
+        "final": "ca7681e616a12d41c16c9e3fe8baa373aa132030efe9fedb818e7b6d808ca7d4"
       },
-      "steps": 747,
+      "steps": 724,
       "cpu_s": 397.063,
       "wall_s": 397.411,
       "peak_rss_mb": 50.5

@@ -34,9 +34,11 @@ struct Scheme {
 using EnergySource = std::function<double(const Vec3& x)>;
 
 // The StepTopology (hydro.hpp) of a run with this scheme on this mesh: the
-// node corners, and the SP-V limiters' stencils at order 2 with SP-V. The
-// functions below take it as built here.
-StepTopology step_topology(const mesh::Mesh& m, const Scheme& scheme);
+// node corners, and at order 2 with SP-V the limiters' stencils and the
+// Symmetry walls of bcs. Collective. The functions below take it as built
+// here.
+StepTopology step_topology(const mesh::Mesh& m, const Scheme& scheme,
+                           const bc::BoundarySet& bcs);
 
 // What a step changes in a HydroState: the node positions and the cells'
 // velocities and total energies (not the masses, nor the connectivity).

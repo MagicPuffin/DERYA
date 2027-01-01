@@ -75,7 +75,11 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
 // half-cell jump P_c - P*, not the flow, and at Kidder's inner face lies on
 // the wrong side of V_c; the previous step's V_p followed the flow (Task
 // 23d, decisions.md, "Limiter: SP-V"). The near-rest test still uses the
-// cells only.
+// cells only. At Symmetry walls of bcs the controls also include the mirror
+// images R V_c' of the c' in C(P(c)), c included, across each set of walls
+// on which c and c' share a node (bc::image_sets): a symmetric part of a
+// domain is then limited as the whole (Task 49d). The pressure's images are
+// the cells' own values, so pressure_limiters needs none. None at a Piston.
 std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<double>& vel_x,
                                       const std::vector<double>& vel_y,
@@ -85,7 +89,8 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Vec3>& node_velocity,
                                       const bc::BoundarySet& bcs,
                                       const std::vector<Vec3>& previous_velocity = {});
-// The same over a given node_neighborhoods(m).
+// The same over a given node_neighborhoods(m) and find_walls(m, bcs,
+// Symmetry).
 std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<double>& vel_x,
                                       const std::vector<double>& vel_y,
@@ -95,6 +100,7 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Vec3>& node_velocity,
                                       const bc::BoundarySet& bcs,
                                       const std::vector<Vec3>& previous_velocity,
-                                      const NodeNeighborhoods& neighborhoods);
+                                      const NodeNeighborhoods& neighborhoods,
+                                      const bc::Walls& walls);
 
 }  // namespace hydro::lagrangian

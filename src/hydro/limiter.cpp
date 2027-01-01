@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 
 #include "gradients.hpp"
 
@@ -158,7 +159,9 @@ std::vector<double> limit_pressure(const mesh::Mesh& m,
 
 // velocity_limiters, with the node velocities of c's pressure-boundary faces
 // among its controls when node_velocity (and bcs) are given, and the previous
-// step's there too when previous_velocity is not empty.
+// step's there too when previous_velocity is not empty; and the mirror images
+// of C(P(c)) across walls, if given. An image's speed is its cell's, so the
+// near-rest test needs none.
 std::vector<double> limit_velocity(const mesh::Mesh& m,
                                    const std::vector<double>& vel_x,
                                    const std::vector<double>& vel_y,
@@ -168,7 +171,7 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
                                    const std::vector<Vec3>* node_velocity,
                                    const bc::BoundarySet* bcs,
                                    const std::vector<Vec3>& previous_velocity,
-                                   const NodeNeighborhoods& nbr) {
+                                   const NodeNeighborhoods& nbr, const bc::Walls* walls) {
   const auto xc = cell_centers(m);
   std::vector<double> chi(m.num_cells());
 #pragma omp parallel for schedule(static)
@@ -192,6 +195,15 @@ std::vector<double> limit_velocity(const mesh::Mesh& m,
     };
     ControlRange controls(projected(*nbr[c].begin()));
     for (const Index d : nbr[c]) controls.add(projected(d));
+    if (walls && bc::cell_wall_mask(m, *walls, c)) {
+      for (const Index d : nbr[c]) {
+        const std::uint64_t sets = bc::image_sets(m, *walls, c, d);
+        for (unsigned S = 1; S < 64; ++S) {
+          if (!(sets & (std::uint64_t{1} << S))) continue;
+          controls.add(dot(bc::reflect_vector({vel_x[d], vel_y[d], vel_z[d]}, S, *walls), u));
+        }
+      }
+    }
     if (node_velocity) {
       for (Index j = m.cell_face_offset[c]; j < m.cell_face_offset[c + 1]; ++j) {
         if (!pressure_face(m, *bcs, j)) continue;
@@ -255,7 +267,7 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Mat3>& velocity_gradient,
                                       const std::vector<Vec3>& pressure_gradient) {
   return limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
-                        nullptr, nullptr, {}, node_neighborhoods(m));
+                        nullptr, nullptr, {}, node_neighborhoods(m), nullptr);
 }
 
 std::vector<double> velocity_limiters(const mesh::Mesh& m,
@@ -267,8 +279,9 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Vec3>& node_velocity,
                                       const bc::BoundarySet& bcs,
                                       const std::vector<Vec3>& previous_velocity) {
+  const bc::Walls walls = bc::find_walls(m, bcs, bc::WallTypes::Symmetry);
   return limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
-                        &node_velocity, &bcs, previous_velocity, node_neighborhoods(m));
+                        &node_velocity, &bcs, previous_velocity, node_neighborhoods(m), &walls);
 }
 
 std::vector<double> velocity_limiters(const mesh::Mesh& m,
@@ -280,9 +293,10 @@ std::vector<double> velocity_limiters(const mesh::Mesh& m,
                                       const std::vector<Vec3>& node_velocity,
                                       const bc::BoundarySet& bcs,
                                       const std::vector<Vec3>& previous_velocity,
-                                      const NodeNeighborhoods& neighborhoods) {
+                                      const NodeNeighborhoods& neighborhoods,
+                                      const bc::Walls& walls) {
   return limit_velocity(m, vel_x, vel_y, vel_z, velocity_gradient, pressure_gradient,
-                        &node_velocity, &bcs, previous_velocity, neighborhoods);
+                        &node_velocity, &bcs, previous_velocity, neighborhoods, &walls);
 }
 
 }  // namespace hydro::lagrangian

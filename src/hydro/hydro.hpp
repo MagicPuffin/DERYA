@@ -7,6 +7,7 @@
 #include "bc.hpp"
 #include "eos.hpp"
 #include "mesh.hpp"
+#include "walls.hpp"
 
 namespace hydro::lagrangian {
 
@@ -86,12 +87,14 @@ struct NodeNeighborhoods {
 };
 
 // What a step needs from the mesh topology, fixed for a run: the SP-V
-// limiters' stencils (node_neighborhoods, limiter.hpp; empty without SP-V)
+// limiters' stencils (node_neighborhoods, limiter.hpp) and the Symmetry
+// walls they are mirrored across (bc::find_walls), both empty without SP-V,
 // and the corners at each node (mesh::node_corners), over which the nodal
 // solve sums per node. The driver builds it once; the functions taking a
 // null StepTopology* build what they need themselves.
 struct StepTopology {
   NodeNeighborhoods neighborhoods;
+  bc::Walls walls;
   mesh::NodeCorners corners;
 };
 

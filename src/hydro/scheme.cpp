@@ -11,11 +11,13 @@
 
 namespace hydro::lagrangian {
 
-StepTopology step_topology(const mesh::Mesh& m, const Scheme& scheme) {
+StepTopology step_topology(const mesh::Mesh& m, const Scheme& scheme,
+                           const bc::BoundarySet& bcs) {
   StepTopology topology;
   topology.corners = mesh::node_corners(m);
   if (scheme.order == 2 && scheme.limiter == Limiter::SpV) {
     topology.neighborhoods = node_neighborhoods(m);
+    topology.walls = bc::find_walls(m, bcs, bc::WallTypes::Symmetry);
   }
   return topology;
 }
@@ -93,7 +95,7 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
   const mesh::Mesh& m = s.mesh;
   StepTopology own;
   if (!topology) {
-    own = step_topology(m, Scheme{2, limiter});
+    own = step_topology(m, Scheme{2, limiter}, bcs);
     topology = &own;
   }
   const auto faces = cell_face_vectors(m);
@@ -117,7 +119,7 @@ StageFluxes second_order_fluxes(const HydroState& s, const bc::BoundarySet& bcs,
       const NodeNeighborhoods& nbr = topology->neighborhoods;
       chi_P = pressure_limiters(m, thermo.pressure, g.pressure, P1, bcs, nbr);
       chi_V = velocity_limiters(m, s.vel_x, s.vel_y, s.vel_z, g.velocity, g.pressure, V1, bcs,
-                                previous_velocity, nbr);
+                                previous_velocity, nbr, topology->walls);
       // A ghost's C(P(c)) reaches beyond this rank's cells: its factors are
       // its owner's (its gradients, from the synced V_p, are already).
       if (m.partition) {
@@ -154,7 +156,7 @@ std::vector<Vec3> predictor_corrector_step(HydroState& s, const bc::BoundarySet&
                                            long* entropy_limited) {
   StepTopology own;
   if (!topology) {
-    own = step_topology(s.mesh, Scheme{2, limiter});
+    own = step_topology(s.mesh, Scheme{2, limiter}, bcs);
     topology = &own;
   }
   // Predictor (Eqs. 2.45-2.46): forward Euler to s^(1), F(t^n, U^n). s

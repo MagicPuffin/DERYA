@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
@@ -1835,6 +1836,65 @@ void check_kidder_shell(const ShellNumbers& want) {
 
 }  // namespace
 
+TEST_CASE("hydro_run: Sedov on an octant is the full cube's", "[app][integration]") {
+  // Task 49d: with the mirror images among SP-V's velocity controls, a run
+  // on a symmetric part of a domain between Symmetry walls is the run on the
+  // whole. Sedov's point spike on [0, 0.6]^3 (8^3 cells) against [-0.6,
+  // 0.6]^3 (16^3, 8 times the energy) to t = 0.1: 1.4e-13 apart in density
+  // at order 2 (2.4e-2 without the images), 4.4e-12 at order 1.
+  const int order = GENERATE(1, 2);
+  CAPTURE(order);
+  const auto run_cube = [&](bool full) {
+    const int n = full ? 16 : 8;
+    const double lo = full ? -0.6 : 0.0;
+    json deck = read_deck_json("spherical/sedov_cube_20");
+    deck["mesh"]["cells"] = {n, n, n};
+    deck["mesh"]["min"] = {lo, lo, lo};
+    deck["mesh"]["max"] = {0.6, 0.6, 0.6};
+    deck["initial"]["energy_spike"]["energy"] = 0.106384 * (full ? 8.0 : 1.0);
+    deck["time"] = {{"t_end", 0.1}};
+    deck["scheme"] = {{"order", order}};
+    const std::string name = std::string("octant_") + (full ? "full" : "part");
+    const auto path =
+        (std::filesystem::temp_directory_path() / ("hydro_test_" + name + ".json")).string();
+    std::ofstream(path) << deck.dump();
+    const json dump = run_hydro_deck(path, name);
+    std::filesystem::remove(path);
+    return dump;
+  };
+  const json part = run_cube(false), full = run_cube(true);
+  CHECK(part["steps"] == full["steps"]);
+  // The cells with positive coordinates: centroid and density.
+  const auto keyed = [](const json& dump) {
+    const auto& cells = dump["cells"];
+    const auto x = cells["centroid_x"].get<std::vector<double>>();
+    const auto y = cells["centroid_y"].get<std::vector<double>>();
+    const auto z = cells["centroid_z"].get<std::vector<double>>();
+    const auto rho = cells["density"].get<std::vector<double>>();
+    std::vector<std::array<double, 4>> in;
+    for (std::size_t c = 0; c < x.size(); ++c) {
+      if (x[c] > 0.0 && y[c] > 0.0 && z[c] > 0.0) in.push_back({x[c], y[c], z[c], rho[c]});
+    }
+    return in;
+  };
+  const auto a = keyed(part), b = keyed(full);
+  REQUIRE(a.size() == 512);
+  REQUIRE(b.size() == 512);
+  double worst = 0.0;
+  for (const auto& c : a) {
+    const auto distance = [&](const std::array<double, 4>& d) {
+      return std::hypot(d[0] - c[0], d[1] - c[1], d[2] - c[2]);
+    };
+    const auto near = std::min_element(b.begin(), b.end(), [&](const auto& p, const auto& q) {
+      return distance(p) < distance(q);
+    });
+    CHECK(distance(*near) < 1e-9);
+    worst = std::max(worst, std::abs((*near)[3] - c[3]) / c[3]);
+  }
+  INFO("largest relative density difference " << worst);
+  CHECK(worst < 1e-10);
+}
+
 // Two cases, so ctest runs them side by side (order 2 ~2 min at one thread).
 TEST_CASE("hydro_run: Kidder's shell on the eighth shell to tau_1, 10 x 40, order 1",
           "[app][integration]") {
@@ -2609,13 +2669,14 @@ TEST_CASE("hydro_run: cylindrical Sedov at both orders, 30x30", "[app][integrati
   // eps just ahead of the shock) before the SP-V near-rest rule of Task 22b
   // (limiter.hpp; vv_catalog.md, "Sedov"). Measured, shock (the densest
   // cell) / peak rho / radial L1: order 1 0.9677 / 5.007 / 0.1664 (about
-  // 7 s), order 2 0.9807 / 5.650 / 0.1101 (about 40 s; 0.1043 against the
-  // oracle before Task 46b, whose sample at r = 1 was 2.46).
+  // 7 s), order 2 0.9894 / 5.634 / 0.0753 (about 40 s). Before the mirror
+  // images at the walls (Task 49d, limiter.hpp) order 2 had 0.9807 / 5.650 /
+  // 0.1101.
   const json oracle = read_oracle("sedov");
   REQUIRE(oracle["t"].get<double>() == 1.0);
-  const std::array<double, 2> want_shock = {0.9677, 0.9807};
-  const std::array<double, 2> want_peak = {5.007, 5.650};
-  const std::array<double, 2> want_l1 = {0.1664, 0.1101};
+  const std::array<double, 2> want_shock = {0.9677, 0.9894};
+  const std::array<double, 2> want_peak = {5.007, 5.634};
+  const std::array<double, 2> want_l1 = {0.1664, 0.0753};
   std::array<double, 2> l1{};
   for (const int order : {1, 2}) {
     INFO("order " << order);
@@ -3904,6 +3965,19 @@ TEST_CASE("hydro_run: every forest deck gives the same dump on 1, 2 and 4 ranks"
       check_same(runs.dumps);
       check_same(runs.logs);
     }
+  }
+  SECTION("Sedov on an octant at order 2, the limiter's mirror images") {
+    // Task 49d: the walls' planes and the images across their edges and
+    // corner, the ranks' boundaries reaching the walls (the spherical decks
+    // above run at order 1).
+    json deck = read_deck_json("spherical/sedov_cube_20");
+    deck["mesh"]["cells"] = {8, 8, 8};
+    deck["mesh"]["max"] = {0.6, 0.6, 0.6};
+    deck["scheme"] = {{"order", 2}};
+    deck["time"]["t_end"] = 0.1;
+    const RankRuns runs = run_ranks("octant_o2", deck);
+    check_same(runs.dumps);
+    check_same(runs.logs);
   }
 }
 

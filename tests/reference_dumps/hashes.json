@@ -2,6 +2,17 @@
   "build": "5f52304",
   "machine": "Intel(R) Core(TM) i7-7500U CPU @ 2.70GHz",
   "repeat": 3,
+  "rehashed": {
+    "task": "49d",
+    "decks": [
+      "sod_200_o2",
+      "noh_200_o2",
+      "sedov_60_o2",
+      "kidder_20_o2",
+      "guderley_50_o2"
+    ],
+    "what": "dumps and steps only; timings are the original build's"
+  },
   "decks": {
     "sod_200_o1": {
       "dumps": {
@@ -14,7 +25,7 @@
     },
     "sod_200_o2": {
       "dumps": {
-        "final": "a646911c69d87d8cbfb162e02ee666f85c453a268353c4cdb8ce28950809724b"
+        "final": "f6a213684b7104a51ec5dd99afe237499c3b98b8ec4aa056dfbd7a33684f969a"
       },
       "steps": 427,
       "cpu_s": 14.112,
@@ -32,7 +43,7 @@
     },
     "noh_200_o2": {
       "dumps": {
-        "final": "79e8f26fbc66b473de01770fefc9a5614753d94524d5391e6e5f3fc31b98409c"
+        "final": "7f832f73482e3c549b0d4b0325a516895bc973896c4cac8e7a6def3928f97eb7"
       },
       "steps": 1836,
       "cpu_s": 19.541,
@@ -41,16 +52,16 @@
     },
     "sedov_60_o2": {
       "dumps": {
-        "final": "bd6564cd02973f9f507646de9945911373c2a6f9981a4a566ceb213f6288a664"
+        "final": "e04d3697dc0b270237c6c139d6cc66b765470ebb20035c676b24acd173761c2f"
       },
-      "steps": 1616,
+      "steps": 1531,
       "cpu_s": 331.662,
       "wall_s": 332.207,
       "peak_rss_mb": 21.9
     },
     "kidder_20_o2": {
       "dumps": {
-        "final": "0b034d88b0c278038551b7968e308b55a3a8d8f07d11de24709419c9e937d9c2"
+        "final": "f4cb8a52b6bee30c8f4eb535819c93906e16a81c4cb5458a2ba5965626315c42"
       },
       "steps": 456,
       "cpu_s": 29.091,
@@ -59,12 +70,12 @@
     },
     "guderley_50_o2": {
       "dumps": {
-        "final": "cc18aa851e4ba2330b7f7c4eb62ec88e6aa958c18aa4e4571a06a1df70524f12",
-        "t0.1": "5a2f100768a6ebfa60e030c535a87a5f747469183d995e480e18e6b40bba0da8",
-        "t0.2": "09886bcbe700b1ad67e49317b4185510c792d37ac07cf613045181d60c4a11ca",
-        "t0.3": "3a8586ae5d5d49cb407c8aaadaf4007c76ede779e2e6a178a3f8d6640d19c114",
-        "t0.4": "3a333cdcd0721405f1b2f480919b06bf500e6dcddaf49d2feee463039ccd41fe",
-        "t0.5": "ece685ed3947d087d905fb71759091fd05917136d036fccdfab20800f903eb26"
+        "final": "8aa437ee86d58a361052b71addb80c2e6ae1c928b4363fc8b304f761f03c00b5",
+        "t0.1": "7ce268ded89fe7ee074f044ee04e406105bc0ff40085f4899c56256141c0ff61",
+        "t0.2": "4df4b778db3414dd4a845c513f783975bddefe27b84c38f06ea74c7b71c3e31c",
+        "t0.3": "49bccdc1eb71036d108f0f80672c96576b63fb6a8bd1ebd2d94b4d8b073e7615",
+        "t0.4": "d4e44f847af4c6e483aed26d86a7e58b00952de1f716003e86516c8a2d7d5276",
+        "t0.5": "7eb9e9600c235e0481a9ad8d712fc134f3f9e785b354f845f21229406b619502"
       },
       "steps": 284,
       "cpu_s": 23.975,

@@ -17,8 +17,8 @@ Lagrange mode checks:
      the uniform 125's, at most 4000 cells after every regrid; L1 over the
      cells outside a window 0.001 wide centred on the reference's spike;
   4. Sedov-AMR: the densest cell's radius within 0.05 of 1, L1 at most 1.2x
-     v0.3's uniform 120 at order 2 (1.930e-2, vv_catalog.md; 1.896e-2 against
-     the first Sedov oracle, until Task 46b);
+     v0.3's uniform 120 at order 2 (3.050e-2, vv_catalog.md; 1.930e-2 until
+     Task 49d put the mirror images at symmetry walls into SP-V);
   6. the thin slab, on Sod-AMR: the largest |v_z| at most 1e-11 of the
      largest speed |V| of any cell, and the densities of the z layers of
      every x-y column (its cells) within 1e-11 of their least (Task 40b);
@@ -70,7 +70,7 @@ import convergence as cv
 REPO = pathlib.Path(__file__).parent.parent
 DECKS = REPO / "decks" / "amr"
 
-SEDOV_UNIFORM_120_L1 = 1.930e-2  # v0.3, order 2 (vv_catalog.md; Task 46b)
+SEDOV_UNIFORM_120_L1 = 3.050e-2  # v0.3, order 2 (vv_catalog.md; Task 49d)
 SLAB_BOUND = 1e-11               # item 6 (backlog.md, Task 40b)
 WC_SPIKE_PAPER = 0.764           # paper Fig. 23
 WC_WINDOW = 0.001

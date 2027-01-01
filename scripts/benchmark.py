@@ -39,7 +39,9 @@ its own layout, checked against tests/reference_dumps/blocks/hashes.json
 (decisions.md, "v0.5 setups").
 
 --write-reference records the hashes and timings, once: the structured
-reference from the build before any v0.3.5 change (Task 26), the forest's
+reference from the build before any v0.3.5 change (Task 26; the order-2
+SP-V decks' hashes, not their timings, from Task 49d, as the other two
+producers'), the forest's
 when the uniform forest was done (Task 34), the blocks' when the eighth
 sphere's mesh was done (Task 48); it refuses to overwrite the file
 without --force. The timings are this machine's (an i7-7500U, 2 cores), so

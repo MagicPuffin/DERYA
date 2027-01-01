@@ -1,6 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -8,6 +11,7 @@
 #include "hydro.hpp"
 #include "limiter.hpp"
 #include "mesh.hpp"
+#include "walls.hpp"
 
 using Catch::Matchers::WithinAbs;
 using hydro::bc::BoundarySet;
@@ -212,11 +216,12 @@ TEST_CASE("limiters: pressure-boundary nodal values bound a boundary cell's extr
   std::vector<Vec3> V_p(m.num_nodes());
   for (Index p = 0; p < m.num_nodes(); ++p) V_p[p] = v_of(m.node_x[p]);
 
-  BoundarySet bcs = {BoundaryType::Symmetry, BoundaryType::Symmetry,
+  // Outflow in x: a symmetry wall there would add mirror images (Task 49d).
+  BoundarySet bcs = {BoundaryType::Outflow, BoundaryType::Outflow,
                      BoundaryType::Symmetry, BoundaryType::Symmetry,
                      BoundaryType::Symmetry, BoundaryType::Symmetry};
 
-  // Without them, or on walls only: first order at both x boundaries.
+  // Without them, or on other boundaries only: first order at both x ones.
   CHECK(pressure_limiters(m, P, grad_p)[0] == 0.0);
   CHECK(velocity_limiters(m, vx, vy, vz, grad_v, grad_p)[0] == 0.0);
   CHECK(pressure_limiters(m, P, grad_p)[3] == 0.0);
@@ -286,8 +291,8 @@ TEST_CASE("velocity_limiters: the previous step's V_p bounds a pressure-boundary
   }
   // None (the first step): the first-order values alone.
   CHECK(velocity_limiters(m, vx, vy, vz, grad_v, grad_p, first_order, bcs, {}) == alone);
-  // Walls only: the previous V_p is not a control either.
-  const BoundarySet walls = {BoundaryType::Symmetry, BoundaryType::Symmetry,
+  // No pressure boundary: the previous V_p is not a control either.
+  const BoundarySet walls = {BoundaryType::Outflow, BoundaryType::Outflow,
                              BoundaryType::Symmetry, BoundaryType::Symmetry,
                              BoundaryType::Symmetry, BoundaryType::Symmetry};
   CHECK(velocity_limiters(m, vx, vy, vz, grad_v, grad_p, first_order, walls, previous) ==
@@ -354,4 +359,121 @@ TEST_CASE("velocity_limiters: projection direction and the V_c = 0 fallback",
     vy[4] = 5e-4;
     CHECK(velocity_limiters(m, vx, vy, vz, grad_v, grad_p)[4] == 1.0);
   }
+}
+
+namespace {
+
+// A velocity (and gradient, and pressure-gradient) field on the cells of a
+// box mesh of [-1, 1]^3, symmetric under the reflections of x, y and z: the
+// value at a centroid with positive coordinates from fixed irregular
+// formulas, the others' its images. Then the whole turned by R.
+struct MirrorField {
+  std::vector<double> vx, vy, vz;
+  std::vector<Mat3> grad_v;
+  std::vector<Vec3> grad_p;
+};
+
+Vec3 turned(const Mat3& R, const Vec3& v) {
+  Vec3 r{};
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) r[i] += R[i][j] * v[j];
+  }
+  return r;
+}
+
+MirrorField mirror_field(const Mesh& m, const Mat3& R) {
+  MirrorField f;
+  for (const Vec3& x : cell_centers(m)) {
+    const Vec3 a = {std::abs(x[0]), std::abs(x[1]), std::abs(x[2])};
+    const Vec3 s = {x[0] < 0 ? -1.0 : 1.0, x[1] < 0 ? -1.0 : 1.0, x[2] < 0 ? -1.0 : 1.0};
+    const auto g = [&](double k) { return std::sin(k * (a[0] + 2.1 * a[1] + 3.7 * a[2]) + k); };
+    Vec3 v = {s[0] * (0.3 + g(3.0)), s[1] * (0.2 + g(5.0)), s[2] * (0.1 + g(7.0))};
+    Vec3 p = {s[0] * g(2.0), s[1] * g(4.0), s[2] * g(6.0)};
+    Mat3 G{};
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) G[i][j] = s[i] * s[j] * 2.0 * g(1.0 + i + 3.0 * j);
+    }
+    // R G R^T.
+    Mat3 RG{}, H{};
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        for (int k = 0; k < 3; ++k) RG[i][j] += R[i][k] * G[k][j];
+      }
+    }
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        for (int k = 0; k < 3; ++k) H[i][j] += RG[i][k] * R[j][k];
+      }
+    }
+    v = turned(R, v);
+    f.vx.push_back(v[0]);
+    f.vy.push_back(v[1]);
+    f.vz.push_back(v[2]);
+    f.grad_p.push_back(turned(R, p));
+    f.grad_v.push_back(H);
+  }
+  return f;
+}
+
+// The mesh turned by R, then moved by d.
+Mesh moved(Mesh m, const Mat3& R, const Vec3& d) {
+  for (Index p = 0; p < m.num_nodes(); ++p) {
+    const Vec3 x = turned(R, {m.node_x[p], m.node_y[p], m.node_z[p]});
+    m.node_x[p] = x[0] + d[0];
+    m.node_y[p] = x[1] + d[1];
+    m.node_z[p] = x[2] + d[2];
+  }
+  return m;
+}
+
+}  // namespace
+
+TEST_CASE("velocity_limiters: an octant between symmetry walls is limited as the full cube",
+          "[limiter]") {
+  // Task 49d: at a symmetry wall the controls include the mirror images of
+  // C(P(c)), the cells the full domain has there. A 3x3x3 octant of the 6^3
+  // cube, with irregular mirror-symmetric fields: the same chi_c(V) in every
+  // cell, on the walls, their edges and the corner; on the coordinate planes
+  // and with the walls anywhere (the same meshes turned and moved).
+  const double c1 = std::cos(0.4), s1 = std::sin(0.4), c2 = std::cos(1.1), s2 = std::sin(1.1);
+  const Mat3 identity = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+  const Mat3 rotation = {{{c1, -s1 * c2, s1 * s2}, {s1, c1 * c2, -c1 * s2}, {0.0, s2, c2}}};
+  const bool turn = GENERATE(false, true);
+  const Mat3 R = turn ? rotation : identity;
+  const Vec3 shift = turn ? Vec3{0.3, -2.0, 5.0} : Vec3{0.0, 0.0, 0.0};
+  CAPTURE(turn);
+
+  StructuredMeshSpec spec;
+  spec.nx = spec.ny = spec.nz = 3;
+  spec.x_min = spec.y_min = spec.z_min = 0.0;
+  spec.x_max = spec.y_max = spec.z_max = 1.0;
+  const Mesh octant = generate_structured_mesh(spec);
+  spec.nx = spec.ny = spec.nz = 6;
+  spec.x_min = spec.y_min = spec.z_min = -1.0;
+  const Mesh cube = generate_structured_mesh(spec);
+
+  const auto limiters = [&](const Mesh& m, const BoundarySet& bcs) {
+    const MirrorField f = mirror_field(m, R);
+    return velocity_limiters(moved(m, R, shift), f.vx, f.vy, f.vz, f.grad_v, f.grad_p,
+                             std::vector<Vec3>(m.num_nodes()), bcs);
+  };
+  const BoundaryType S = BoundaryType::Symmetry, O = BoundaryType::Outflow,
+                     W = BoundaryType::Piston;
+  const auto whole = limiters(cube, {O, O, O, O, O, O});
+  const auto part = limiters(octant, {S, O, S, O, S, O});
+  const auto bare = limiters(octant, {O, O, O, O, O, O});
+  double apart = 0.0;
+  for (Index k = 0; k < 3; ++k) {
+    for (Index j = 0; j < 3; ++j) {
+      for (Index i = 0; i < 3; ++i) {
+        INFO("cell " << i << ", " << j << ", " << k);
+        const Index c = i + 3 * (j + 3 * k);
+        CHECK_THAT(part[c], WithinAbs(whole[(i + 3) + 6 * ((j + 3) + 6 * (k + 3))], 1e-12));
+        apart = std::max(apart, std::abs(bare[c] - part[c]));
+      }
+    }
+  }
+  CHECK(apart > 0.01);  // the images bind somewhere
+  // No images at a piston (a moving wall).
+  CHECK(limiters(octant, {W, O, W, O, W, O}) == bare);
 }

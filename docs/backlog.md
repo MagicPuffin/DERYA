@@ -3130,6 +3130,10 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   reasons recorded (as item 6 in v0.4, Tasks 40c and 43). Not changed in
   passing; even a clean 80 x 256 does not meet item 3 as worded, which
   asks for the fall at each step and order 2 below order 1 at 40 too
+  **Done** ("Task 49b" below): the spike's first stage dents the blast at
+  both orders and order 2 does not damp the dent; order 2 stays above
+  order 1 at 80 too. Luca (2026-12-31): item 3's two convergence
+  conditions reported, and the limiter's wall defect its own task (49d)
 - **Task 49c — The jet at the shell's junction at order 2** (found by
   Task 49; Luca, 2026-12-31: done, after Task 49b): gate item 2 stays
   open on it.
@@ -3144,9 +3148,46 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   and the pressure boundary's control values at the 3-cell line at t = 0,
   against the exact field; (3) by outcome, a root fix with the full
   re-validation, or, if it is the mesh, Luca decides on item 2
+- **Task 49d — SP-V's mirror images at symmetry walls** (found by Task
+  49b; Luca, 2026-12-31: done, before Task 50): the velocity limiter's
+  controls also take, across each set of Symmetry walls holding a node
+  shared by c and c', the mirror image of V_c' for each c' of C(P(c)), c
+  included (the remap's stencil rule, `src/remap/remap.cpp`), for walls
+  anywhere, on ranks too. Tests: Sedov on an octant against the full cube
+  at order 2, equal to round-off (2.4e-2 apart today); no Symmetry wall,
+  no change, bit for bit. Known from the screen (`NOTES.md`, "Task 49b"):
+  Noh 31% better, Sedov 30 32% better, **Sedov 60 18% worse**, Kidder and
+  Guderley's L1 unchanged, the eighth sphere's order-2 L1 4% and 8% worse
+  at 20 and 40; not screened: Sedov 120, Saltzman, Sod, LeBlanc, AMR. Full
+  re-validation (~3.3 h). Stop and report if a gate fails; the reference
+  hashes rewritten only by Luca's decision. Proposed before Task 49c, so
+  that the jet is studied on the final limiter
+  **Done** ("Task 49d" below): kept, Sedov 120 58% worse included, and the
+  AMR gate's Sedov comparator re-measured (Luca, 2027-01-01)
+- **Task 49e — Why order 2 overshoots at the start of a point blast** (found
+  by Task 49d; Luca, 2027-01-01: added; proposed before Task 50, whose
+  order-2 runs it may change). Known (`NOTES.md`, "Task 49d" and "Task
+  49b"): with SP-V's mirror images the 2D blast is 0.83%, 0.58% and 0.37%
+  too far out at 30, 60 and 120, and order 2's L1 is above order 1's on the
+  cube at 20 and level at 40, and above it on the eighth sphere at 40 and
+  80. Not the source's width (the same source on finer meshes tends to the
+  exact radius), not the walls; on the eighth sphere not the limiter
+  (unlimited too) and made inside r ~0.5. Not known: what in the order-2
+  step makes it. Steps, on Sedov 30 and the fixed source to t = 0.1
+  (seconds to minutes each): (1) the blast radius and the
+  kinetic/internal split over time, orders 1 and 2, unlimited too; (2)
+  which part does it, by switches: the reconstruction of P, of V, the
+  predictor-corrector, dt (CFL halved), the near-rest rule and the entropy
+  limiter in the first cells; (3) check that the 3D cube has the same
+  cause; (4) by outcome, a root fix that hurts no other test, with the full
+  re-validation, or the finding recorded and Luca decides. Stop
+  condition: no cause isolated after step 2, stop and report
 - **Task 50 — Sedov on the eighth sphere, uniform**: 20 x 64, 40 x 128,
-  80 x 256 at both orders against the gate (item 3); Fig. 29's left
-  panel for parity. ~1.5 h of runs. After Task 49b (above)
+  80 x 256 at both orders against the gate (item 3, its convergence
+  conditions reported since Task 49b); Fig. 29's left panel for parity.
+  ~3 h of runs (80 x 256 took 2.4 h at order 2 in Task 49b, beside other
+  runs). After Task 49d: order 1's dumps in `build/sedov_eighth/` can be
+  reused, order 2's cannot
 - **Task 51 — Sedov-AMR on the eighth sphere**, both modes: each tree's
   maximum level its initial + 2 (a deck key), coarsening down to level 0;
   Lagrange-AMR Ao2 gated, Adiff reported; Euler-AMR with both criteria
@@ -3546,3 +3587,56 @@ decisions,backlog,roadmap,NOTES}.md`, `docs/figures/kidder_shell.png`
 - [x] ctest: 235 of 235 in `build/` and `build-serial/`, 240 of 240 in
       `build-mpi/`
 - [ ] Gate item 2 met: open, Task 49c (after Task 49b; Luca, 2026-12-31)
+
+## Task 49b — Why order 2 loses to order 1 on the eighth sphere — ✅ DONE
+
+Files: `docs/{NOTES,backlog,roadmap,decisions}.md`. No source change (the
+diagnostic switches are patches in `build/sedov_eighth/diag/`).
+- [x] Step 1, 80 x 256: the axis-diagonal gap shrinks (1.7% at 40, 1.1% at
+      80) and order 2's L1 falls (0.0934 to 0.0588), still above order 1's
+      (0.0467). The family's dumps kept for Task 50 (`build/sedov_eighth/`)
+- [x] Step 2: at 40 both orders have the diagonal ~5% ahead at R = 0.3;
+      order 1 damps it, order 2 overshoots to the axes ahead by R = 0.5
+- [x] Step 3: made inside r ~0.5 (order 1 there and order 2 outside: L1
+      0.0530 at 40, below order 1's 0.0750); not the propagation (a round
+      start stays round), not the limiter (none: 0.0981), not the walls
+- [x] Found: SP-V's velocity controls lack the mirror images at symmetry
+      walls, so at order 2 an octant is not the full domain (2.4e-2 in
+      density; 1.4e-13 with them). Not the cause here
+- [x] Decided by Luca (2026-12-31): gate item 3's two convergence
+      conditions, which fail at 40 and 80, reported, not gated
+- [x] Decided by Luca (2026-12-31): the mirror images in SP-V are a task of
+      their own, before Task 50 (Task 49d)
+
+## Task 49d — SP-V's mirror images at symmetry walls — ✅ DONE (Sedov 120 58% worse, kept by Luca; AMR comparator re-measured)
+
+Files: `src/bc/walls.{hpp,cpp}` (new), `src/bc/CMakeLists.txt`,
+`src/remap/remap.cpp`, `src/hydro/{limiter,scheme}.{hpp,cpp}`,
+`src/hydro/hydro.hpp`, `src/app/driver.cpp`;
+`tests/unit/test_{limiter,driver}.cpp`; `scripts/amr_gate.py` (comparator);
+`docs/{NOTES,backlog,decisions,roadmap,vv_catalog}.md`, 7 figures,
+`README.md`.
+- [x] The remap's wall and image code moved to `bc::` (walls.hpp), shared;
+      the remap's dumps unchanged
+- [x] The velocity limiter's controls take the images across Symmetry
+      walls, anywhere, on ranks; none at Piston walls
+- [x] Tests: the limiter on an octant against the full cube (also turned and
+      shifted walls), Sedov on an octant against the full cube at both
+      orders (bound 1e-10), the octant at order 2 on 1, 2 and 4 ranks;
+      Sedov 30's order-2 pins re-measured; two limiter cases moved off
+      symmetry walls. ctest: serial 237/237, MPI 242/242; in the main build
+      236/237 before the pins' update, then the 11 changed cases pass
+- [x] No Symmetry wall, or order 1, or unlimited: bit-identical
+- [x] Full re-validation: the convergence gate passes; the AMR gate failed
+      on Sedov-AMR (1.541x the old uniform 120, bound 1.2x). Stopped and
+      reported, as the task says
+- [x] Cause: the origin cell alone; the old error partly cancelled order 2's
+      overshoot (`NOTES.md`)
+- [x] Decided by Luca (2027-01-01): kept; `SEDOV_UNIFORM_120_L1` 1.930e-2 to
+      3.050e-2, the AMR gate then passes (Sedov-AMR 0.975x)
+- [x] Sedov on the cube (not gated): order 2's L1 19% and 9% higher at 20 and
+      40, above order 1's at 20, level at 40; 80 and Euler not re-run
+- [x] Decided by Luca (2027-01-01), the cube's result known: the reference
+      hashes of the 11 order-2 SP-V decks that changed are rewritten (hashes
+      and steps only; order 1 and Taylor-Green were identical); order 2's
+      start of a point blast is its own task (49e)

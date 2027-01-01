@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "sync.hpp"
+#include "walls.hpp"
 
 namespace hydro::remap {
 
@@ -76,11 +77,9 @@ double swept_triangle(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& a
 }
 
 // Wall faces (symmetry, piston) sweep nothing into the domain.
+constexpr bc::WallTypes kWalls = bc::WallTypes::SymmetryAndPiston;
 bool is_wall(const mesh::Mesh& m, const bc::BoundarySet& bcs, Index f) {
-  const int side = m.face_boundary[f];
-  if (side == mesh::kInteriorFace) return false;
-  const bc::BoundaryType t = bcs[side].type;
-  return t == bc::BoundaryType::Symmetry || t == bc::BoundaryType::Piston;
+  return bc::is_wall(m, bcs, f, kWalls);
 }
 
 // Eigen-decomposition of a symmetric 3x3 matrix a by cyclic Jacobi
@@ -126,75 +125,6 @@ void symmetric_eigen(double a[3][3], double v[3][3]) {
   }
 }
 
-// The symmetry walls the stencils are mirrored across: per node, a bit per
-// wall side it lies on; per wall side, its plane (unit normal, a point).
-struct Walls {
-  std::vector<unsigned> node_mask;
-  std::array<Vec3, mesh::kNumSides> normal{};
-  std::array<Vec3, mesh::kNumSides> point{};
-};
-
-Walls find_walls(const mesh::Mesh& m, const bc::BoundarySet& bcs) {
-  Walls w;
-  w.node_mask.assign(m.num_nodes(), 0u);
-  // Each side's plane is summed over every wall face of the mesh, in face
-  // order: the steps (a point, or an area term) of this rank's faces (those
-  // of its cells, in local order), then every rank's in rank order, which is
-  // the global face order, replayed alike on every rank.
-  struct Step {
-    int side;
-    int point;  // 1: w.point[side] = x; 0: area[side] += x
-    Vec3 x;
-  };
-  std::vector<Step> steps;
-  for (Index f = 0; f < m.num_faces(); ++f) {
-    if (!is_wall(m, bcs, f)) continue;
-    const int side = m.face_boundary[f];
-    const mesh::IndexRange fn = m.face_nodes_of(f);
-    for (const Index p : fn) w.node_mask[p] |= 1u << side;
-    if (!m.owns_cell(m.face_owner[f])) continue;
-    steps.push_back({side, 1, node(m, fn[0])});
-    // The face's area vector, as twice the sum over its fan from node 0.
-    for (Index k = 1; k + 1 < fn.size(); ++k) {
-      steps.push_back({side, 0, cross(sub(node(m, fn[k]), node(m, fn[0])),
-                                      sub(node(m, fn[k + 1]), node(m, fn[0])))});
-    }
-  }
-  std::array<Vec3, mesh::kNumSides> area{};
-  for (const Step& step : mesh::all_gather(m, steps)) {
-    if (step.point) {
-      w.point[step.side] = step.x;
-    } else {
-      for (int d = 0; d < 3; ++d) area[step.side][d] += step.x[d];
-    }
-  }
-  for (int side = 0; side < mesh::kNumSides; ++side) {
-    const double norm = std::sqrt(dot(area[side], area[side]));
-    if (norm > 0.0) {
-      for (int d = 0; d < 3; ++d) w.normal[side][d] = area[side][d] / norm;
-    }
-  }
-  return w;
-}
-
-// The mirror image of a point and of a vector across the walls in mask.
-Vec3 reflect_point(Vec3 x, unsigned mask, const Walls& w) {
-  for (int side = 0; side < mesh::kNumSides; ++side) {
-    if (!(mask & (1u << side))) continue;
-    const double h = 2.0 * dot(sub(x, w.point[side]), w.normal[side]);
-    for (int d = 0; d < 3; ++d) x[d] -= h * w.normal[side][d];
-  }
-  return x;
-}
-Vec3 reflect_vector(Vec3 v, unsigned mask, const Walls& w) {
-  for (int side = 0; side < mesh::kNumSides; ++side) {
-    if (!(mask & (1u << side))) continue;
-    const double h = 2.0 * dot(v, w.normal[side]);
-    for (int d = 0; d < 3; ++d) v[d] -= h * w.normal[side][d];
-  }
-  return v;
-}
-
 // The stencil of cell c, ghost cells included: the cells of C(P(c)), and the
 // mirror images of c' in C(P(c)) across each set S of walls such that c and
 // c' share a node on every wall of S (the cells across the walls that would
@@ -204,38 +134,28 @@ Vec3 reflect_vector(Vec3 v, unsigned mask, const Walls& w) {
 // out, with their images. visit(x, values) is called for each member but c
 // itself.
 template <std::size_t N, class Visit>
-void visit_stencil(const mesh::Mesh& m, const Walls* walls, const std::vector<Vec3>& centroid,
+void visit_stencil(const mesh::Mesh& m, const bc::Walls* walls, const std::vector<Vec3>& centroid,
                    const std::vector<std::array<double, N>>& value, int vector_first,
                    const lagrangian::NodeNeighborhoods& neighborhoods, bool coarser, Index c,
                    Visit&& visit) {
-  const mesh::IndexRange nodes = m.cell_nodes_of(c);
-  unsigned cell_mask = 0;
-  if (walls) {
-    for (const Index p : nodes) cell_mask |= walls->node_mask[p];
-  }
+  const unsigned cell_mask = walls ? bc::cell_wall_mask(m, *walls, c) : 0u;
   const bool levels = !coarser && !m.cell_level.empty();
   for (const Index n : neighborhoods[c]) {
     if (levels && m.cell_level[n] < m.cell_level[c]) continue;
     if (n != c) visit(centroid[n], value[n]);
     if (!cell_mask) continue;
-    // The wall sets S (as bits of a 64-bit set over the 6-bit masks) on
-    // which c and n share a node.
-    std::uint64_t sets = 0;
-    const mesh::IndexRange other = m.cell_nodes_of(n);
-    for (const Index p : nodes) {
-      const unsigned mp = walls->node_mask[p];
-      if (!mp || std::find(other.begin(), other.end(), p) == other.end()) continue;
-      for (unsigned S = mp; S; S = (S - 1) & mp) sets |= std::uint64_t{1} << S;
-    }
+    const std::uint64_t sets = bc::image_sets(m, *walls, c, n);
     for (unsigned S = 1; S < 64; ++S) {
       if (!(sets & (std::uint64_t{1} << S))) continue;
       std::array<double, N> v = value[n];
-      if (vector_first >= 0) {
-        const auto k = static_cast<std::size_t>(vector_first);
-        const Vec3 r = reflect_vector({v[k], v[k + 1], v[k + 2]}, S, *walls);
-        for (int d = 0; d < 3; ++d) v[k + d] = r[d];
+      if constexpr (N >= 3) {
+        if (vector_first >= 0) {
+          const auto k = static_cast<std::size_t>(vector_first);
+          const Vec3 r = bc::reflect_vector({v[k], v[k + 1], v[k + 2]}, S, *walls);
+          for (int d = 0; d < 3; ++d) v[k + d] = r[d];
+        }
       }
-      visit(reflect_point(centroid[n], S, *walls), v);
+      visit(bc::reflect_point(centroid[n], S, *walls), v);
     }
   }
 }
@@ -245,7 +165,7 @@ void visit_stencil(const mesh::Mesh& m, const Walls* walls, const std::vector<Ve
 // cell, inverted on its range.
 template <std::size_t N>
 std::vector<std::array<Vec3, N>> lsq_gradients(
-    const mesh::Mesh& m, const Walls* walls, const std::vector<Vec3>& centroid,
+    const mesh::Mesh& m, const bc::Walls* walls, const std::vector<Vec3>& centroid,
     const std::vector<std::array<double, N>>& value, int vector_first,
     const lagrangian::NodeNeighborhoods& neighborhoods) {
   const auto cells = static_cast<Index>(centroid.size());
@@ -320,7 +240,7 @@ std::vector<Gradients> limited_gradients(const mesh::Mesh& m, const bc::Boundary
                                          const CellGeometry& geom, const std::vector<Values>& rho,
                                          const lagrangian::NodeNeighborhoods& nbr) {
   const Index cells = m.num_cells();
-  const Walls walls = find_walls(m, bcs);
+  const bc::Walls walls = bc::find_walls(m, bcs, kWalls);
   std::vector<Gradients> grad = lsq_gradients(m, &walls, geom.centroid, rho, kMomentumX, nbr);
 #pragma omp parallel for schedule(static)
   for (Index c = 0; c < cells; ++c) {
@@ -753,7 +673,7 @@ std::vector<Vec3> least_squares_gradients(const mesh::Mesh& m, const bc::Boundar
                                           const lagrangian::NodeNeighborhoods& neighborhoods) {
   std::vector<std::array<double, 1>> v(value.size());
   for (std::size_t c = 0; c < value.size(); ++c) v[c][0] = value[c];
-  const Walls walls = find_walls(m, bcs);
+  const bc::Walls walls = bc::find_walls(m, bcs, kWalls);
   const auto g = lsq_gradients(m, &walls, cell_geometry(m).centroid, v, -1, neighborhoods);
   std::vector<Vec3> result(g.size());
   for (std::size_t c = 0; c < g.size(); ++c) result[c] = g[c][0];
@@ -763,7 +683,7 @@ std::vector<Vec3> least_squares_gradients(const mesh::Mesh& m, const bc::Boundar
 std::vector<lagrangian::Mat3> least_squares_gradients(
     const mesh::Mesh& m, const bc::BoundarySet& bcs, const std::vector<Vec3>& value,
     const lagrangian::NodeNeighborhoods& neighborhoods) {
-  const Walls walls = find_walls(m, bcs);
+  const bc::Walls walls = bc::find_walls(m, bcs, kWalls);
   return lsq_gradients(m, &walls, cell_geometry(m).centroid, value, 0, neighborhoods);
 }
 
