@@ -1297,9 +1297,10 @@ against 1.383e-1) and level with it at 40 (1.013e-1 against 1.016e-1).
 80^3 (~6 h) and Euler (~2 h) were not re-run, so their rows, the text, the
 tables and the figure below are from before it. The node crossing and the
 non-convex cells stay (7 cells with a non-positive corner volume at 40, was
-10). Task 49e checked 20: both orders' blast is 1.7% too far out, the O(h)
-offset of a captured shock as in 2D, so the radius does not explain order
-2's higher L1 there (`NOTES.md`, "Task 49e").
+10). Order 2's higher L1 is its front's place, 0.8% too far out at 20 (order
+1's 0.3%), a captured shock's O(h) offset (Task 49e): against the exact
+profile moved by that much its L1 is 0.088 at 20 and 0.052 at 40, order 1's
+0.136 and 0.100 (`NOTES.md`, "Task 49f").
 
 Every run reaches t = 1 with no step redone at first order and no
 entropy-limited cell-stage. The shock is within 0.011 of 1 in every run,

@@ -3236,6 +3236,9 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   the paths in `build.sh` and some scripts point to a scratch folder and
   need changing). A switch that lowers the L1 may only add damping (Task
   49c's note under 49e)
+  **Done** ("Task 49f" below): order 2's front is further out (Task 49e's
+  offset) and its thin shock pays for it in full; no defect found, no solver
+  change
 - **Task 50 — Sedov on the eighth sphere, uniform**: 20 x 64, 40 x 128,
   80 x 256 at both orders against the gate (item 3, its convergence
   conditions reported since Task 49b); Fig. 29's left panel for parity.
@@ -3728,5 +3731,19 @@ and scripts in `build/sedov_blast/diag/` (git-ignored).
       its shock's thickness. Order 1's damping cancels most of it in 2D
 - [x] Step 3: the 20^3 cube has the same offset, at both orders alike
 - [x] Step 4: no root fix to make, so no re-validation
-- [ ] Open, now Task 49f: why order 2's L1 is above order 1's on the cube at
+- [x] Left open, answered by Task 49f: why order 2's L1 is above order 1's on the cube at
       20, which the radius does not explain
+
+## Task 49f — Why order 2's L1 is above order 1's on the Sedov cube at 20 — ✅ DONE (no defect found; no solver change)
+
+Files: `docs/{NOTES,backlog,vv_catalog}.md`. Scripts, diagnostic build and
+dumps in `build/sedov_cube49f/` (git-ignored).
+- [x] Step 1: the excess is at the shock, ahead of it and just behind;
+      order 1 at 40 re-run, its L1 as published (1.016e-1)
+- [x] Step 2: even in direction at 20, so not Task 49b's dent. Order 2's front
+      is 0.8% out, order 1's 0.3%; against the exact profile moved by that,
+      order 2 has 0.088 and order 1 0.136. The mirror images move the front
+      and leave the profile as it is
+- [x] Step 3: the same on the eighth sphere at 20 and 40 (kept dumps); at 40
+      the dent adds to it
+- [x] Step 4: no root fix to make, so no re-validation

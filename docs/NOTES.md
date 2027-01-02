@@ -2999,3 +2999,81 @@ against 1.383e-1); that stays open. 40^3 and the eighth sphere were not run.
 **What is left.** A thinner captured shock or a finer mesh at it (AMR) is what
 reduces the offset. Why unlimited order 2 ends behind, not ahead, was not
 traced.
+
+## Task 49f — Why order 2's L1 is above order 1's on the Sedov cube at 20 (2027-01-02)
+
+No source changed. Scripts, the throwaway build and the dumps at t = 1 in
+`build/sedov_cube49f/` (git-ignored); with its switches off the build gives
+both orders' 20^3 dumps byte for byte.
+
+**Answer.** Order 2's front is further out than order 1's, and the L1 at a
+shock charges for that more than for order 1's smearing. Measured against the
+exact profile moved to where the front is, order 2 is far better. No defect
+found.
+
+L1 at t = 1, and the lowest L1 against the exact profile with its shock at
+R (1 + a), for one a over all directions (a in steps of 0.1%); then the best a
+on its own for the cells nearest (at t = 0) an axis, a face diagonal and the
+cube's diagonal. Not a corrected L1: the mass is not rescaled.
+
+| | L1 | best a | L1 there | a: axis / face / diagonal |
+|---|---|---|---|---|
+| cube 20, order 1 | 0.1383 | +0.3% | 0.1357 | +0.5 / +0.1 / -0.1 |
+| cube 20, order 2 | 0.1495 | +0.8% | **0.0880** | +0.8 / +0.9 / +1.0 |
+| cube 20, order 2, no images | 0.1259 | +0.7% | 0.0876 | +0.5 / +0.7 / +0.8 |
+| cube 40, order 1 | 0.1016 | +0.2% | 0.1000 | +0.8 / +0.1 / -0.4 |
+| cube 40, order 2 | 0.1013 | +0.6% | **0.0516** | +0.9 / +0.6 / +0.4 |
+| eighth sphere 20, order 1 | 0.1005 | -0.2% | 0.0997 | -0.3 / -0.1 / +0.0 |
+| eighth sphere 20, order 2 | 0.0928 | +0.4% | 0.0781 | +0.6 / +0.4 / +0.2 |
+| eighth sphere 40, order 1 | 0.0750 | +0.1% | 0.0749 | +0.3 / +0.0 / -0.5 |
+| eighth sphere 40, order 2 | 0.1006 | +0.8% | 0.0662 | +1.3 / +0.5 / +0.1 |
+
+- *Where the excess is* (cube 20): at the shock. Order 2 has 0.0748 of its
+  L1 in r [1, 1.05) against 0.0610, and 0.0158 in [0.90, 0.95) against
+  0.0059: too dense ahead, too light behind. Ahead of 1.05 order 1, smeared,
+  is the worse one (0.0128 against 0.0034).
+- *Not the dent of Task 49b* on the cube at 20: order 2's front is out by the
+  same 0.8-1.0% in every direction. On the eighth sphere at 40 the dent is
+  there too (1.3% on the axes, 0.1% on the diagonal), and allowing a its own
+  value per direction takes order 2 on to 0.0491 (order 1 to 0.0686).
+- *The images of Task 49d* change where the front is, not the profile: without
+  them the displaced L1 is the same (0.0876 against 0.0880). They let the
+  blast start sooner, as in 2D, and it is again the origin cell: without
+  images there only, the same digits as without any.
+- *Not the phase* of the shock in the cells: both offsets hold through the
+  run. L1 / R^3, and a from the fit below:
+
+| R | 0.43 | 0.59 | 0.68 | 0.78 | 0.88 | 1.00 |
+|---|---|---|---|---|---|---|
+| order 1 | 0.286, +0.2% | 0.205, +0.4% | 0.181, +0.4% | 0.160, +0.4% | 0.146, +0.4% | 0.138, +0.4% |
+| order 2 | 0.246, +1.2% | 0.197, +1.3% | 0.179, +1.2% | 0.165, +1.1% | 0.155, +1.0% | 0.149, +1.0% |
+
+  Order 2 is the lower one until R ~0.7 (12 cells), then order 1.
+
+**A check without the code's output.** The exact profile smeared by a Gaussian
+of width w (mass conserved) and displaced by a, L1 against the exact one:
+
+| w | a = 0 | 0.4% | 0.8% | 1.0% |
+|---|---|---|---|---|
+| 0 | 0 | 0.0604 | 0.1157 | 0.1416 |
+| 0.01 | 0.0642 | 0.0858 | 0.1226 | 0.1425 |
+| 0.02 | 0.1218 | 0.1233 | 0.1508 | 0.1655 |
+
+A thin shock pays for every displacement, a smeared one hardly for the first
+0.4%. But at the same a, up to the 1% met here, the thinner one is still the
+lower, so a sharper peak alone does not explain the order: the difference in
+a is needed. Fitted to the
+runs at cube 20: order 1 a = +0.4%, w = 0.018; order 2 a = +1.0%, w = 0.010;
+this model's L1 is then 0.116 and 0.143, the right order, 16% and 5% below
+the runs'.
+
+**With Task 49e's equal radii** (both 1.7% out): that radius is a second moment
+of mass. Order 1 reaches it with a front less far out plus gas pushed ahead
+of the shock by the smearing, order 2 with the front itself. So "not the
+radius" held for the moment, not for the front.
+
+**What it means for Tasks 50 and 51.** The front's offset is Task 49e's, a
+captured shock's. At 40 on the cube it is still 0.6% (0.13 cells at 20, 0.20 at
+40), so at these sizes order 2's L1 may stay level with or above order 1's.
+80^3 was not re-run with the images. A switch that moves the front back by
+adding damping would lower this L1 and worsen the profile (Task 49e).
