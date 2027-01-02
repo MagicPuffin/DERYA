@@ -3185,6 +3185,26 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   cause; (4) by outcome, a root fix that hurts no other test, with the full
   re-validation, or the finding recorded and Luca decides. Stop
   condition: no cause isolated after step 2, stop and report
+  From Task 49c (`NOTES.md`, "Task 49c"), for step 2:
+  - *A switch that reduces the overshoot is not yet the cause:* it may only
+    add damping. There, the exact velocity gradient cut the jet sixfold, but
+    by damping every perturbation (mode l = 16 grew 8.9 against the exact
+    27.3). So check each such switch's dissipation too, e.g. on a smooth flow
+    with a known answer (Taylor-Green's error, Kidder's mode growth), and
+    against order 1, which hides the overshoot the same way
+  - *A test that did separate the cause:* subtract the scheme's truncation
+    error on the exact state, everywhere or in some cells only. Here it needs
+    a resolved exact state, so not the one-cell source's first steps
+  - *The diagnostic build* to start from: `build/kidder_shell/diag/`
+    (git-ignored; `scheme.patch`, `driver.patch`, `build.sh`, whose paths
+    point to a deleted-at-reboot scratch folder and need changing). Usable
+    on Sedov: `DIAG_ITER` (gradients iterated on the second-order solution)
+    and `DIAG_LS` (1: least-squares velocity gradient, 3: pressure too);
+    `DIAG_EXACT`, `DIAG_TWIN`, `DIAG_MODE` and `DIAG_SEED` are Kidder's only
+  - *Known, not scheduled:* SP-V's velocity gradient is wrong by O(1) at
+    prescribed-pressure faces (radial part 0.64 of the exact one in Kidder's
+    shell). Sedov has no such face, so it is not a suspect here; no harm to
+    any result shown
 - **Task 50 — Sedov on the eighth sphere, uniform**: 20 x 64, 40 x 128,
   80 x 256 at both orders against the gate (item 3, its convergence
   conditions reported since Task 49b); Fig. 29's left panel for parity.
