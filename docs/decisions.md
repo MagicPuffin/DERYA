@@ -206,7 +206,8 @@ stop and report rather than deciding to override it.
     1.930e-2 to 3.050e-2. Sedov's change comes from the one cell at the
     origin (all of it at 30, where it was tested), which had chi ~0 while the blast started; that delay
     partly cancelled order 2's own overshoot of the shock radius
-    (`NOTES.md`, "Task 49d"). Numbers in this file measured before Task
+    (`NOTES.md`, "Task 49d"), which is the O(h) offset of a captured shock
+    (Task 49e). Numbers in this file measured before Task
     49d are without the images.
     *Boundary values* (Task 23b, option (a) of Task 23, decided by Luca
     2026-11-30): the controls of a cell with a face on a **Pressure**

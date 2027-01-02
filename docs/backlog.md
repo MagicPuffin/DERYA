@@ -3205,6 +3205,8 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
     prescribed-pressure faces (radial part 0.64 of the exact one in Kidder's
     shell). Sedov has no such face, so it is not a suspect here; no harm to
     any result shown
+  **Done** ("Task 49e" below): the O(h) offset of a captured shock, which
+  order 1's dissipation hides; no defect found, no solver change
 - **Task 50 — Sedov on the eighth sphere, uniform**: 20 x 64, 40 x 128,
   80 x 256 at both orders against the gate (item 3, its convergence
   conditions reported since Task 49b); Fig. 29's left panel for parity.
@@ -3682,3 +3684,20 @@ Files: `docs/{NOTES,backlog,decisions,roadmap,vv_catalog}.md`, `README.md`;
       at 20 and 0.0051 at 40; the maximum over all cells and the jet reported
 - [x] `kidder_shell.py` gates it so and passes on Task 49's dumps; the current
       code gives the same values at 10 and 20 (40 not re-run)
+
+## Task 49e — Why order 2 overshoots on a point blast — ✅ DONE (no defect found; no solver change)
+
+Files: `docs/{NOTES,backlog,decisions,vv_catalog}.md`. Diagnostic patches
+and scripts in `build/sedov_blast/diag/` (git-ignored).
+- [x] Step 1: the radius error split by the virial identity; K / E is below
+      the exact one at both orders, so the energy split does not cause it
+- [x] Step 2: only V's reconstruction behind the shock separates the orders;
+      the predictor-corrector, dt, the near-rest rule and the entropy limiter do
+      not. Every switch that lowers the overshoot there adds order 1's damping
+- [x] Cause: the O(h) offset of a captured shock in a decaying blast, 0.2-0.4 h
+      at t = 1. An independent von Neumann-Richtmyer scheme has ~1 h, following
+      its shock's thickness. Order 1's damping cancels most of it in 2D
+- [x] Step 3: the 20^3 cube has the same offset, at both orders alike
+- [x] Step 4: no root fix to make, so no re-validation
+- [ ] Open, not scheduled: why order 2's L1 is above order 1's on the cube at
+      20, which the radius does not explain

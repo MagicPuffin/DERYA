@@ -378,7 +378,9 @@ mass, R_eff = (sum m r^2 - initial, over the exact one)^(1/4), at t = 1:
 | 120 | 1.0017 | 1.0028 | 1.0037 |
 
 With the images the overshoot falls with n; before, a slow start hid part
-of it (`NOTES.md`, "Task 49d"). Numbers below this table, and in the other
+of it (`NOTES.md`, "Task 49d"). It is the O(h) offset of a captured shock,
+0.2-0.4 cells here; order 1 has it too, hidden by its dissipation behind
+the shock (`NOTES.md`, "Task 49e"). Numbers below this table, and in the other
 sections' comparisons of limiters, are from before Task 49d.
 
 (Re-printed in Task 46b, 2026-12-30. Until then the L1 were against the
@@ -1295,8 +1297,9 @@ against 1.383e-1) and level with it at 40 (1.013e-1 against 1.016e-1).
 80^3 (~6 h) and Euler (~2 h) were not re-run, so their rows, the text, the
 tables and the figure below are from before it. The node crossing and the
 non-convex cells stay (7 cells with a non-positive corner volume at 40, was
-10). The same start-up effect as the 2D Sedov's is likely, not checked here
-(`NOTES.md`, "Task 49d").
+10). Task 49e checked 20: both orders' blast is 1.7% too far out, the O(h)
+offset of a captured shock as in 2D, so the radius does not explain order
+2's higher L1 there (`NOTES.md`, "Task 49e").
 
 Every run reaches t = 1 with no step redone at first order and no
 entropy-limited cell-stage. The shock is within 0.011 of 1 in every run,

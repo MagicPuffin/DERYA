@@ -2913,3 +2913,89 @@ at tau_1 over the cells at least this far from x = y = z at t = 0):
 | 10 | 0.0167 | 0.0167 | 0.0125 | 0.0112 |
 | 20 | 0.0349 | 0.0150 | 0.0058 | 0.0055 |
 | 40 | 0.1504 | 0.0090 | 0.0051 | 0.0030 |
+
+## Task 49e — Why order 2 overshoots on a point blast (2027-01-02)
+
+No source changed. Throwaway build, scripts, histories and outputs in
+`build/sedov_blast/diag/` (git-ignored); with its switches off it gives Sedov
+30's order-2 dump byte for byte.
+
+**Answer.** The overshoot is the O(h) offset of a captured shock in a
+decaying blast, not a defect found in the order-2 step, and not special to
+the start: it is made as the shock travels. In 2D order 1 has it too, but its
+dissipation *behind* the shock holds the blast back by about as much, so its
+radius looks better than it is. Order 2 removes that dissipation and the
+offset shows.
+
+**The radius error split.** I = sum m r^2 obeys I'' = 4 K + 4 sum P V in 2D, so
+the error of R_eff (Task 49d's measure) is a sum of three parts: cells moving
+faster than their V_c, the nodal forces against the cells' P, and the
+energy split. In % of R at t = 1:
+
+| | velocity | force | energy | total |
+|---|---|---|---|---|
+| 30, order 1 | +1.16 | -0.30 | -0.69 | +0.17 |
+| 30, order 2 | +0.93 | +0.31 | -0.40 | +0.84 |
+| 60, order 1 | +0.58 | -0.11 | -0.27 | +0.20 |
+| 60, order 2 | +0.48 | +0.24 | -0.13 | +0.59 |
+
+K / E is *below* the exact 0.2086 at both orders. The velocity part is made in
+the cells the shock crosses, not at the source; a steady planar shock (a
+piston) has it too, 0.33 h at order 1 and 0.23 h at order 2, and there the
+cells still end within 0.07 h of the exact position. So the parts are not
+errors one by one; only their sum is.
+
+**It scales with h.** Order 2's total over h falls on one curve of R / h, over
+three meshes and three times (0.1, 0.3, 1):
+
+| R / h | 8 | 14 | 16 | 25 | 27 | 50 | 100 |
+|---|---|---|---|---|---|---|---|
+| error / h | 0.01 | 0.11 | 0.14 | 0.21 | 0.23 | 0.29 | 0.37 |
+
+So in % of R it falls, a little slower than h. The measure's own error on the
+exact flow is within 0.08% at t = 1.
+
+**The switches.** A planar blast in one row of cells (no angles), 120 cells;
+position error over h at t = 0.1 / 0.3 / 1:
+
+| | |
+|---|---|
+| order 1 | -1.06 / -1.24 / -1.16 |
+| order 2 | -0.17 / +0.05 / +0.33 |
+| P at first order | -0.18 / +0.02 / +0.33 |
+| V at first order | -1.15 / -1.29 / -1.18 |
+| V at first order where div V < 0 (the shock) | -0.09 / +0.15 / +0.48 |
+| V at first order elsewhere (behind it) | -1.23 / -1.38 / -1.32 |
+| chi_V x 0.75 / 0.5 / 0.25, at t = 1 | +0.04 / -0.31 / -0.71 |
+| unlimited | -0.43 / -0.32 / -0.18 |
+| CFL and volume fraction halved | as order 2, within 0.001 |
+
+Sedov 30 agrees, R_eff - 1 and L1 at t = 1: order 2 +0.84%, 0.0752; V at first
+order at the shock +1.14%, 0.0942; behind it -0.27%, 0.1871; everywhere
++0.01%, 0.1596. On the fixed source to t = 0.1 (1 and 2 cells across), forward
+Euler, half the CFL, the near-rest threshold (1e-5 to 0.3) and the entropy
+limiter change the radius by less than 0.15%. So V's reconstruction behind
+the shock is what separates the orders, and every switch that lowers the
+overshoot there adds order 1's damping: V at first order more than doubles
+Sedov 30's L1. None is a cure.
+
+**An independent scheme does it too.** Von Neumann-Richtmyer in 1D (staggered,
+quadratic viscosity, one-cell source, written for this) overshoots more:
+about 1.0 h in cylindrical and in spherical symmetry, nearly constant from
+R / h = 10 to 70. In planar symmetry it goes from 0.40 to 1.00 h at 120, gaining
+~0.25 h per doubling of R / h, as order 2 does (~0.24). Its offset follows the shock's
+thickness: the viscosity x 4 doubles it (0.71 to 1.44 h, cylindrical, 60). It is
+not energy conservative, but gains only 0.2-0.7%, worth 0.04-0.17% of R against
+an offset above 1%, and least where the offset is largest.
+
+**The cube** (20^3, same split with I'' = 4 K + 6 sum P V, R_eff - 1 at t = 1):
+order 1 +1.74%, order 2 +1.71% (0.29 h), V at first order +1.40%, at the
+shock only +2.07%, behind it only +1.03%, P at first order +2.07%. The same
+offset, and the same effect of V behind the shock. But order 1 overshoots as
+much here (P at first order pushes out, V at first order holds back), so the
+radius does not explain why order 2's L1 is above order 1's at 20 (1.495e-1
+against 1.383e-1); that stays open. 40^3 and the eighth sphere were not run.
+
+**What is left.** A thinner captured shock or a finer mesh at it (AMR) is what
+reduces the offset. Why unlimited order 2 ends behind, not ahead, was not
+traced.
