@@ -60,9 +60,11 @@ eighth sphere's and eighth shell's meshes and decks (Task 48). Found on
 the way, for item 3: Sedov on the eighth sphere at order 2 does not yet
 converge from 20 x 64 to 40 x 128, and at 40 its L1 is above order 1's
 ([NOTES](docs/NOTES.md), "Task 48"). Item 2, Kidder on the eighth shell,
-is **not met** (Task 49): at order 2 a jet grows where the three blocks
-meet, and the entropy error there is 0.150 at 40 cells against a bound
-of 0.01; every other condition of the item holds.
+is met (Tasks 49 and 49c) with its entropy bound of 0.01 gated at least 10
+degrees from the line where the three blocks meet (0.0051 at 40 cells). On
+that line order 2 throws a jet that grows with resolution, 0.150 over all
+cells: the flow's own instability seeded by the mesh, reported
+([NOTES](docs/NOTES.md), "Task 49c").
 
 - Milestones and Definition of Done: [docs/roadmap.md](docs/roadmap.md)
 - Task-level progress and what's next: [docs/backlog.md](docs/backlog.md)

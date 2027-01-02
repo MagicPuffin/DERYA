@@ -259,16 +259,22 @@ factors (0.05, 1%, 1e-2, 1.2x) are v0.3's and v0.4's.
    run reaches tau_1; the L1 density error falls with resolution and
    order 2's is below order 1's at every resolution; at 40, the inner
    and outer radii within 1% of 0.45 and 0.5 at both orders, order 2's
-   max |P / rho^gamma - 1| <= 1e-2 (order 1's reported with its rate),
+   max |P / rho^gamma - 1| <= 1e-2 over the cells at least 10 degrees
+   from the junction x = y = z at t = 0 (94% of the mass; over all cells
+   until Task 49c, reported since; Luca, 2027-01-02; order 1's reported
+   with its rate),
    and order 2's rate above order 1's. Reported: the radial scatter
    (thesis Fig. 3.19), the cells along the junction x = y = z, tau_2 if
    it runs. If SP-V cannot meet this, that is a finding for its own
-   task; the gate is not loosened. **Not met** (Task 49,
+   task; the gate is not loosened. **Met since Task 49c's change of the
+   entropy condition** (0.0051 at 40); not met as first worded (Task 49,
    `scripts/kidder_shell.py`; `vv_catalog.md`, "Kidder on the eighth
    shell"): order 2's entropy error at 40 is 0.150, in a jet at the
    junction's outer end that grows with resolution (0.017, 0.035, 0.150
-   at 10, 20, 40). Every other condition holds. Open: Task 49c,
-   after Task 49b (`backlog.md`; Luca, 2026-12-31).
+   at 10, 20, 40). Every other condition holds. Task 49c (`NOTES.md`):
+   the flow's own instability at the outer face, seeded by the mesh's
+   truncation error at the junction; no defect found to fix; hence the
+   condition away from the junction (chosen with the results known).
 3. *Sedov on the eighth sphere* (paper Sec. 6.4; E = 0.106384, t = 1),
    uniform 20 x 64, 40 x 128 and 80 x 256 (cells along a radius x per
    great circle), both orders: every run reaches t = 1; at 80 x 256 the

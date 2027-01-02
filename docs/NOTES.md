@@ -2838,3 +2838,78 @@ SP-V decks, all with symmetry walls, differ (16 dumps):
 Luca's decision (2027-01-01): the hashes and step counts of these 11 decks
 only, each file's `rehashed` entry names them; the timings stay the original
 builds', `benchmark.py`'s speed baseline.
+
+## Task 49c — The jet at the shell's junction (2027-01-01/02)
+
+No source changed. The switches were a throwaway build; patches, scripts,
+decks, logs and dumps in `build/kidder_shell/diag/` (git-ignored). Order 2
+at 10 unless said; "none" is without the limiter, whose jet is the same.
+
+**The flow itself is unstable at the outer face.** With xi = x / h and ds =
+dt / (t_foc h^2), gamma = 5/3 makes Kidder's equations autonomous, and a
+displacement grad(r^l Y_l) is an exact linear mode that grows as cosh(sqrt(l)
+s): Rayleigh-Taylor, the shell pushed inward by a massless pressure. The
+modes r^-(l+1), largest at the inner face, oscillate. tau_1 is s = 1.317. (The
+thesis, p. 79, cites this growth, its ref. [93].) Measured, l-mode Re (x +
+iy)^l of amplitude 1e-5 on the whole mesh, growth at tau_1:
+
+| l | exact | order 2 | order 1 |
+|---|---|---|---|
+| 4 | 7.00 | 7.01 | 6.17 |
+| 8 | 20.75 | 21.17 | 12.12 |
+| 16 | 97.0 | 89.4 | 13.5 |
+
+So order 2 is right to amplify, and order 1 has no jet by tau_1 because it
+damps.
+
+**Gain of one outer node** moved out by 1e-5, at tau_1:
+
+| | on the junction | in a sector's middle |
+|---|---|---|
+| order 1, 10 | 1.40 | 1.29 |
+| order 2, 10 | 27.6 | 16.2 |
+| order 2, 20 | 58.4 | 22.9 |
+
+A regular node amplifies too; the junction's more (not explained).
+
+**The seed is the truncation error.** At every stage the scheme's error on
+the exact state (the initial mesh scaled by h) was subtracted, limiter none:
+
+| subtracted | outer junction node, r / (h r_0) - 1 | outer face, rms |
+|---|---|---|
+| nowhere | +4.35e-2 | 3.0e-3 |
+| everywhere | -1.9e-5 | 2.7e-8 |
+| in the line's cells and their nodes only | +8.2e-2 | 5.5e-3 |
+| everywhere but there | -2.7e-2 | 2.1e-3 |
+
+With no truncation error there is no jet: the scheme has no instability of
+its own on this mesh. Correcting the line's cells alone makes it worse: what
+seeds the jet is the difference between the error there and around it. At t =
+0 that difference in the outermost layer's acceleration (SP-V) is -2.6e-3,
+-1.2e-3, -5.7e-4 of the exact one at 10, 20, 40: order h.
+
+**Why it grows with resolution.** The seed falls algebraically, the finest
+wavelength's growth rises exponentially. The jet from 10 to 20: 1.67e-3 to
+1.09e-3 at s = 0.6, 1.05e-2 to 1.02e-2 at s = 1, 4.3e-2 to 6.6e-2 at tau_1.
+Only the trend is explained: gain (x 2.1) times the t = 0 seed (x 0.46) would
+give a level jet at tau_1, not x 1.5 (the error also seeds during the run).
+40 was not re-run.
+
+**Not the gradients.** SP-V's velocity gradient is wrong by O(1) at the
+pressure faces (its radial part 0.64 of the exact one, 0.51 at the junction, at
+s = 0.5, 10; no better at 20, s = 0.1). But:
+- a least-squares gradient (exact on linear fields) leaves the jet at s = 1
+  unchanged, 1.05e-2;
+- the exact velocity gradient cuts it from 4.3e-2 to 0.68e-2 at tau_1, but only by
+  damping: mode l = 16 then grows 8.9 by s = 1, not 27.3. Not a cure;
+- the exact pressure gradient leaves it (5.1e-2); gradients iterated on the
+  second-order solution make it far worse (0.45).
+
+**How far it reaches** (Task 49's dumps, order 2, largest |P / rho^gamma - 1|
+at tau_1 over the cells at least this far from x = y = z at t = 0):
+
+| | all | 5 deg (98% of the mass) | 10 deg (94%) | 20 deg (76%) |
+|---|---|---|---|---|
+| 10 | 0.0167 | 0.0167 | 0.0125 | 0.0112 |
+| 20 | 0.0349 | 0.0150 | 0.0058 | 0.0055 |
+| 40 | 0.1504 | 0.0090 | 0.0051 | 0.0030 |

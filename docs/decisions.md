@@ -1755,8 +1755,12 @@ stop and report rather than deciding to override it.
     12 n^3 cells, 12,000 to 768,000. Gated with v0.3's Kidder bounds.
     *Run in Task 49:* all conditions met but order 2's entropy bound
     (0.150 at 40 against 1e-2), in a jet at the junction; the gate is
-    unchanged and the jet is left to its own task (`backlog.md`, "Task
-    49c"; Luca, 2026-12-31: after Task 49b).
+    left unchanged then. Task 49c traced the jet to the flow's own instability,
+    seeded by the mesh at the junction (`NOTES.md`), no defect to
+    fix. Decided by Luca (2027-01-02), the results known: the entropy bound
+    is gated over the cells at least 10 degrees from x = y = z at t = 0 (94%
+    of the mass), 0.0051 at 40; the maximum over all cells and the jet are
+    reported.
   - *Sedov on the cube* (thesis Sec. 3.5): [0, 1.2]^3 on the brick, n^3
     at 20 and 40, both orders, and 40 in Euler mode; 80^3 once, in its
     task. E = 0.106384 in the origin cell, symmetry walls on all six

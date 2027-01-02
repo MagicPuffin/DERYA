@@ -13,8 +13,11 @@ radius of the cell's centroid (the mean of its nodes). Gated:
     order 2's below order 1's at every resolution;
   - at the finest mesh: the inner and outer radii (the mean over the sphere's
     nodes) within 1% of 0.45 and 0.5 at both orders, order 2's entropy error
-    max_c |P_c / rho_c^gamma - 1| <= 1e-2, order 2's L1 rate above order 1's.
-Reported: order 1's entropy and its rate; the range of each sphere's radius
+    max_c |P_c / rho_c^gamma - 1| <= 1e-2 over the cells whose centroid at t =
+    0 is at least 10 degrees from the junction x = y = z (94% of the mass;
+    Luca, 2027-01-02, Task 49c: the flow's own instability amplifies the
+    mesh's error there), order 2's L1 rate above order 1's.
+Reported: the entropy error over all cells, order 1's and its rate; the range of each sphere's radius
 over its nodes and the node on the junction x = y = z; the scatter, the
 largest (max - min) / mean density over one layer of cells; the junction's
 cells (the 3 of each layer around it) against all: their largest relative
@@ -59,6 +62,7 @@ T_FOCUS = math.sqrt(0.5 * G1 * (R_OUT ** 2 - R_IN ** 2)
                     / (GAMMA * RHO_OUT ** G1 - GAMMA * RHO_IN ** G1))  # thesis Eq. 3.12
 TAU2 = 0.99 * T_FOCUS
 RADIUS_TOL, ENTROPY_TOL = 0.01, 1e-2
+JUNCTION_ANGLE = math.radians(10.0)  # the entropy gate's cells are at least this far off it
 
 
 def h_of(t):
@@ -128,6 +132,7 @@ def measure(d, ref, n):
            "ranges": [(float(node_r[s].min()), float(node_r[s].max())) for s in spheres],
            "tips": [float(node_r[p]) for p in tips],
            "entropy": float(entropy[worst]),
+           "entropy_far": float(np.max(entropy[angle >= JUNCTION_ANGLE])),
            "entropy_at": (int(layer[worst]), float(np.degrees(angle[worst]))),
            "entropy_mean": float(np.average(entropy, weights=d["mass"])),
            "scatter": max(float(np.ptp(rho[layer == k]) / rho[layer == k].mean())
@@ -175,9 +180,10 @@ def rate(results, n, order, key):
 
 def report(results, sizes, orders):
     lines = ["| n, order | L1 | Rate | Inner (range; junction) | Outer (range; junction) | "
-             "Entropy, max (layer, angle from x = y = z) | Rate | Entropy, mass mean | Scatter | "
+             "Entropy, max (layer, angle from x = y = z) | Rate | Entropy, max from 10 deg | "
+             "Entropy, mass mean | Scatter | "
              "Max error, all / junction | Junction entropy | Permutation error | Steps | "
-             "Redone | Entropy-limited | Wall |", "|" + "---|" * 16]
+             "Redone | Entropy-limited | Wall |", "|" + "---|" * 17]
     for order in orders:
         for n in sizes:
             res = results[(n, order)]
@@ -194,7 +200,7 @@ def report(results, sizes, orders):
             lines.append(
                 f"| {n}, {order} | {res['l1']:.3e} | {rates[0]} | {radii[0]} | {radii[1]} | "
                 f"{res['entropy']:.4f} ({k}, {a:.1f} deg) | {rates[1]} | "
-                f"{res['entropy_mean']:.2e} | {res['scatter']:.2e} | {res['max_error']:.2e} / "
+                f"{res['entropy_far']:.4f} | {res['entropy_mean']:.2e} | {res['scatter']:.2e} | {res['max_error']:.2e} / "
                 f"{res['junction_error']:.2e} | {res['junction_entropy']:.2e} | "
                 f"{res['perm']:.1e}{missing} | {res['steps']} | {res['redone']} | "
                 f"{res['limited']} | {wall} |")
@@ -221,8 +227,9 @@ def gate(results, sizes, orders):
         checks.append((max(off) <= RADIUS_TOL, f"order {o} at {n}: radii off by {off[0]:.2%} "
                        f"and {off[1]:.2%} (<= 1%)"))
     if 2 in orders:
-        e = results[(n, 2)]["entropy"]
-        checks.append((e <= ENTROPY_TOL, f"order 2 at {n}: entropy error {e:.4f} (<= 0.01)"))
+        e, e_all = results[(n, 2)]["entropy_far"], results[(n, 2)]["entropy"]
+        checks.append((e <= ENTROPY_TOL, f"order 2 at {n}: entropy error {e:.4f} (<= 0.01) from "
+                       f"10 deg off the junction; over all cells {e_all:.4f}, reported"))
     r1, r2 = rate(results, n, 1, "l1"), rate(results, n, 2, "l1")
     if r1 is not None and r2 is not None:
         checks.append((r2 > r1, f"L1 rate to {n}: order 2 {r2:.2f} above order 1 {r1:.2f}"))

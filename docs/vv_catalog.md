@@ -19,7 +19,7 @@ and the **Kamm-Timmes Sedov solver** (their method, LA-UR-07-2849). Generate via
 |---|---|---|
 | Saltzman piston | mesh-misalignment robustness | High — v0.2: 3 resolutions, both orders (table below) |
 | Taylor-Green vortex (Dobrev et al.; Georges' thesis Sec. 3.2) | smooth convergence order, distorted cells; needs an energy source | Done (v0.2, Task 14) — order 2 unlimited: L1 pressure 5.98e-4 at 160×160, order 1.95 (thesis 1.94), within 25% of the thesis's Table 3.1(b); ctest 10-40, full table `scripts/taylor_green_convergence.py` |
-| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. **Gate met** (Task 23d): with the pressure boundaries' nodal values as SP-V's controls, the first-order V_p and the previous step's (Tasks 23b, 23d), order 2's entropy is 0.0050 at 40 (bound 1e-2), radii within 0.02%, rate 1.84, symmetric to round-off. The thesis's MM limiter (Task 23c, removed in Task 24b) failed (0.033, less accurate than SP-V) (section below). v0.5 (Task 44): on 4 z layers, gated on the slab's numbers (DoD item 2): **met** (Task 45), every number at its printed digits, within 4e-11 unrounded (section below); and the thesis's own spherical Kidder on the eighth shell (gamma = 5/3), gated with the v0.3 bounds: **not met** (Task 49), order 2's entropy 0.150 at 40 in a jet at the blocks' junction, every other condition met (section below) |
+| **Kidder ball** | no spurious entropy under isentropic compression | **High** — most relevant to FLARE's actual drive regime. Cylindrical shell, v0.3 (Task 23): runs at both orders to tau_1 and tau_2, radii within 0.6%/0.05%. **Gate met** (Task 23d): with the pressure boundaries' nodal values as SP-V's controls, the first-order V_p and the previous step's (Tasks 23b, 23d), order 2's entropy is 0.0050 at 40 (bound 1e-2), radii within 0.02%, rate 1.84, symmetric to round-off. The thesis's MM limiter (Task 23c, removed in Task 24b) failed (0.033, less accurate than SP-V) (section below). v0.5 (Task 44): on 4 z layers, gated on the slab's numbers (DoD item 2): **met** (Task 45), every number at its printed digits, within 4e-11 unrounded (section below); and the thesis's own spherical Kidder on the eighth shell (gamma = 5/3), gated with the v0.3 bounds: **met** (Tasks 49, 49c) with the entropy bound gated at least 10 degrees from the blocks' junction (0.0051 at 40); over all cells 0.150, in a jet there, reported (section below) |
 | **Guderley converging shock** | converging-shock focusing, cylindrical symmetry | **High** — most relevant to cylindrical implosion geometry. Cylindrical, v0.3 (Task 24): from ExactPack's profile (rescaled to Caramana-Whalen time) on a polar quarter disc to r = 3; finest mesh 100 (Luca, 2026-12-12: 200 to t = 0.9 would take ~31 h of CPU), the shock within 0.004 of r_s(t) at 100 and 0.003 of the gate's 0.2607 at t = 0.6, order 2 below order 1 at 50 and 100; the MM limiter worse than SP-V and order 1, so removed (Task 24b; section below). v0.5 (Task 44): on 4 z layers at 50 and 100 to t = 0.9, reported against the slab's numbers (Task 45): equal at their printed digits but order 2 at 100, its L1 at 0.9 6.160e-2 against 6.155e-2 (SP-V's factor at a speed maximum, section below) |
 | LeBlanc | severe density/pressure jump, Riemann robustness | v0.3 (Tasks 19-19c): gate met on the layered meshes (shock +0.013 at order 2, 900 base); the uniform meshes are reported (shock 0.3-0.4 ahead, start-up entropy) |
 | Coggeshall (pure-hydro subset) | adiabatic self-similar compression | Low — Kidder covers similar ground |
@@ -1387,7 +1387,9 @@ Lagrange mode, where the central cells have expanded).
 three sectors of n x 2n x 2n cells, gamma = 5/3, pressure laws on both
 spheres, order 2 with SP-V, to tau_1 = 0.220270 (exact radii 0.45 and
 0.5). Metrics and setup in `decisions.md`, "v0.5 setups", and the script's
-docstring. **The gate is not met.**
+docstring. **The gate is met** with its entropy condition away from the
+junction (Luca, 2027-01-02, Task 49c); as first worded, over all cells, it was
+not.
 
 | n, order | L1 (rate) | inner, outer radius (mean) | outer node on the junction | entropy, max (rate) | entropy, mass mean | scatter | steps |
 |---|---|---|---|---|---|---|---|
@@ -1404,12 +1406,12 @@ docstring. **The gate is not met.**
 | L1 falls with resolution, both orders | met |
 | order 2's L1 below order 1's at every resolution | met |
 | radii at 40 within 1% | met: 0.40% and 0.07% (order 1), 0.02% and 0.01% (order 2) |
-| order 2's entropy error at 40 <= 1e-2 | **not met: 0.1504** |
+| order 2's entropy error at 40 <= 1e-2, at least 10 degrees from the junction | met: 0.0051 (all cells, reported: **0.1504**) |
 | order 2's L1 rate above order 1's | met: 1.47 against 0.84 |
 
 ![Kidder on the eighth shell](figures/kidder_shell.png)
 
-*Where it fails.* Order 2 throws a jet outward along the junction x = y =
+*The jet.* Order 2 throws a jet outward along the junction x = y =
 z, where three cells meet around a line instead of four: the outer node
 there is 4.3%, 6.6% and 12.6% too far out at 10, 20 and 40. The largest
 entropy error is beside it (at 40, in the outermost layer, 1.3 degrees
@@ -1424,8 +1426,13 @@ jet is as large (`NOTES.md`, "Task 49"; not run at 40). The thesis meets
 the same thing at 10 x 40, its only mesh: the junction is a mesh defect
 that the compression amplifies, order 2 has less dissipation to hold it,
 and its CW limiter jets by tau_1; its order-2 results are with its MM
-limiter, which this code no longer has (Task 24b). That the mesh defect
-is the whole cause here is not shown (`backlog.md`, "Task 49c").
+limiter, which this code no longer has (Task 24b). Task 49c (`NOTES.md`)
+confirms it at 10 and 20: the outer face is Rayleigh-Taylor unstable in the
+exact flow, order 2 reproduces the exact growth rates, and with the truncation
+error subtracted there is no jet. The seed falls with h while the growth of
+the finest wavelength rises, so refining makes the jet worse. At least 10
+degrees from the junction (94% of the mass) the entropy error is 0.0125,
+0.0058 and 0.0051 at 10, 20 and 40.
 
 *To tau_2* = 0.99 t_foc = 0.251802 (h = 0.141, exact radii 0.12696 and
 0.14107; reported, not gated; `--tau2`), at 10 and 20. **Order 2 does not

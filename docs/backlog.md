@@ -3148,6 +3148,9 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   and the pressure boundary's control values at the 3-cell line at t = 0,
   against the exact field; (3) by outcome, a root fix with the full
   re-validation, or, if it is the mesh, Luca decides on item 2
+  **Done** ("Task 49c" below): the mesh's truncation error amplified by the
+  flow's own instability, no defect to fix; item 2's entropy bound
+  gated away from the junction (Luca, 2027-01-02)
 - **Task 49d — SP-V's mirror images at symmetry walls** (found by Task
   49b; Luca, 2026-12-31: done, before Task 50): the velocity limiter's
   controls also take, across each set of Symmetry walls holding a node
@@ -3586,7 +3589,7 @@ decisions,backlog,roadmap,NOTES}.md`, `docs/figures/kidder_shell.png`
       identical dumps on the new decks, cut short
 - [x] ctest: 235 of 235 in `build/` and `build-serial/`, 240 of 240 in
       `build-mpi/`
-- [ ] Gate item 2 met: open, Task 49c (after Task 49b; Luca, 2026-12-31)
+- [x] Gate item 2: met with the entropy condition Luca changed in Task 49c
 
 ## Task 49b — Why order 2 loses to order 1 on the eighth sphere — ✅ DONE
 
@@ -3640,3 +3643,22 @@ Files: `src/bc/walls.{hpp,cpp}` (new), `src/bc/CMakeLists.txt`,
       hashes of the 11 order-2 SP-V decks that changed are rewritten (hashes
       and steps only; order 1 and Taylor-Green were identical); order 2's
       start of a point blast is its own task (49e)
+
+## Task 49c — The jet at the shell's junction at order 2 — ✅ DONE (no defect; gate item 2's entropy condition changed by Luca)
+
+Files: `docs/{NOTES,backlog,decisions,roadmap,vv_catalog}.md`, `README.md`;
+`scripts/kidder_shell.py` (the gate). No solver change (diagnostic patches in `build/kidder_shell/diag/`).
+- [x] Step 1: the outer face is unstable in the exact flow, growth cosh(sqrt(l)
+      s); order 2 matches it (l = 4, 8 within 2%, 16 within 8%), order 1 damps
+- [x] Step 2: the velocity gradient is wrong by O(1) at the pressure faces, but
+      a linearly exact one leaves the jet as it is: not the cause
+- [x] Cause: the truncation error, at the junction against its surroundings;
+      subtracted everywhere, no jet (4.3e-2 to 1.9e-5)
+- [x] The jet grows with resolution: the seed falls as h, the gain doubles from
+      10 to 20
+- [x] 40 not re-run: Task 49's dumps used for it
+- [x] Decided by Luca (2027-01-02), the results known: item 2's entropy bound
+      is gated at least 10 degrees from the junction (94% of the mass), 0.0058
+      at 20 and 0.0051 at 40; the maximum over all cells and the jet reported
+- [x] `kidder_shell.py` gates it so and passes on Task 49's dumps; the current
+      code gives the same values at 10 and 20 (40 not re-run)
