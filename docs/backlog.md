@@ -3244,12 +3244,22 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
   conditions reported since Task 49b); Fig. 29's left panel for parity.
   ~3 h of runs (80 x 256 took 2.4 h at order 2 in Task 49b, beside other
   runs). After Task 49d: order 1's dumps in `build/sedov_eighth/` can be
-  reused, order 2's cannot
+  reused, order 2's cannot. Added by Luca (2027-01-02, after Task 49f),
+  reported beside the plain L1, no gate changed: the front's offset (the a
+  that gives the lowest L1 against the exact profile with its shock at
+  R (1 + a)) and the L1 there; `shift.py` in `build/sedov_cube49f/diag/`
+  (git-ignored) measures both, to be moved into the task's script
 - **Task 51 — Sedov-AMR on the eighth sphere**, both modes: each tree's
   maximum level its initial + 2 (a deck key), coarsening down to level 0;
   Lagrange-AMR Ao2 gated, Adiff reported; Euler-AMR with both criteria
   reported, conservation and no redo gated, the FCR's counters and
-  permutation error. ~3-6 h of runs
+  permutation error. ~3-6 h of runs. Added by Luca (2027-01-02): Task 50's
+  offset and L1 there, reported too, against the uniform mesh of the finest
+  level, to check that the offset follows the cell size at the shock. In 2D
+  it does in Lagrange mode (`shift2d.py`, same folder, Task 49d's dumps):
+  Sedov-AMR, 30 x 30 with two levels, offset +0.15%, L1 0.0298, there 0.0179;
+  uniform 120 the same +0.15%, 0.0306, 0.0177. Euler-AMR +0.70%, 0.1101,
+  0.0591
 - **Task 52 — v0.5 acceptance**: the gate on the final build; threads,
   the build without OpenMP and ranks bit-identical on short runs; the
   brick decks' hashes unchanged (forest and structured); `make_report.py`
