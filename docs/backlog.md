@@ -3207,6 +3207,35 @@ the 3D point spike, oracle and metrics that 49-51 reuse):
     any result shown
   **Done** ("Task 49e" below): the O(h) offset of a captured shock, which
   order 1's dissipation hides; no defect found, no solver change
+- **Task 49f — Why order 2's L1 is above order 1's on the Sedov cube at
+  20** (found by Tasks 49d and 49e; Luca, 2027-01-02: added, before Task 50,
+  whose order-2 runs, and Task 51's, a defect here would make to be redone).
+  Known: 1.495e-1 against 1.383e-1 at 20, level at 40 (1.013e-1 against
+  1.016e-1); before Task 49d's mirror images order 2 was below at both
+  (1.259e-1, 9.327e-2). Not the radius: both orders' blast is 1.7% too far
+  out at 20 (Task 49e). On the eighth sphere order 2 is above at 40 and 80,
+  where the first stage leaves a dent it does not damp (Task 49b); not
+  tested on the cube. Steps:
+  1. From dumps at 20 and 40, both orders: the L1 split by radius (ahead of
+     the shock, the peak, behind it) and by direction (axes, face
+     diagonals, the cube's diagonal). Minutes
+  2. By outcome, on 20^3. Uneven by direction: Task 49b's dent, and whether
+     the mirror images in the origin cell enlarge it. Even in all
+     directions: the peak's height and width, and whether the L1 penalises a
+     sharper peak slightly out of place more than a smeared one
+  3. The cause checked on the eighth sphere at 20 x 64
+  4. By outcome: a defect, fixed at its root with the full re-validation
+     (~3.3 h); otherwise the finding recorded and Luca decides
+  Stop condition: no cause isolated after step 2, stop and report.
+  To start from: order 2's dumps since Task 49d in `build/reval49d/cube/`
+  (its `ref` ones are the initial mesh), order 1's at 20 in
+  `build/sedov_blast/cube/`; order 1's at 40 is to be re-run (order 2's took
+  27 min),
+  `build/sedov_eighth/` (order 2's dumps there are from before it) and
+  `build/sedov_blast/diag/` (git-ignored; Task 49e's patches, `cube.py`;
+  the paths in `build.sh` and some scripts point to a scratch folder and
+  need changing). A switch that lowers the L1 may only add damping (Task
+  49c's note under 49e)
 - **Task 50 — Sedov on the eighth sphere, uniform**: 20 x 64, 40 x 128,
   80 x 256 at both orders against the gate (item 3, its convergence
   conditions reported since Task 49b); Fig. 29's left panel for parity.
@@ -3699,5 +3728,5 @@ and scripts in `build/sedov_blast/diag/` (git-ignored).
       its shock's thickness. Order 1's damping cancels most of it in 2D
 - [x] Step 3: the 20^3 cube has the same offset, at both orders alike
 - [x] Step 4: no root fix to make, so no re-validation
-- [ ] Open, not scheduled: why order 2's L1 is above order 1's on the cube at
+- [ ] Open, now Task 49f: why order 2's L1 is above order 1's on the cube at
       20, which the radius does not explain
